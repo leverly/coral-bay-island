@@ -15,7 +15,7 @@ const TAU = Math.PI * 2;
 
 function buildCourseControls() {
   const N = 28;
-  const START = 0.92; // 起点在南侧偏东外海（正对海滩）
+  const START = 0.325; // 起点正对东侧海滩（逐晖航线起飞点）
   const pts = [];
   for (let i = 0; i < N; i++) {
     const th = START + (i / N) * TAU;
@@ -215,7 +215,7 @@ export function createSunChase() {
 
   // ---- 对象池：36 环、最多 72 红礁 ----
   const TOTAL_GATES = SUN.gatesPerLap * SUN.laps;
-  const MAX_REEFS = 72;
+  const MAX_REEFS = 96;
   const gateVis = [];
   for (let i = 0; i < TOTAL_GATES; i++) {
     const gold = (i % SUN.gatesPerLap) === SUN.goldIndex;
@@ -384,8 +384,8 @@ export function createSunChase() {
     group,
     curve,
     length: LEN,
-    gates: layout.gates,
-    hazards: layout.hazards,
+    get gates() { return layout.gates; },
+    get hazards() { return layout.hazards; },
     get layout() { return layout; },
     get state() { return state; },
     get running() { return running; },

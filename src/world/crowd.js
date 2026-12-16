@@ -41,13 +41,13 @@ export function createCrowd() {
     obstacles.push([ent.x + Math.cos(ent.rot) * 2.6 * s, ent.z - Math.sin(ent.rot) * 2.6 * s, 0.7]);
   }
   // 交互圆牌（避免挡住玩家触发范围）
-  for (const [mx, mz, r] of [[4.6, 21.8, 1.1], [-17.75, 8.96, 1.1], [6.96, -0.77, 1.1], [6.4, 19.0, 1.05], [3.0, 8.5, 1.0]]) {
+  for (const [mx, mz, r] of [[8.9, 30.6, 1.1], [38.6, 13.0, 1.1], [-17.75, 8.96, 1.1], [6.96, -0.77, 1.1], [6.4, 19.0, 1.05], [3.0, 8.5, 1.0]]) {
     obstacles.push([mx, mz, r]);
   }
 
   const placed = [];
   function isFree(x, z, gap = 0.8) {
-    if (Math.hypot(x, z) > 60) return false;
+    if (Math.hypot(x, z) > 78) return false;
     const h = heightAt(x, z);
     if (h < 0.02 || radialT(x, z) > 1.02) return false;
     for (const o of obstacles) {
@@ -231,7 +231,9 @@ export function createCrowd() {
   }
 
   /* ---------------- 6) 海滩上的游客群 ---------------- */
-  const beachSpots = [[-2.0, 20.0], [15.0, 19.0], [8.2, 21.2], [-9.5, 17.5], [12.0, 22.0]];
+  const beachSpots = [[-2.0, 20.0], [15.0, 19.0], [8.2, 21.2], [-9.5, 17.5], [12.0, 22.0],
+    [14.2, 32.2], [20.4, 30.2], [11.6, 33.0], [24.6, 31.6], [-3.0, 34.2], [-16.0, 31.0],
+    [31.5, 18.8], [34.6, 16.0], [37.6, 13.8], [-28.0, 22.0], [-36.0, 12.0]];
   for (const [bx, bz] of beachSpots) {
     if (!isFree(bx, bz, 0.7)) continue;
     const a = rng() * TAU;

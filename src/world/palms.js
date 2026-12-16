@@ -123,12 +123,12 @@ export function createPalms() {
   const spots = [];
 
   // 1) 环岛沙滩（避开水上栈桥与灯塔）
-  const beachCount = 34;
+  const beachCount = 56;
   for (let i = 0; i < beachCount; i++) {
     const a = (i / beachCount) * TAU + rng.range(-0.05, 0.05);
     const rt = rng.range(0.82, 0.93);
     // 从原点沿角度 a 向外找到 radialT = rt 的位置
-    let lo = 5, hi = 40;
+    let lo = 5, hi = 72;
     for (let k = 0; k < 22; k++) {
       const mid = (lo + hi) / 2;
       const x = Math.cos(a) * mid, z = Math.sin(a) * mid;
@@ -145,12 +145,23 @@ export function createPalms() {
     spots.push({ x, z, s: rng.range(0.85, 1.25), v: rng.int(0, 2) });
   }
 
-  // 2) 园区内部点缀（草坪边缘、小径旁）
+  // 2) 园区内部点缀（草坪边缘、小径旁）+ 扩大岛屿新增的开阔草坪
   const inner = [
     [-16.5, 9.0], [-17.2, 11.8], [-9.6, 17.6], [-6.4, 19.6],
     [10.8, 21.6], [12.5, 16.6], [16.8, 12.0], [17.2, 8.2], [14.0, -0.5],
     [11.0, -3.6], [6.2, -12.2], [3.0, -13.2], [-1.5, -15.2], [-10.5, -13.2],
     [-16.5, -5.6], [-18.5, 2.0], [-12.8, 5.2], [12.2, 2.2],
+    // 新增陆地：东侧海滨长廊与内侧草坪
+    [19.5, 15.8], [24.5, 14.6], [30.0, 12.2], [35.5, 9.8], [39.6, 8.8],
+    [22.5, 22.0], [27.5, 20.8], [32.5, 18.2],
+    // 新增陆地：南侧海滩与入口外侧
+    [10.8, 27.2], [15.5, 30.4], [21.5, 27.4], [23.0, 30.6],
+    // 新增陆地：北岬引道两侧与西北草坪
+    [-3.6, -22.0], [-7.0, -31.5], [-1.2, -34.0], [-13.5, -38.5],
+    [-18.5, -30.0], [-24.0, -22.0], [-26.5, -12.0], [-25.0, 3.0],
+    [-22.5, 20.0], [-12.0, 30.0], [-2.5, 33.2],
+    // 新增陆地：东北开阔草地
+    [17.5, -19.0], [22.5, -14.5], [26.5, -8.0], [12.5, -14.0],
   ];
   for (const [x, z] of inner) {
     if (isReservedZone(x, z, 2.0)) continue;
@@ -253,30 +264,31 @@ export function createShrubsAndRocks() {
 
   // 灌木
   const bushGeo = new THREE.IcosahedronGeometry(1, 1);
-  const bushIM = new THREE.InstancedMesh(bushGeo, new THREE.MeshStandardMaterial({ color: '#4caf50', roughness: 0.95, flatShading: true }), 200);
+  const bushIM = new THREE.InstancedMesh(bushGeo, new THREE.MeshStandardMaterial({ color: '#4caf50', roughness: 0.95, flatShading: true }), 420);
   // 花丛
   const flowerGeo = new THREE.SphereGeometry(0.12, 8, 6);
+  const FLOWER_CAP = 120;
   const flowerColors = ['#ff6b8b', '#ffd166', '#ff8a5b', '#ffffff', '#c58bff', '#ff5e5e', '#ffb3d1'];
   const flowerIMs = flowerColors.map((c) => ({
-    im: new THREE.InstancedMesh(flowerGeo, new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, emissive: c, emissiveIntensity: 0.15 }), 60),
+    im: new THREE.InstancedMesh(flowerGeo, new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, emissive: c, emissiveIntensity: 0.15 }), 120),
     n: 0,
   }));
   // 岩石
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
-  const rockIM = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: '#98999e', roughness: 0.95, flatShading: true }), 90);
+  const rockIM = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: '#98999e', roughness: 0.95, flatShading: true }), 180);
 
   let bushN = 0, rockN = 0;
   const tryPlace = (minT, maxT, count) => {
     for (let i = 0; i < count; i++) {
       const a = rng() * TAU;
-      const r = rng.range(4, 27);
+      const r = rng.range(4, 52);
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       const h = heightAt(x, z);
       if (h < 0.7) continue;
       if (isReservedZone(x, z, 1.4)) continue;
       if (distToPolyline(x, z, LAYOUT.mainPath) < 4.2) continue;
       const which = rng.int(0, 2);
-      if (which === 0 && bushN < 200) {
+      if (which === 0 && bushN < 420) {
         const s = rng.range(0.42, 0.85);
         dummy.position.set(x, h + s * 0.35, z);
         dummy.rotation.set(rng.range(-0.2, 0.2), rng() * TAU, rng.range(-0.2, 0.2));
@@ -288,7 +300,7 @@ export function createShrubsAndRocks() {
         const k = rng.int(3, 5);
         for (let f = 0; f < k; f++) {
           const fi = flowerIMs[rng.int(0, flowerIMs.length - 1)];
-          if (fi.n >= 60) continue;
+          if (fi.n >= 120) continue;
           const fx = x + rng.range(-0.3, 0.3), fz = z + rng.range(-0.3, 0.3);
           dummy.position.set(fx, heightAt(fx, fz) + rng.range(0.1, 0.3), fz);
           dummy.rotation.set(0, 0, 0);
@@ -297,7 +309,7 @@ export function createShrubsAndRocks() {
           fi.im.setMatrixAt(fi.n++, dummy.matrix);
         }
       }
-      if (rockN < 90 && rng() < 0.28) {
+      if (rockN < 180 && rng() < 0.28) {
         const s = rng.range(0.35, 0.85);
         dummy.position.set(x + rng.range(-1, 1), h + s * 0.25, z + rng.range(-1, 1));
         dummy.rotation.set(rng() * TAU, rng() * TAU, rng() * TAU);
@@ -307,7 +319,7 @@ export function createShrubsAndRocks() {
       }
     }
   };
-  tryPlace(0, 0, 900);
+  tryPlace(0, 0, 2200);
 
   bushIM.count = bushN;
   rockIM.count = rockN;
@@ -320,11 +332,25 @@ export function createShrubsAndRocks() {
 
   // 海滩边的礁石群（浅水处）
   const beachRocks = [
-    [-19.5, -14.0, 1.5], [-21.0, -12.5, 1.0], [-18.2, -15.6, 0.9],
-    [22.8, 6.2, 1.3], [24.0, 8.0, 0.9], [21.6, 5.4, 0.8],
-    [-8.5, -25.2, 1.4], [-6.5, -26.0, 0.9], [-10.8, -23.8, 0.8],
-    [22.5, 27.0, 1.2], [24.2, 25.8, 0.8],
-    [4.5, 26.5, 1.3], [2.6, 27.6, 0.8], [6.4, 25.4, 0.7],
+    // 新海岸线沿线的礁石群（贴着水线）
+    [47.8, 6.7, 1.4], [45.6, 8.8, 0.9],
+    [37.0, 21.4, 1.2], [39.2, 19.6, 0.8],
+    [26.5, 29.4, 1.3], [28.6, 29.8, 0.8],
+    [15.6, 35.0, 1.1], [13.4, 34.0, 0.7],
+    [3.8, 36.2, 1.3], [6.0, 35.0, 0.8],
+    [-10.0, 37.3, 1.2], [-7.8, 36.0, 0.8],
+    [-24.1, 30.8, 1.3], [-22.0, 29.4, 0.8],
+    [-40.1, 25.1, 1.1], [-38.0, 26.2, 0.7],
+    [-41.4, 8.8, 1.4], [-39.6, 6.8, 0.9],
+    [-32.1, -6.8, 1.2], [-31.0, -8.8, 0.8],
+    [-34.0, -21.2, 1.0], [-31.8, -22.0, 0.7],
+    [-27.6, -39.5, 1.3], [-25.4, -37.8, 0.8],
+    [-14.2, -52.8, 1.2], [-16.4, -51.6, 0.8],
+    [4.5, -51.2, 1.1], [6.4, -49.8, 0.7],
+    [17.1, -42.3, 1.3], [19.0, -41.2, 0.8],
+    [25.7, -28.6, 1.2], [27.8, -29.6, 0.8],
+    [27.8, -16.0, 1.0], [29.2, -14.6, 0.7],
+    [36.8, -7.8, 1.2], [38.4, -6.0, 0.8],
   ];
   const brIM = new THREE.InstancedMesh(
     new THREE.DodecahedronGeometry(1, 1),

@@ -7,15 +7,17 @@ import { smoothstep } from '../core/rng.js';
  * 所有地形、沙滩、植被布置都以它为准。
  */
 export function coastRadius(theta) {
-  // 北侧（theta≈-1.7）有一块伸入海中的岬角，作为新游乐区
+  // 北侧（theta≈-1.75）有一块伸入海中的岬角，作为新游乐区
+  // 整体基准半径 40（原 27）→ 陆地面积约扩大一倍，为后续新增游乐项目留出空地；
+  // 北岬的额外凸起由 16 收到 13，避免岬角被同比例拉得太长。
   const dN = Math.atan2(Math.sin(theta + 1.75), Math.cos(theta + 1.75));
-  const northCape = 16.0 * Math.exp(-(dN * dN) / (0.50 * 0.50));
+  const northCape = 13.0 * Math.exp(-(dN * dN) / (0.55 * 0.55));
   return (
-    27.0 +
-    4.2 * Math.sin(3 * theta + 0.4) +
-    2.6 * Math.cos(5 * theta - 0.8) +
-    1.7 * Math.sin(7 * theta + 1.2) +
-    0.8 * Math.cos(2 * theta - 0.3) +
+    40.0 +
+    4.6 * Math.sin(3 * theta + 0.4) +
+    2.8 * Math.cos(5 * theta - 0.8) +
+    1.8 * Math.sin(7 * theta + 1.2) +
+    0.9 * Math.cos(2 * theta - 0.3) +
     northCape
   );
 }
@@ -72,8 +74,8 @@ export function radialT(x, z) {
  * 沙滩 → 草地（带斑块）→ 湿沙 → 浅滩泄湖青色 → 水下深处
  */
 export function createTerrain() {
-  const SIZE = 128;
-  const SEG = 256; // 0.5m 一格
+  const SIZE = 160;
+  const SEG = 320; // 0.5m 一格
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
 

@@ -36,7 +36,7 @@ export function waveHeightAt(x, z, t) {
     Math.sin(x * 0.31 + z * 0.26 + t * 1.25) * 0.22 +
     Math.sin(x * 0.55 - z * 0.48 + t * 1.9) * 0.10;
   const d = Math.hypot(x, z);
-  let o = Math.min(1, Math.max(0, (d - 28) / 64));
+  let o = Math.min(1, Math.max(0, (d - 42) / 64));
   o = o * o * (3 - 2 * o);
   return h * (0.5 + 0.62 * o);
 }

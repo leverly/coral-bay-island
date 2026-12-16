@@ -25,7 +25,7 @@ const vertexShader = /* glsl */ `
     float dist = length(wp.xz);
 
     // 靠近岛屿的浅水区收敛波幅，远海更汹涌
-    float openSea = smoothstep(28.0, 92.0, dist);
+    float openSea = smoothstep(40.0, 105.0, dist);
     float amp = uWaveAmp * mix(0.5, 1.12, openSea);
 
     float h = waveHeight(wp.xz, t) * amp;
@@ -72,9 +72,9 @@ const fragmentShader = /* glsl */ `
     float theta = atan(p.y, p.x);
     // 北侧岬角（与 terrain.js 的 coastRadius 一致）
     float dN = atan(sin(theta + 1.75), cos(theta + 1.75));
-    float northCape = 16.0 * exp(-(dN * dN) / (0.50 * 0.50));
-    return 27.0 + 4.2 * sin(3.0 * theta + 0.4) + 2.6 * cos(5.0 * theta - 0.8)
-         + 1.7 * sin(7.0 * theta + 1.2) + 0.8 * cos(2.0 * theta - 0.3) + northCape
+    float northCape = 13.0 * exp(-(dN * dN) / (0.55 * 0.55));
+    return 40.0 + 4.6 * sin(3.0 * theta + 0.4) + 2.8 * cos(5.0 * theta - 0.8)
+         + 1.8 * sin(7.0 * theta + 1.2) + 0.9 * cos(2.0 * theta - 0.3) + northCape
          + 0.8 * sin(p.x * 0.55 + p.y * 0.35);
   }
 
@@ -146,7 +146,7 @@ const fragmentShader = /* glsl */ `
 
 export function createWater() {
   // 网格集中在相机常用区域，远处的海面由 520m 的大平面保证
-  const geo = new THREE.PlaneGeometry(560, 560, 280, 280);
+  const geo = new THREE.PlaneGeometry(720, 720, 320, 320);
   geo.rotateX(-Math.PI / 2);
 
   const uniforms = {

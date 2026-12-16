@@ -166,7 +166,9 @@ function startRide(kind) {
   } else if (kind === 'sunwake') {
     mode = 'sunwake';
     sunResultShown = false;
-    sunBest = Math.max(Number(G.sunChase?.best) || 0, Number(sunChase.state?.best) || 0, sunBest);
+    let lsBest = 0;
+    try { lsBest = parseInt(localStorage.getItem(SUN.bestKey), 10) || 0; } catch { /* ignore */ }
+    sunBest = Math.max(Number(G.sunChase?.best) || 0, lsBest, sunBest);
     sunRide.start(() => {
       sunHud.show();
       sunHud.showToast('逐晖航线：A/D 或 ←/→ 转向 · 按住 空格/Shift/鼠标左键 冲刺 · 穿青环、撞红礁、集日核 · R 返回海滩', 6000);
@@ -184,13 +186,13 @@ function exitRideToWalk() {
   rideGoalDone.delete(prev);
   coasterNotified = false;
   let spawn = null;
-  if (prev === 'jetski') spawn = { x: 4.6, z: 21.2, yaw: 0.35 };
+  if (prev === 'jetski') spawn = { x: 8.9, z: 30.0, yaw: 0.35 };
   else if (prev === 'wheel') spawn = { x: -17.4, z: 8.0, yaw: -1.54 };
   else if (prev === 'coaster') spawn = { x: 8.4, z: 0.8, yaw: 2.35 };
   else if (prev === 'carousel') spawn = { x: -8.9, z: -12.0, yaw: 0.9 };
   else if (prev === 'pendulum') spawn = { x: 1.1, z: -14.5, yaw: 0.1 };
   else if (prev === 'ship') spawn = { x: 4.9, z: -18.4, yaw: 0.05 };
-  else if (prev === 'sunwake') spawn = { x: 13.4, z: 17.8, yaw: -0.9 };
+  else if (prev === 'sunwake') spawn = { x: 38.0, z: 13.4, yaw: -0.9 };
   endAnyRide(true);
   mode = 'walk';
   document.body.classList.add('mode-walk');
@@ -224,7 +226,7 @@ function onMarkerAction(key, action) {
 /* ================================================================== */
 /*  游戏结算                                                            */
 /* ================================================================== */
-const RIDE_COINS = { coaster: 80, wheel: 60, carousel: 50, pendulum: 60, ship: 70, jetski: 120 };
+const RIDE_COINS = { coaster: 80, wheel: 60, carousel: 50, pendulum: 60, ship: 70, jetski: 120, sunwake: 150 };
 
 function completeRide(rideId) {
   sfx.reward();
@@ -342,6 +344,10 @@ window.addEventListener('pointermove', (e) => {
   applyLook(dx, dy);
 });
 window.addEventListener('pointerup', () => {
+  dragging = false;
+  if (mode === 'sunwake') sunRide.setBoostOverride(false);
+});
+window.addEventListener('pointercancel', () => {
   dragging = false;
   if (mode === 'sunwake') sunRide.setBoostOverride(false);
 });
@@ -513,7 +519,16 @@ function frame(dt) {
     if (shipRide.state.phase === 'riding' && shipRide.state.finished) finishRide('ship');
   } else if (mode === 'sunwake') {
     race.update(elapsed, dt, null);
-    sunRide.state.boostOverride = sunRide.state.boostOverride || false;
+    // 触屏：摇杆左右转向 + 奔跑键冲刺
+    if (touchJoy.active) {
+      sunRide.keys.left = touchJoy.x < -0.25;
+      sunRide.keys.right = touchJoy.x > 0.25;
+      if (touchJoy.running) sunRide.keys.boost = true;
+      touchJoy.wasActive = true;
+    } else if (touchJoy.wasActive) {
+      sunRide.clearKeys();
+      touchJoy.wasActive = false;
+    }
     sunRide.update(dt, elapsed, camera);
     const sim = sunRide.sim();
     if (sim) {
@@ -537,6 +552,8 @@ function frame(dt) {
               if (r.total > (sc.best || 0)) sc.best = r.total;
               sc.bestCores = Math.max(sc.bestCores || 0, r.cores);
               sunBest = Math.max(sunBest, sc.best);
+              try { if (sunBest > (parseInt(localStorage.getItem(SUN.bestKey), 10) || 0)) localStorage.setItem(SUN.bestKey, String(sunBest)); } catch { /* ignore */ }
+              gameState.save();
               sunHud.update(sim, sunBest);
               sunHud.showCard(r, sunBest);
               if (r.success) sfx.fanfare(); else sfx.crash();
@@ -549,8 +566,8 @@ function frame(dt) {
         }
       }
       sunHud.update(sim, sunBest);
-      const speedNorm = THREE.MathUtils.clamp((sim.speed - 20) / 26, 0, 1);
-      speedFx.setState(speedNorm, !!sim.boosting);
+      const speedNorm = THREE.MathUtils.clamp((sim.speed - 18) / 24, 0, 1);
+      speedFx.setState(speedNorm, !!sim.boosting || sim.freeBoost > 0);
     }
   } else if (mode === 'walk') {
     race.update(elapsed, dt, null);
@@ -586,7 +603,7 @@ function frame(dt) {
 
   atmosphere.update(dt, elapsed);
   _fxCamPos.copy(camera.position);
-  speedFx.update(dt, elapsed, camera, mode === 'jetski' && jetRide.state.phase === 'riding');
+  speedFx.update(dt, elapsed, camera, (mode === 'jetski' && jetRide.state.phase === 'riding') || (mode === 'sunwake' && sunRide.state.phase === 'riding'));
 
   renderer.render(scene, camera);
 }

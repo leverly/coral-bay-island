@@ -6,7 +6,7 @@ export const TAU = Math.PI * 2;
 export const WATER_Y = 0;
 
 /** 岛屿最大半径（米） */
-export const ISLAND_R = 31;
+export const ISLAND_R = 42;
 
 /** 园区主要地面高度 */
 export const PARK_Y = 1.05;

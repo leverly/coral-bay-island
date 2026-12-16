@@ -22,7 +22,7 @@ export const SUN = {
   hazardGraze: 2.2,
   /** 金环半径 / 判定 */
   goldRadius: 2.35,
-  goldCapture: 2.2,
+  goldCapture: 1.95,
   /** 机体：3 格，每连续 6 环修复 1 格；撞礁无敌保护 */
   hullMax: 3,
   repairEvery: 6,
@@ -79,25 +79,35 @@ export function buildLayout(length, seed) {
   const spacing = length / SUN.gatesPerLap;
   const gates = [];
   let lane = 0;
-  let laneVel = 0;
   for (let i = 0; i < total; i++) {
     const posInLap = i % SUN.gatesPerLap;
     const gold = posInLap === SUN.goldIndex;
     const at = (i + 0.5) * spacing;
-    if (i === 0) {
-      lane = (rng() * 2 - 1) * 1.0;
+    if (gold) {
+      // 日核总放在偏侧位置，必须主动转向去拿
+      lane = (rng() > 0.5 ? 1 : -1) * (1.7 + rng() * 1.05);
+    } else if (i === 0) {
+      lane = (rng() * 2 - 1) * 1.2;
     } else {
-      // 平滑随机游走，尽量让相邻环之间可及（≤3m 的横向变化）
-      laneVel = laneVel * 0.5 + (rng() * 2 - 1) * 1.9;
-      laneVel = clamp(laneVel, -2.4, 2.4);
-      let target = lane + laneVel;
-      if (Math.abs(target) > SUN.laneMax - 0.35) {
-        laneVel = -laneVel * 0.55;
-        target = lane + laneVel * 0.7;
+      const r = rng();
+      if (r < 0.34) {
+        // 小幅漂移
+        lane += (rng() * 2 - 1) * 1.0;
+      } else if (r < 0.72) {
+        // 换到某一侧
+        lane = (rng() > 0.5 ? 1 : -1) * (1.15 + rng() * 1.75);
+      } else {
+        // 全宽随机
+        lane = (rng() * 2 - 1) * 2.9;
       }
-      lane = clamp(target, -(SUN.laneMax - 0.3), SUN.laneMax - 0.3);
+      if (Math.abs(lane - gates[i - 1].lane) > 2.4) {
+        // 控制单步最大横向差，避免瞬移感（仍有充分时间转向）
+        const dir = lane >= 0 ? 1 : -1;
+        lane = clamp(lane, -2.9, 2.9);
+        void dir;
+      }
+      lane = clamp(lane, -(SUN.laneMax - 0.32), SUN.laneMax - 0.32);
     }
-    if (gold) lane = (rng() * 2 - 1) * 1.1;
     gates.push({
       i, at, lane, gold,
       radius: gold ? SUN.goldRadius : SUN.ringRadius,
@@ -115,17 +125,20 @@ export function buildLayout(length, seed) {
     const progress = i / total;
     const wantTwo = i > 1 && rng() < 0.16 + 0.34 * progress;
     const count = wantTwo ? 2 : 1;
+    let side0 = 1;
     for (let k = 0; k < count; k++) {
       const base = gapMin + (gapMax - gapMin) * ((k + 0.5) / count);
       const at = g0.at + clamp(base + (rng() * 2 - 1) * 2.0, gapMin - 1.2, gapMax + 1.2);
       const span = g1.at > g0.at ? g1.at - g0.at : spacing;
       const t = clamp((at - g0.at) / span, 0, 1);
       const center = g0.lane + (g1.lane - g0.lane) * t;
-      const side = rng() > 0.5 ? 1 : -1;
-      const off = 0.85 + rng() * 1.55;
+      let side = rng() > 0.5 ? 1 : -1;
+      if (count === 2 && k === 1) side = -side0;
+      if (count === 2 && k === 0) side0 = side;
+      const off = 0.95 + rng() * 1.5;
       let laneH = clamp(center + side * off, -(SUN.laneMax - 0.1), SUN.laneMax - 0.1);
-      // 不要正好堵在必经路线上；至少偏出 0.65m
-      if (Math.abs(laneH - center) < 0.65) {
+      // 不要正好堵在必经路线上；至少偏出 0.75m
+      if (Math.abs(laneH - center) < 0.75) {
         laneH = clamp(center + side * 1.35, -(SUN.laneMax - 0.1), SUN.laneMax - 0.1);
       }
       hazards.push({

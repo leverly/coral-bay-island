@@ -18,7 +18,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export function createVisitor() {
   const visitor = {
     active: false,
-    pos: new THREE.Vector3(9.6, 0, 20.3),
+    pos: new THREE.Vector3(18.6, 0, 32.4),
     yaw: 0.42, // yaw=0 朝 -z（岛内）；前向 = (-sin(yaw), 0, -cos(yaw))
     pitch: 0,
     speed: 0,
@@ -53,7 +53,7 @@ export function createVisitor() {
   OBSTACLES.push([LAYOUT.ship.x, LAYOUT.ship.z, 5.9]);
 
   function canStand(x, z) {
-    if (Math.hypot(x, z) > 62) return false;
+    if (Math.hypot(x, z) > 78) return false;
     const h = heightAt(x, z);
     if (h < -0.1) return false;
     for (let i = 0; i < OBSTACLES.length; i++) {
@@ -210,16 +210,16 @@ export function createIslandInteractables(scene, world, onAction) {
     return m;
   }
 
-  /* ---- 摩托艇码头（南侧海滩，起点拱门内侧） ---- */
+  /* ---- 摩托艇码头（南侧新海滩，正对起跑拱门） ---- */
   addMarker({
-    key: 'jetski', x: 4.6, z: 21.8, y: heightAt(4.6, 21.8), height: 2.6, radius: 3.0, signScale: 1.05,
+    key: 'jetski', x: 8.9, z: 30.6, y: heightAt(8.9, 30.6), height: 2.6, radius: 3.0, signScale: 1.05,
     bg: '#ffd166', fg: '#7a2c14', ring: '#ffd166', icon: '⚡',
     title: '摩托艇大赛', sub: '按 E 登艇出发',
   }, 'jetski');
 
   /* ---- 逐晖航线起飞点（东侧海滩，面向外海航线） ---- */
   addMarker({
-    key: 'sunwake', x: 13.4, z: 18.2, y: heightAt(13.4, 18.2), height: 2.8, radius: 3.0, signScale: 1.0,
+    key: 'sunwake', x: 38.6, z: 13.0, y: heightAt(38.6, 13.0), height: 2.8, radius: 3.0, signScale: 1.0,
     bg: '#0c6ea8', fg: '#fff3c4', ring: '#7ff6ff', icon: '🌅',
     title: '逐晖航线', sub: '按 E 起飞穿环',
   }, 'sunwake');
@@ -310,5 +310,5 @@ export function computeCoasterEntry() {
 
 /** 步行初始位置（入口拱门外侧沙滩，面向岛内） */
 export function getVisitorSpawn() {
-  return { x: 9.6, z: 20.3, yaw: 0.42 };
+  return { x: 18.6, z: 32.4, yaw: 0.42 };
 }

@@ -856,6 +856,7 @@ export function createSunChaseRide(course) {
     state.boosting = false;
     state.rollAnim = 0;
     state.crashT = 0;
+    state.boostOverride = false;
     keys.left = keys.right = keys.boost = false;
     sim = course.beginRun();
   }
@@ -863,6 +864,7 @@ export function createSunChaseRide(course) {
   function stop() {
     state.active = false;
     state.phase = 'ready';
+    state.boostOverride = false;
     keys.left = keys.right = keys.boost = false;
     sim = null;
     course.endRun();
@@ -891,6 +893,7 @@ export function createSunChaseRide(course) {
     state.crashT = 0;
     state.bank = 0;
     state.steerSmooth = 0;
+    state.boostOverride = false;
     keys.left = keys.right = keys.boost = false;
   }
 
