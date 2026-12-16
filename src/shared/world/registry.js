@@ -38,9 +38,9 @@ export function islandProgress(islandId, G) {
   const isl = ISLAND_BY_ID[islandId];
   if (!isl) return { done: 0, total: 0 };
   if (isl.legacy) {
-    const done = ['jetski', 'wheel', 'coaster', 'carousel', 'pendulum', 'ship', 'sunwake']
+    const done = ['jetski', 'wheel', 'coaster', 'carousel', 'pendulum', 'ship']
       .filter((k) => !!(G?.rides?.[k] || ((G?.records?.[k]?.rides || 0) > 0))).length;
-    return { done, total: 7 };
+    return { done, total: 6 };
   }
   const projects = (isl.zones || []).flatMap((z) => z.projects || []);
   const done = projects.filter((p) => !!G?.world?.projects?.[p.key]).length;

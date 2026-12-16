@@ -19,7 +19,6 @@ export const RIDE_COSTS = {
   wheel: 40,
   coaster: 50,
   jetski: 60,
-  sunwake: 80,
 };
 
 /** 四座主题岛上的主题极限运动单次体验价格（与珊瑚湾 RIDE_COSTS 分开维护） */

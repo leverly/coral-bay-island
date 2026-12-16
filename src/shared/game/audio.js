@@ -92,7 +92,6 @@ export function createSfx() {
       unlock();
       [659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) => tone(f, { dur: 0.3, type: 'triangle', vol: 0.34, at: i * 0.1 }));
     },
-    /* ---- 逐晖航线 ---- */
     gate(perfect = false) {
       unlock();
       if (perfect) {
@@ -102,28 +101,10 @@ export function createSfx() {
         tone(880, { dur: 0.09, type: 'triangle', vol: 0.28 });
       }
     },
-    boost() {
-      unlock();
-      tone(220, { dur: 0.22, type: 'sawtooth', vol: 0.14, slide: 660 });
-    },
     hit() {
       unlock();
       tone(150, { dur: 0.2, type: 'sawtooth', vol: 0.34, slide: 60 });
       tone(90, { dur: 0.26, type: 'square', vol: 0.22, slide: 40 });
-    },
-    smash() {
-      unlock();
-      tone(300, { dur: 0.14, type: 'square', vol: 0.3, slide: 90 });
-      tone(700, { dur: 0.1, type: 'triangle', vol: 0.22, at: 0.02 });
-    },
-    graze() {
-      unlock();
-      tone(1320, { dur: 0.07, type: 'sine', vol: 0.18 });
-    },
-    core() {
-      unlock();
-      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, { dur: 0.3, type: 'triangle', vol: 0.34, at: i * 0.07 }));
-      tone(261.63, { dur: 0.5, type: 'sine', vol: 0.22, at: 0.05 });
     },
     crash() {
       unlock();

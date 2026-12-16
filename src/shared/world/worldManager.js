@@ -63,6 +63,7 @@ export function createWorldManager(scene, { builders, onTravelRequest } = {}) {
       const marker = createStationMarker(id, spot.localX, spot.y, spot.localZ, '#7ff4ff');
       marker.localStation = true;
       marker.onUse = () => requestTravel(id);
+      marker.action = 'tunnel';
       mod.root.add(marker.group);
       mod.inter.add(marker);
       mod.markers.push(marker);

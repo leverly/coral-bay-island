@@ -127,7 +127,6 @@ function makeMapTexture(completion = null, activeZone = null) {
     [LAYOUT.pendulum.x, LAYOUT.pendulum.z, '#7d5cf5', '⚡', '大摆锤'],
     [LAYOUT.ship.x, LAYOUT.ship.z, '#c0392b', '🏴‍☠️', '海盗船'],
     [8.9, 30.6, '#f0b429', '⚡', '摩托艇'],
-    [38.6, 13.0, '#0c6ea8', '🌅', '逐晖航线'],
     [LAYOUT.lighthouse.x, LAYOUT.lighthouse.z, '#e6483d', '🗼', '灯塔'],
     [-33.8, 18.2, '#4caf6a', '🌿', '漫游草坪'],
     [21.0, -13.6, '#f0a43a', '🌼', '花海草甸'],
@@ -161,7 +160,7 @@ function makeMapTexture(completion = null, activeZone = null) {
   ctx.beginPath(); ctx.arc(SPX, SPY - 4, 20, Math.PI * 1.1, Math.PI * 1.9); ctx.strokeStyle = '#ff3b2f'; ctx.lineWidth = 6; ctx.stroke();
 
   // 已完成设施的红色圆章（与设施圆牌记录呼应）
-  const rideDotIndex = { plaza: 0, wheel: 1, coaster: 2, carousel: 3, pendulum: 4, ship: 5, jetski: 6, sunwake: 7, lighthouse: 8 };
+  const rideDotIndex = { plaza: 0, wheel: 1, coaster: 2, carousel: 3, pendulum: 4, ship: 5, jetski: 6, lighthouse: 7 };
   if (completion && completion.done) {
     for (const key of completion.done) {
       const idx = rideDotIndex[key];
@@ -194,7 +193,7 @@ function makeMapTexture(completion = null, activeZone = null) {
   ctx.font = 'bold 15px "PingFang SC","Hiragino Sans GB",sans-serif';
   ctx.fillStyle = 'rgba(58,38,24,0.78)';
   ctx.textAlign = 'right';
-  ctx.fillText(completion ? `园区印章 ${completion.done ? completion.done.size : 0} / 7 · 海星 ${completion.stars || 0} / 12` : '园区印章 0 / 7 · 海星 0 / 12', W - 28, 692);
+  ctx.fillText(completion ? `园区印章 ${completion.done ? completion.done.size : 0} / 6 · 海星 ${completion.stars || 0} / 12` : '园区印章 0 / 6 · 海星 0 / 12', W - 28, 692);
 
   // 指北针
   ctx.save();
@@ -436,9 +435,9 @@ export function createGuideSetup({ zone = null } = {}) {
       { text: '↑ 大摆锤 · 海盗船', dir: 'right' },
       { text: '↑ 灯塔', dir: 'left' },
     ] },
-    // 东侧海滨路：指向逐晖航线 / 摩托艇
+    // 东侧海滨路：指向东侧观海沙滩 / 摩托艇
     { x: 13.2, z: 19.6, rot: -0.75, planks: [
-      { text: '→ 逐晖航线', dir: 'right' },
+      { text: '→ 东侧海滩', dir: 'right' },
       { text: '← 摩托艇码头', dir: 'left' },
     ] },
     // 入口内侧：指向广场

@@ -47,7 +47,7 @@ import { STARFISH_SPOTS } from '../src/islands/coral/collectibles.js';
     ['灯塔', LAYOUT.lighthouse.x, LAYOUT.lighthouse.z, 'lighthouse'],
     ['摩托艇码头', 8.9, 30.6, 'harbor'],
     ['栈桥尽头', LAYOUT.pier[LAYOUT.pier.length - 1][0], LAYOUT.pier[LAYOUT.pier.length - 1][1], 'harbor'],
-    ['逐晖航线', 38.6, 13.0, 'east'],
+    ['东侧观海沙滩', 38.6, 13.0, 'east'],
     ['西侧市集', -11.0, -2.2, 'west'],
   ];
   for (const [label, x, z, want] of checks) {
@@ -106,7 +106,6 @@ import { STARFISH_SPOTS } from '../src/islands/coral/collectibles.js';
     records: {
       wheel: { rides: 1 },
       coaster: { rides: 2 },
-      sunwake: { runs: 1, best: 4000 },
       carousel: { rides: 0 },
       pendulum: { rides: 1 },
       ship: { rides: 1 },
@@ -116,12 +115,11 @@ import { STARFISH_SPOTS } from '../src/islands/coral/collectibles.js';
   assert.equal(isProjectDone('ticket', data), true);
   assert.equal(isProjectDone('fountain', data), true);
   assert.equal(isProjectDone('lighthouse', data), true);
-  assert.equal(isProjectDone('sunwake', data), true, 'sunwake 有 runs/best 即完成');
   assert.equal(isZoneDone(ZONE_BY_ID.wheel, data), true);
   assert.equal(isZoneDone(ZONE_BY_ID.carousel, data), false, 'rides=0 视为未完成');
   const sum = zoneSummary(data);
-  assert.equal(sum.zonesDone, 9, '入口/广场/摩天轮/过山车/摆锤/海盗船/灯塔/码头/逐晖 共 9 区完成');
-  assert.equal(sum.ridesDone, 6, '收费设施完成 6 项（旋转木马未完成）');
+  assert.equal(sum.zonesDone, 8, '入口/广场/摩天轮/过山车/摆锤/海盗船/灯塔/码头 共 8 区完成');
+  assert.equal(sum.ridesDone, 5, '收费设施完成 5 项（旋转木马未完成）');
   assert.equal(sum.totalRides, Object.keys(RIDE_COSTS).length);
 }
 

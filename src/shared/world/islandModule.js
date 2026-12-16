@@ -42,6 +42,8 @@ export function createIslandModule(id, builder) {
         signScale: 1.0,
       });
       m.project = p;
+      // 极限运动圆牌由 main 直接按 key 启动，铺平交互回调入口
+      if (p.type === 'sport') m.action = 'sport';
       root.add(m.group);
       inter.add(m);
       markers.push(m);

@@ -5,13 +5,12 @@ import { createVisitor } from './shared/player/visitor.js';
 import { coralWalkOptions } from './islands/coral/walkProfile.js';
 import { createIslandInteractables, getVisitorSpawn } from './islands/coral/markers.js';
 import { createInteractables } from './shared/world/interactables.js';
-import { createJetSkiRide, createWheelRide, createCoasterRide, createCarouselRide, createPendulumRide, createShipRide, createSpeedFx, createSunChaseRide, createSunwakeFx } from './islands/coral/visitor/rides.js';
-import { SUN } from './islands/coral/rides/sunChaseSim.js';
-import { createSunChaseHud } from './islands/coral/rides/sunChaseHud.js';
+import { createJetSkiRide, createWheelRide, createCoasterRide, createCarouselRide, createPendulumRide, createShipRide, createSpeedFx } from './islands/coral/visitor/rides.js';
 import { createGameState } from './shared/game/state.js';
 import { createCollectibles, STARFISH_SPOTS } from './islands/coral/collectibles.js';
 import { createZoneLoader } from './islands/coral/zoneLoader.js';
 import { createZoneLoaderUI, createZoneBadge } from './islands/coral/zoneLoaderUI.js';
+import { createIslandHome } from './shared/ui/islandHome.js';
 import { ZONES, ZONE_BY_ID, ZONE_IDS, zoneIdAt, zoneOfProject, isProjectDone, isZoneDone } from './islands/coral/zoneMap.js';
 import { createSfx } from './shared/game/audio.js';
 import { createPointsHud } from './shared/game/pointsHud.js';
@@ -139,23 +138,7 @@ const coasterRide = makeDeferredRide({ finished: false, peakKmh: 0, timeRiding: 
 const carouselRide = makeDeferredRide({ finished: false });
 const pendulumRide = makeDeferredRide({ finished: false, excite: 0 });
 const shipRide = makeDeferredRide({ finished: false, excite: 0 });
-const sunChase = makeDeferredObject({ length: 324 });
-const sunRide = makeDeferredRide();
 const speedFx = createSpeedFx(scene);
-const sunwakeFx = createSunwakeFx(scene);
-let sunBest = 0;
-let sunResultShown = false;
-const sunHud = createSunChaseHud({
-  onRetry: () => {
-    if (mode !== 'sunwake') return;
-    if (!chargeRide('sunwake')) return;
-    sunResultShown = false;
-    sunRide.retry();
-    sunHud.hideCard();
-  },
-  onExit: () => { if (mode === 'sunwake') exitRideToWalk(); },
-});
-sunHud.setCourseLen(sunChase.length);
 
 /* ---- 第一人称步行控制器（负责珊瑚湾与四座主题岛的步行） ---- */
 const visitor = createVisitor(coralWalkOptions);
@@ -206,6 +189,7 @@ world.crowd = crowdHub;
 let zoneLoader = null;
 let zoneUI = null;
 let zoneBadge = null;
+let islandHome = null;
 let currentZoneId = 'arrival';
 let zoneLoading = false;
 let zoneEnterToken = 0;
@@ -252,8 +236,6 @@ function onOverlayVisibilityChange(open) {
   if (!open) return;
   visitor.clearKeys();
   jetRide.clearKeys();
-  sunRide.clearKeys();
-  sunRide.setBoostOverride(false);
   if (typeof touchJoy !== 'undefined') { touchJoy.active = false; touchJoy.x = 0; touchJoy.y = 0; touchJoy.running = false; }
   if (document.pointerLockElement === canvas || document.pointerLockElement === document.body) document.exitPointerLock?.();
 }
@@ -292,18 +274,13 @@ zoneUI = createZoneLoaderUI();
 zoneBadge = createZoneBadge();
 
 /* ---- 设施圆牌个人记录 ---- */
-const RIDE_MARKER_KEYS = ['jetski', 'wheel', 'coaster', 'carousel', 'pendulum', 'ship', 'sunwake'];
+const RIDE_MARKER_KEYS = ['jetski', 'wheel', 'coaster', 'carousel', 'pendulum', 'ship'];
 const ALL_RIDE_KEYS = RIDE_MARKER_KEYS;
 function formatRecord(key) {
   const r = G.records?.[key] || {};
   if (key === 'coaster') {
     if (!r.rides) return ['未体验 · 按 E 上车'];
     return [`最高 ${Math.round(r.bestKmh || 0)} km/h · ×${r.rides}`];
-  }
-  if (key === 'sunwake') {
-    const best = Math.max(Number(r.best) || 0, Number(G.sunChase?.best) || 0);
-    if (!best) return [r.runs ? `${r.runs} 次航行` : '未挑战 · 按 E 起飞'];
-    return [`最高 ${Math.round(best).toLocaleString()} 分 · 日核 ${r.bestCores || 0}/3`];
   }
   if (key === 'jetski') {
     if (!r.rides) return ['未参赛 · 按 E 登艇'];
@@ -328,7 +305,6 @@ function refreshMarkerRecords() {
 // 圆牌副标题：票价 + 状态（未购买门票时提示先购票）
 const RIDE_SUB = {
   jetski: { title: '摩托艇大赛', sub: '按 E 登艇出发', icon: '⚡', bg: '#ffd166', fg: '#7a2c14', ring: '#ffd166' },
-  sunwake: { title: '逐晖航线', sub: '按 E 起飞穿环', icon: '🌅', bg: '#0c6ea8', fg: '#fff3c4', ring: '#7ff6ff' },
   wheel: { title: '珊瑚之眼', sub: '按 E 乘摩天轮', icon: '🎡', bg: '#2ec4b6', fg: '#f4fffd', ring: '#6fe6d8' },
   coaster: { title: '飞龙过山车', sub: '按 E 上车 · 第一人称', icon: '🎢', bg: '#ff6b5e', fg: '#fff8ea', ring: '#ffb3a8' },
   carousel: { title: '梦幻旋转木马', sub: '按 E 骑上木马', icon: '🎠', bg: '#ff8a5b', fg: '#fff8ea', ring: '#ffd0a8' },
@@ -357,8 +333,9 @@ G.points = Math.max(0, Math.round(Number(G.points) || 0));
 gameState.save();
 pointsHud.set(G.points, G.ticket);
 
-// 验票围栏：未购票或不在闸口开口处不能穿入围栏线
-visitor.setMoveRule(makeAdmissionRule(() => !!G.ticket));
+// 验票围栏：未购票或不在闸口开口处不能穿入围栏线（仅珊瑚湾生效）
+const admissionRule = makeAdmissionRule(() => !!G.ticket);
+visitor.setMoveRule(admissionRule);
 
 function getEntranceComplex() { return zoneLoader?.get('arrival')?.entranceComplex || null; }
 function refreshEntryState(instant = true) {
@@ -410,7 +387,7 @@ function updateAdaptive(rawDt) {
     }
   }
 }
-let mode = 'opening'; // opening | walk | jetski | ... | zipline | highline | skyglider | maglev | tunnel
+let mode = 'home'; // home | loading | opening | walk | jetski | ... | zipline | highline | skyglider | maglev | tunnel
 let currentIsland = 'coral';
 let pendingSpawn = null;
 const EXTREME_MODES = new Set(['zipline', 'highline', 'skyglider', 'maglev']);
@@ -426,7 +403,7 @@ let enterBlend = null;
 let exitBlend = null;
 let coasterNotified = false;
 const rideGoalDone = new Set();
-const RIDE_MODES = new Set(['jetski', 'wheel', 'coaster', 'carousel', 'pendulum', 'ship', 'sunwake']);
+const RIDE_MODES = new Set(['jetski', 'wheel', 'coaster', 'carousel', 'pendulum', 'ship']);
 const isRideMode = (m) => RIDE_MODES.has(m);
 
 function setCoralVisible(v) {
@@ -435,13 +412,13 @@ function setCoralVisible(v) {
   const sky = world.sky?.mesh; if (sky) sky.visible = v;
   const water = world.water?.mesh; if (water) water.visible = v;
   if (worldManager.stations.coral?.marker) worldManager.stations.coral.marker.group.visible = v;
-  sunwakeFx.setVisible?.(v && mode === 'sunwake');
   if (!v) { interact.setVisible(false); interact.inter.update({ x: 1e9, z: 1e9 }); }
 }
 
 function ensureIslandVisible(id) {
-  // 主题岛已在启动时全部构建，这里只切换步行碰撞与交互回调
+  // 主题岛按需加载，这里只切换步行碰撞、移动规则与交互回调
   if (id !== 'coral') {
+    visitor.setMoveRule(null);
     const mod = worldManager.ensureIsland(id);
     const d = mod?.data;
     if (d) {
@@ -460,6 +437,7 @@ function ensureIslandVisible(id) {
     return mod;
   }
   visitor.setIsland('coral');
+  visitor.setMoveRule(admissionRule);
   return null;
 }
 
@@ -531,7 +509,6 @@ function endAnyRide(resetRace = true) {
   if (carouselRide.state.active) carouselRide.stop();
   if (pendulumRide.state.active) pendulumRide.stop();
   if (shipRide.state.active) shipRide.stop();
-  if (sunRide.state.active) { sunRide.stop(); sunHud.hide(); }
   for (const k of EXTREME_MODES) {
     if (extremeRides[k]?.state.active) { extremeRides[k].stop(); extremeHud.hide(); }
   }
@@ -605,17 +582,6 @@ function startRide(kind) {
   } else if (kind === 'ship') {
     mode = 'ship';
     shipRide.start(() => {});
-  } else if (kind === 'sunwake') {
-    mode = 'sunwake';
-    sunResultShown = false;
-    let lsBest = 0;
-    try { lsBest = parseInt(localStorage.getItem(SUN.bestKey), 10) || 0; } catch { /* ignore */ }
-    const recSun = G.records?.sunwake?.best || 0;
-    sunBest = Math.max(Number(G.sunChase?.best) || 0, lsBest, sunBest, recSun);
-    sunRide.start(() => {
-      sunHud.show();
-      sunHud.showToast('逐晖航线：A/D 或 ←/→ 转向 · 按住 空格/Shift/鼠标左键 冲刺 · 穿青环、撞红礁、集日核 · R 返回海滩', 6000);
-    });
   }
   document.body.classList.remove('mode-walk');
   document.body.classList.add('mode-riding');
@@ -635,7 +601,6 @@ function exitRideToWalk() {
   else if (prev === 'carousel') spawn = { x: -8.9, z: -12.0, yaw: 0.9 };
   else if (prev === 'pendulum') spawn = { x: 1.1, z: -14.5, yaw: 0.1 };
   else if (prev === 'ship') spawn = { x: 4.9, z: -18.4, yaw: 0.05 };
-  else if (prev === 'sunwake') spawn = { x: 38.0, z: 13.4, yaw: -0.9 };
   endAnyRide(true);
   mode = 'walk';
   document.body.classList.add('mode-walk');
@@ -775,13 +740,33 @@ function doExperience(project, key) {
 
 /* ---- 跳岛：从海底隧道站打开星图后选择目标岛 ---- */
 let travelLock = false;
-function travelToIsland(targetId) {
+async function travelToIsland(targetId) {
   if (zoneNav.loading) return;
   if (travelLock || !ISLAND_BY_ID[targetId] || targetId === currentIsland) return;
   if (mode !== 'walk') return;
   const route = getTunnelRoute(currentIsland, targetId);
   travelLock = true;
   visitor.setActive(false);
+  visitor.clearKeys();
+  // 目标岛尚未加载（例如首页直接进入了其它岛）：先加载再出发
+  if (!isIslandLoaded(targetId)) {
+    zoneNav.loading = true;
+    zoneUI.begin(islandLoaderMeta(targetId), {});
+    zoneUI.setProgress(0.03);
+    try {
+      await loadIsland(targetId, (p) => zoneUI.setProgress(0.03 + p * 0.94));
+    } catch (err) {
+      console.error('[travel] 目标岛加载失败:', err);
+    }
+    zoneUI.setProgress(1);
+    await zoneUI.end({ holdMs: 120 });
+    zoneNav.loading = false;
+    if (!ISLAND_BY_ID[targetId] || targetId === currentIsland) {
+      travelLock = false;
+      if (mode === 'walk') visitor.setActive(true);
+      return;
+    }
+  }
   interact.setVisible(false);
   settingsUI.showToast('海底隧道 · 潜航中…', 2200);
   tunnelRide.start({
@@ -814,6 +799,7 @@ function travelToIsland(targetId) {
       if (targetId === 'coral') {
         setCoralVisible(true);
         if (worldManager.islands[prev]?.root) worldManager.islands[prev].root.visible = false;
+        refreshEntryState(true);
         syncZoneBadge();
       } else {
         const mod = worldManager.ensureIsland(targetId);
@@ -848,6 +834,166 @@ function travelToIsland(targetId) {
   beginBlend(0.6);
 }
 
+/* ---- 首页选岛与按需加载 ---- */
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+function isIslandLoaded(id) {
+  if (id === 'coral') return zoneLoader.allLoaded();
+  return !!worldManager.getIsland(id)?.built;
+}
+
+/** 按需构建一座岛屿（珊瑚湾构建全部 13 个区域；主题岛构建整岛） */
+async function loadIsland(id, onProgress = null) {
+  if (id === 'coral') {
+    if (!zoneLoader.allLoaded()) {
+      const total = ZONE_IDS.length;
+      let done = 0;
+      await zoneLoader.loadAll(() => {
+        done += 1;
+        onProgress?.(done / total);
+      });
+    } else {
+      onProgress?.(1);
+    }
+    return;
+  }
+  const mod = worldManager.getIsland(id);
+  if (mod?.built) { onProgress?.(1); return; }
+  onProgress?.(0.08);
+  await nextFrame();
+  onProgress?.(0.3);
+  await nextFrame();
+  const built = worldManager.ensureIsland(id);
+  // 预加载保持隐藏，真正进入时再由 showOnlyIsland 打开
+  if (built?.root) built.root.visible = false;
+  onProgress?.(1);
+}
+
+function islandLoaderMeta(id) {
+  const isl = ISLAND_BY_ID[id] || {};
+  return {
+    id,
+    label: id === 'coral' ? `${isl.name} · ${ZONE_IDS.length} 个主题区域` : `${isl.name} · ${isl.theme || ''}`,
+  };
+}
+
+/** 只显示指定岛屿（珊瑚湾底座 + 区域 或 某一座主题岛） */
+function showOnlyIsland(id) {
+  const onCoral = id === 'coral';
+  setCoralVisible(onCoral);
+  for (const nid of NEW_ISLAND_IDS) {
+    const mod = worldManager.islands[nid];
+    if (mod?.built && mod.root) mod.root.visible = nid === id;
+  }
+}
+
+function markIslandVisited(id) {
+  const W = G.world || (G.world = { projects: {}, records: {}, visited: { coral: true }, zones: {}, current: 'coral' });
+  if (!W.visited) W.visited = { coral: true };
+  W.current = id;
+  W.visited[id] = true;
+  gameState.save();
+}
+
+/** 首次从首页进入珊瑚湾：接入场景与区域状态，播放开场推近镜头 */
+function enterCoralInitial() {
+  currentIsland = 'coral';
+  showOnlyIsland('coral');
+  ensureIslandVisible('coral');
+  applyIslandEnv('coral');
+  markIslandVisited('coral');
+  enterZone('arrival', { initial: true });
+  refreshEntryState(true);
+  refreshRideSubtitles();
+  refreshMarkerRecords();
+  refreshGuideBoard();
+  starMap.refresh();
+  document.body.classList.add('mode-walk');
+  document.body.classList.remove('mode-riding');
+  if (!openingShot.done) {
+    mode = 'opening';
+    visitor.setActive(false);
+    interact.setVisible(false);
+    interact.inter.update(visitor.visitor.pos);
+    openingShot.poseInitial(camera);
+    openingShot.begin();
+  } else {
+    mode = 'walk';
+    const sp = getVisitorSpawn();
+    visitor.teleport(sp.x, sp.z, sp.yaw, sp.pitch || 0);
+    visitor.snap(camera);
+    visitor.setActive(true);
+    interact.setVisible(true);
+    interact.inter.update(visitor.visitor.pos);
+    camera.fov = 62;
+    camera.updateProjectionMatrix();
+    pointsHud.show(true);
+  }
+}
+
+/** 从首页进入某座主题岛：直接落到岛上出生点开始步行 */
+function enterNewIsland(id) {
+  currentIsland = id;
+  showOnlyIsland(id);
+  ensureIslandVisible(id);
+  applyIslandEnv(id);
+  markIslandVisited(id);
+  mode = 'walk';
+  document.body.classList.add('mode-walk');
+  document.body.classList.remove('mode-riding');
+  visitor.setDynamicColliders?.([]);
+  visitor.setActive(true);
+  teleportToIslandSpawn(id);
+  visitor.snap(camera);
+  camera.fov = 62;
+  camera.updateProjectionMatrix();
+  interact.setVisible(false);
+  zoneBadge.hide();
+  pointsHud.show(true);
+  const islandInter = worldManager.getInteractables(id);
+  const o = ISLAND_ORIGIN[id];
+  if (islandInter) islandInter.update({ x: visitor.visitor.pos.x - o.x, z: visitor.visitor.pos.z - o.z });
+  sfx.fanfare?.() || sfx.pickup?.();
+}
+
+let enterLock = false;
+/** 首页点击岛屿：加载该岛并直接进入 */
+async function enterIslandFromHome(id) {
+  if (enterLock || !ISLAND_BY_ID[id]) return false;
+  enterLock = true;
+  mode = 'loading';
+  zoneNav.loading = true;
+  islandHome?.hide();
+  visitor.setActive(false);
+  visitor.clearKeys();
+  zoneUI.begin(islandLoaderMeta(id), {});
+  zoneUI.setProgress(0.03);
+  let failed = false;
+  try {
+    await loadIsland(id, (p) => zoneUI.setProgress(0.03 + p * 0.94));
+  } catch (err) {
+    failed = true;
+    console.error('[island] 加载失败:', err);
+  }
+  if (failed) {
+    zoneUI.end({ holdMs: 80 });
+    zoneNav.loading = false;
+    enterLock = false;
+    if (mode === 'walk') visitor.setActive(true);
+    else { mode = 'home'; islandHome?.show(); }
+    islandHome?.resetEnter();
+    return false;
+  }
+  zoneUI.setProgress(1);
+  await zoneUI.end({ holdMs: 160 });
+  zoneNav.loading = false;
+  enterLock = false;
+  if (id === 'coral') enterCoralInitial();
+  else enterNewIsland(id);
+  islandHome?.resetEnter();
+  return true;
+}
+
 function onMarkerAction(key, action) {
   if (mode !== 'walk') return;
   if (key === 'ticket') {
@@ -858,7 +1004,7 @@ function onMarkerAction(key, action) {
     startExtreme(key);
   } else if (PROJECT_BY_KEY[key] && PROJECT_BY_KEY[key].type === 'experience') {
     doExperience(PROJECT_BY_KEY[key], action === 'wish' ? 'wish' : key);
-  } else if (key === 'jetski' || key === 'wheel' || key === 'coaster' || key === 'carousel' || key === 'pendulum' || key === 'ship' || key === 'sunwake') {
+  } else if (key === 'jetski' || key === 'wheel' || key === 'coaster' || key === 'carousel' || key === 'pendulum' || key === 'ship') {
     startRide(key);
   } else if (action === 'wish') {
     sfx.pickup();
@@ -872,14 +1018,14 @@ function onMarkerAction(key, action) {
 
 /* ================================================================== */
 /*  公园完成度暗线（无弹窗，由世界自己回应）                             */
-/*  - 7 座设施体验印章 + 12 颗海星 + 灯塔亮起                          */
+/*  - 6 座设施体验印章 + 12 颗海星 + 灯塔亮起                          */
 /*  - 导览板地图实时盖章；全部完成触发“日落庆典”：全园灯光变亮 + 红霞 */
 /* ================================================================== */
 function completionSnapshot() {
   const done = new Set();
   for (const k of ALL_RIDE_KEYS) {
     const r = G.records?.[k];
-    if (r && (r.rides > 0 || (k === 'sunwake' && (r.runs > 0 || r.best > 0))) || G.rides?.[k]) done.add(k);
+    if (r && r.rides > 0 || G.rides?.[k]) done.add(k);
   }
   return { done, stars: G.collected.length, total: ALL_RIDE_KEYS.length };
 }
@@ -980,6 +1126,7 @@ crowdHub.userData.onPlayerGreet = (person) => {
 const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyZ', 'KeyC', 'Comma', 'Period', 'ShiftLeft', 'ShiftRight']);
 
 window.addEventListener('keydown', (e) => {
+  if (mode === 'home' || mode === 'loading') return;
   if (zoneNav?.loading) { e.preventDefault(); return; }
   if (e.code === 'KeyP') {
     settingsUI.toggle();
@@ -1038,11 +1185,6 @@ window.addEventListener('keydown', (e) => {
       if (e.code.startsWith('Arrow')) e.preventDefault();
     }
   }
-  if (mode === 'sunwake') {
-    if (sunRide.setKey(e.code, true)) {
-      if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
-    }
-  }
   if (isExtremeMode(mode)) {
     const ride = extremeRides[mode];
     if (ride.setKey(e.code, true)) {
@@ -1053,14 +1195,11 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (mode === 'walk') visitor.setKey(e.code, false);
   if (mode === 'jetski') jetRide.setKey(e.code, false);
-  if (mode === 'sunwake') sunRide.setKey(e.code, false);
   if (isExtremeMode(mode)) extremeRides[mode].setKey(e.code, false);
 });
 window.addEventListener('blur', () => {
   visitor.clearKeys();
   jetRide.clearKeys();
-  sunRide.clearKeys();
-  sunRide.setBoostOverride(false);
   for (const k of EXTREME_MODES) extremeRides[k]?.clearKeys();
 });
 
@@ -1074,12 +1213,12 @@ function applyLook(dx, dy) {
   else if (mode === 'carousel') carouselRide.addLook(dx, dy);
   else if (mode === 'pendulum') pendulumRide.addLook(dx, dy);
   else if (mode === 'ship') shipRide.addLook(dx, dy);
-  else if (mode === 'sunwake') sunRide.addLook(dx, dy);
   else if (isExtremeMode(mode)) extremeRides[mode].addLook(dx, dy);
   else if (mode === 'tunnel') tunnelRide.addLook(dx, dy);
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (mode === 'home' || mode === 'loading') return;
   if (zoneNav.loading) return;
   if (mode === 'opening') { openingShot.skip(); return; }
   if (!firstPersonActive()) return;
@@ -1090,7 +1229,6 @@ canvas.addEventListener('pointerdown', (e) => {
       if (pl && typeof pl.catch === 'function') pl.catch(() => {});
     } catch { /* ignore */ }
   }
-  if (mode === 'sunwake' && e.pointerType === 'mouse' && e.button === 0) sunRide.setBoostOverride(true);
   dragging = true;
   lastX = e.clientX; lastY = e.clientY;
 }, { capture: true });
@@ -1104,11 +1242,9 @@ window.addEventListener('pointermove', (e) => {
 });
 window.addEventListener('pointerup', () => {
   dragging = false;
-  if (mode === 'sunwake') sunRide.setBoostOverride(false);
 });
 window.addEventListener('pointercancel', () => {
   dragging = false;
-  if (mode === 'sunwake') sunRide.setBoostOverride(false);
 });
 document.addEventListener('mousemove', (e) => {
   if (!firstPersonActive()) return;
@@ -1169,6 +1305,7 @@ function setupTouchUI() {
   joy.addEventListener('pointercancel', endJoy);
 
   document.getElementById('touch-act')?.addEventListener('click', () => {
+    if (mode === 'home' || mode === 'loading') return;
     if (zoneNav.loading) return;
     if (mode === 'opening') {
       openingShot.skip();
@@ -1314,6 +1451,11 @@ function frame(dt) {
   if (contextLost) return;
   elapsed += dt;
 
+  if (mode === 'home' || mode === 'loading') {
+    atmosphere.update(dt, elapsed);
+    return;
+  }
+
   if (mode === 'opening') {
     for (const fn of world.updatables) fn(elapsed, dt);
     // 开场全景推近镜头；加载遮罩消失后开始走时间（帧间隔用未截断的真实值，低帧率下也按真实时长完成）
@@ -1381,75 +1523,6 @@ function frame(dt) {
     shipRide.update(dt, elapsed, camera);
     race.update(elapsed, dt, null);
     if (shipRide.state.phase === 'riding' && shipRide.state.finished) finishRide('ship');
-  } else if (mode === 'sunwake') {
-    race.update(elapsed, dt, null);
-    // 触屏：摇杆左右转向 + 奔跑键冲刺
-    if (touchJoy.active) {
-      sunRide.keys.left = touchJoy.x < -0.25;
-      sunRide.keys.right = touchJoy.x > 0.25;
-      if (touchJoy.running) sunRide.keys.boost = true;
-      touchJoy.wasActive = true;
-    } else if (touchJoy.wasActive) {
-      sunRide.clearKeys();
-      touchJoy.wasActive = false;
-    }
-    sunRide.update(dt, elapsed, camera);
-    const sim = sunRide.sim();
-    if (sim) {
-      for (const e of sim.events || []) {
-        if (e.type === 'gate') { sfx.gate(e.perfect); if (e.perfect) sunHud.floatText('完美穿环', '#fffbe6'); }
-        else if (e.type === 'core') { sfx.core(); sunHud.floatText('日核！', '#ffdf8b'); }
-        else if (e.type === 'smash') {
-          sfx.smash();
-          _fxBack.set(0, 0, -1).applyQuaternion(camera.quaternion);
-          const bx = camera.position.x + _fxBack.x * 5, bz = camera.position.z + _fxBack.z * 5;
-          sunwakeFx.emit(bx, camera.position.y - 0.6, bz, 16, 9, 0);
-          sunwakeFx.emit(bx, camera.position.y - 0.6, bz, 8, 7, 3);
-        }
-        else if (e.type === 'graze') {
-          sfx.graze();
-          _fxBack.set(0, 0, -1).applyQuaternion(camera.quaternion);
-          sunwakeFx.emit(camera.position.x + _fxBack.x * 3, camera.position.y - 1.0, camera.position.z + _fxBack.z * 3, 5, 5, 2);
-        }
-        else if (e.type === 'hit') { sfx.hit(); sunHud.flashHit(1); }
-        else if (e.type === 'crash') sfx.crash();
-        else if (e.type === 'energyEmpty') sunHud.showToast('能量见底，等待回升…', 1600);
-        else if (e.type === 'score') sunHud.floatText(e.text, e.kind === 'core' ? '#ffdf8b' : e.kind === 'smash' ? '#ffda90' : e.kind === 'graze' ? '#ffe6ab' : '#85fff8');
-        else if (e.type === 'finish') {
-          if (!sunResultShown) {
-            sunResultShown = true;
-            const r = sim.result;
-            if (r) {
-              // persist best + runs
-              const sc = G.sunChase || (G.sunChase = { best: 0, runs: 0, bestCores: 0 });
-              sc.runs = (sc.runs || 0) + 1;
-              if (r.total > (sc.best || 0)) sc.best = r.total;
-              sc.bestCores = Math.max(sc.bestCores || 0, r.cores);
-              sunBest = Math.max(sunBest, sc.best);
-              try { if (sunBest > (parseInt(localStorage.getItem(SUN.bestKey), 10) || 0)) localStorage.setItem(SUN.bestKey, String(sunBest)); } catch { /* ignore */ }
-              gameState.save();
-              sunHud.update(sim, sunBest);
-              sunHud.showCard(r, sunBest);
-              if (r.success) sfx.fanfare(); else sfx.crash();
-              const sr = G.records.sunwake || (G.records.sunwake = { best: 0, runs: 0, bestCores: 0 });
-              sr.runs = (sr.runs || 0) + 1;
-              sr.best = Math.max(sr.best || 0, r.total || 0);
-              sr.bestCores = Math.max(sr.bestCores || 0, r.cores || 0);
-              G.sunChase = { ...(G.sunChase || {}), best: Math.max(G.sunChase?.best || 0, sr.best), runs: sr.runs, bestCores: sr.bestCores };
-              gameState.save();
-              refreshMarkerRecords();
-              if (!rideGoalDone.has('sunwake')) {
-                rideGoalDone.add('sunwake');
-                completeRide('sunwake');
-              }
-            }
-          }
-        }
-      }
-      sunHud.update(sim, sunBest);
-      const speedNorm = THREE.MathUtils.clamp((sim.speed - 18) / 24, 0, 1);
-      speedFx.setState(speedNorm, !!sim.boosting || sim.freeBoost > 0);
-    }
   } else if (isExtremeMode(mode)) {
     const key = mode;
     const ride = extremeRides[key];
@@ -1579,17 +1652,10 @@ function frame(dt) {
     renderer.toneMappingExposure = atmosphere.params.exposure * (1 + festival.glow * 0.12);
   }
   _fxCamPos.copy(camera.position);
-  speedFx.update(dt, elapsed, camera, (mode === 'jetski' && jetRide.state.phase === 'riding') || (mode === 'sunwake' && sunRide.state.phase === 'riding'));
+  speedFx.update(dt, elapsed, camera, mode === 'jetski' && jetRide.state.phase === 'riding');
 
   // 音效环境层 + 镜头体感
   let speedBlur = 0;
-  if (mode === 'sunwake' && currentIsland === 'coral') {
-    sunwakeFx.setVisible(true);
-    sunwakeFx.update(dt, camera);
-  } else {
-    sunwakeFx.setVisible(false);
-    sunwakeFx.clear();
-  }
   if (mode === 'jetski' && jetRide.state.phase === 'riding') {
     const sn = Math.min(1, jetRide.state.speedU / 0.33);
     speedBlur = 0.25 + sn * 0.75 + (jetRide.state.nitroActive ? 0.35 : 0);
@@ -1600,12 +1666,6 @@ function frame(dt) {
     speedBlur = 0.18 + sn * 0.72;
     applyShake(dt, sn * 0.75, Math.sin(elapsed * 5.2) * 0.012 * sn);
     ambient.update(dt, elapsed, { mode, speed: sn });
-  } else if (mode === 'sunwake' && sunRide.state.phase === 'riding') {
-    const sim = sunRide.sim();
-    const sn = sim ? Math.min(1, (sim.speed - 18) / 26) : 0;
-    speedBlur = 0.15 + sn * 0.7 + (sim && sim.boosting ? 0.35 : 0);
-    applyShake(dt, (sunRide.state.crashT || 0) * 1.6 + sn * 0.35, (sunRide.state.steerSmooth || 0) * 0.012);
-    ambient.update(dt, elapsed, { mode, speed: sn, boost: sim && (sim.boosting || sim.freeBoost > 0) });
   } else if (isExtremeMode(mode)) {
     const ride = extremeRides[mode];
     const sim = ride.sim();
@@ -1621,7 +1681,7 @@ function frame(dt) {
     } else {
       const twitch = (mode === 'maglev' && ride.state.scrape ? 1 : 0);
       applyShake(dt, 0.18 + sn * 0.55 + twitch * 0.5, (ride.state.steerSmooth || 0) * 0.02);
-      ambient.update(dt, elapsed, { mode: mode === 'maglev' ? 'jetski' : 'sunwake', speed: sn, boost: !!sim?.boosting });
+      ambient.update(dt, elapsed, { mode: mode === 'maglev' ? 'jetski' : 'coaster', speed: sn, boost: !!sim?.boosting });
     }
   } else if (mode === 'tunnel') {
     applyShake(dt, 0.05, 0);
@@ -1703,12 +1763,6 @@ function onZoneBuilt(rec) {
     jetRide._bind(createJetSkiRide(rec.rides.jetski));
     syncRaceLength();
   }
-  if (id === 'east' && rec.rides.sunwake) {
-    sunChase._bind(rec.rides.sunwake);
-    sunRide._bind(createSunChaseRide(rec.rides.sunwake));
-    sunHud.setCourseLen(rec.rides.sunwake.length);
-    rec.rides.sunwake.setDisplay(false);
-  }
   // 区域游客共享相机与问候回调
   if (rec.crowd) {
     rec.crowd.userData.camera = camera;
@@ -1774,9 +1828,14 @@ setupTouchUI();
 interact.setVisible(false);
 crowdHub.userData.playerActive = false;
 openingShot.poseInitial(camera);
+islandHome = createIslandHome({
+  getState: () => G,
+  getCurrent: () => currentIsland,
+  onEnter: (id) => enterIslandFromHome(id),
+});
 animate();
 
-// 首帧渲染后：一次性构建珊瑚湾全部区域与四座主题岛，完成后移除加载遮罩并启动开场镜头
+// 首帧渲染后：移除加载遮罩，展示五岛地图首页；点击岛屿后再按需加载该岛
 let loadingRemoved = false;
 function finishLoading() {
   if (loadingRemoved) return;
@@ -1786,56 +1845,21 @@ function finishLoading() {
     loading.classList.add('is-hidden');
     setTimeout(() => loading.remove(), 800);
   }
+  mode = 'home';
+  zoneNav.loading = false;
+  islandHome?.show();
   window.__PARK_READY__ = true;
-  // 加载遮罩淡出后再启动开场全景镜头，避免推近前半段被遮住
-  setTimeout(() => {
-    if (mode === 'opening' && !openingShot.done) openingShot.begin();
-  }, 420);
 }
 let booted = false;
-async function bootWorld() {
+function bootHome() {
   if (booted) return;
   booted = true;
   const loading = document.getElementById('loading');
   if (loading) loading.style.display = 'none';
-  zoneNav.loading = true;
-  const steps = [`构建珊瑚湾 · ${ZONE_IDS.length} 个主题区域`, `构建四座主题岛 · ${NEW_ISLAND_IDS.length} 座`];
-  const totalUnits = ZONE_IDS.length + NEW_ISLAND_IDS.length;
-  let done = 0;
-  zoneUI.begin(
-    { id: 'world', icon: '🏝️', kicker: 'CORAL BAY · FIVE ISLANDS', name: '加载五岛世界', hint: '一次性构建珊瑚湾全部区域与四座主题岛，游玩过程中不再分区加载', accent: '#ff8a5b', accentSoft: '#ffe6a8' },
-    { zoneCount: 0, total: totalUnits, steps }
-  );
-  let failed = false;
-  try {
-    await zoneLoader.loadAll(() => {
-      done += 1;
-      zoneUI.setProgress((done / totalUnits) * 0.75, 0);
-    });
-    await worldManager.buildAll(() => {
-      done += 1;
-      zoneUI.setProgress(0.75 + ((done - ZONE_IDS.length) / NEW_ISLAND_IDS.length) * 0.25, 1);
-    });
-  } catch (err) {
-    failed = true;
-    console.error('[boot] 世界加载失败:', err);
-  }
-  if (!failed) zoneUI.setProgress(1, steps.length);
-  await zoneUI.end({ holdMs: failed ? 160 : 240 });
-  zoneNav.loading = false;
-  enterZone('arrival', { initial: true });
-  // 全区导览板/售票标记就绪后刷新一次
-  refreshEntryState(true);
-  refreshRideSubtitles();
-  refreshMarkerRecords();
-  refreshGuideBoard();
-  starMap.refresh();
   finishLoading();
 }
-requestAnimationFrame(() => requestAnimationFrame(() => {
-  bootWorld().catch((err) => { console.error('[boot] 失败:', err); finishLoading(); });
-}));
-setTimeout(() => { if (!booted) bootWorld().catch(() => finishLoading()); }, 4200);
+requestAnimationFrame(() => requestAnimationFrame(() => bootHome()));
+setTimeout(() => { if (!booted) bootHome(); }, 2200);
 
 // 画质档：低档关闭泛光与高 DPR
 function applyQuality() {
@@ -1850,12 +1874,13 @@ function applyQuality() {
 }
 
 window.__park = {
-  scene, camera, renderer, world, race, atmosphere, post, ambient, settingsUI, adaptive, sunwakeFx, THREE,
+  scene, camera, renderer, world, race, atmosphere, post, ambient, settingsUI, adaptive, THREE,
   visitor, jetRide, wheelRide, coasterRide, carouselRide, pendulumRide, shipRide, interact, speedFx,
-  sunChase, sunRide, sunHud, starMap, worldManager, extremeHud, tunnelRide,
+  starMap, worldManager, extremeHud, tunnelRide,
   extremeRides, ISLANDS,
   travelToIsland, startExtreme, exitExtremeToWalk,
   getCurrentIsland: () => currentIsland,
+  islandHome, enterIsland: enterIslandFromHome, loadIsland, isIslandLoaded,
   enterWalk, exitRideToWalk, startRide, buyTicket, openingShot, refreshMarkerRecords, refreshRideSubtitles, refreshGuideBoard, checkParkCompletion, completionSnapshot, festival,
   game: { G, collectibles, completeRide, getState: () => gameState, pointsHud, RIDE_COSTS, TICKET_PRICE },
   getMode: () => mode,

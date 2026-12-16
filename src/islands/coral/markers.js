@@ -38,13 +38,6 @@ export function createIslandInteractables(scene, world, onAction, { zone = null,
     title: '摩托艇大赛', sub: '按 E 登艇出发',
   }, 'jetski');
 
-  /* ---- 逐晖航线起飞点（东侧海滩，面向外海航线） ---- */
-  addMarker({
-    key: 'sunwake', x: 38.6, z: 13.0, y: heightAt(38.6, 13.0), height: 2.8, radius: 3.0, signScale: 1.0,
-    bg: '#0c6ea8', fg: '#fff3c4', ring: '#7ff6ff', icon: '🌅',
-    title: '逐晖航线', sub: '按 E 起飞穿环',
-  }, 'sunwake');
-
   /* ---- 摩天轮登乘口（台阶外侧，朝广场一侧） ---- */
   const wheelEntry = computeWheelEntry();
   addMarker({

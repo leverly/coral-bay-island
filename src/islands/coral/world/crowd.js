@@ -56,7 +56,7 @@ export function createCrowd({ zone = null } = {}) {
     obstacles.push({ t: 'r', x: bx, z: bz, hx: 2.05, hz: 1.4, rot: ent.rot });
   }
   // 交互圆牌立柱（细杆，避免穿过牌子）
-  for (const [mx, mz] of [[8.9, 30.6], [38.6, 13.0], [-17.75, 8.96], [6.96, -0.77], [6.4, 19.0], [3.0, 8.5]]) {
+  for (const [mx, mz] of [[8.9, 30.6], [-17.75, 8.96], [6.96, -0.77], [6.4, 19.0], [3.0, 8.5]]) {
     obstacles.push({ t: 'c', x: mx, z: mz, r: 0.2 });
   }
 

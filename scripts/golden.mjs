@@ -22,10 +22,11 @@ const strict = args.strict === 'true';
 mkdirSync(outDir, { recursive: true });
 
 let SHOTS = [
+  { name: 'home', time: null, steps: 'home' },
   { name: 'opening', time: null, steps: 'opening' },
   { name: 'walk_gate', time: 'golden', steps: 'walk:11.5,23.5:-2.5:0.03' },
   { name: 'plaza', time: 'golden', steps: 'walk:2,12:0.15:0.08' },
-  { name: 'beach_sunwake', time: 'golden', steps: 'walk:38.4,13.4:-1.9:0.02' },
+  { name: 'beach_east', time: 'golden', steps: 'walk:38.4,13.4:-1.9:0.02' },
   { name: 'dusk_plaza', time: 'dusk', steps: 'walk:2,12:0.15:0.08' },
 ];
 if (args.only) {
@@ -47,16 +48,22 @@ with sync_playwright() as p:
         pg.goto(url, wait_until='load', timeout=60000)
         pg.wait_for_function('window.__PARK_READY__ === true', timeout=60000)
         pg.wait_for_timeout(1500)
-        if s['steps'] == 'opening':
-            pg.wait_for_timeout(900)
-        else:
-            pg.evaluate("() => window.__park.openingShot.skip()")
+        if s['steps'] == 'home':
             pg.wait_for_timeout(700)
-            parts = s['steps'].split(':')
-            if parts[0] == 'walk':
-                x, z = parts[1].split(',')
-                pg.evaluate(f"() => {{ const p=window.__park; p.visitor.teleport({x},{z},{parts[2]},{parts[3]}); }}")
-                pg.wait_for_timeout(500)
+        else:
+            # 首页选岛：点击珊瑚湾，等待按需加载完成
+            pg.click('.ih-isle[data-isle="coral"]')
+            pg.wait_for_function("window.__park && window.__park.getMode() === 'opening'", timeout=60000)
+            if s['steps'] == 'opening':
+                pg.wait_for_timeout(900)
+            else:
+                pg.evaluate("() => window.__park.openingShot.skip()")
+                pg.wait_for_timeout(700)
+                parts = s['steps'].split(':')
+                if parts[0] == 'walk':
+                    x, z = parts[1].split(',')
+                    pg.evaluate(f"() => {{ const p=window.__park; p.visitor.teleport({x},{z},{parts[2]},{parts[3]}); }}")
+                    pg.wait_for_timeout(500)
         data = pg.screenshot()
         open(cfg['out'] + '/' + s['name'] + '.png', 'wb').write(data)
     b.close()

@@ -214,14 +214,14 @@ export function createCarpetFx() {
     const smooth = (param, value, tau = 0.15) => param.setTargetAtTime(value, now, tau);
 
     // 海浪：始终存在；骑乘时略降（风噪为主）
-    const rideMode = mode === 'jetski' || mode === 'sunwake' || mode === 'coaster';
+    const rideMode = mode === 'jetski' || mode === 'coaster';
     smooth(waveGain.gain, rideMode ? 0.10 : 0.22, 0.4);
     smooth(waveFilter.frequency, 520 + Math.sin(elapsed * 0.23) * 140, 0.5);
 
     // 风：步行奔跑/骑乘速度
     const sp = Math.min(1, state.speed || 0);
     const windTarget = mode === 'walk' ? (state.running ? 0.08 : 0.022)
-      : (mode === 'jetski' ? 0.10 + sp * 0.16 : mode === 'sunwake' ? 0.06 + sp * 0.14 : mode === 'coaster' ? 0.08 + sp * 0.2 : 0.02);
+      : (mode === 'jetski' ? 0.10 + sp * 0.16 : mode === 'coaster' ? 0.08 + sp * 0.2 : 0.02);
     smooth(windGain.gain, enabled ? windTarget : 0, 0.25);
     smooth(windFilter.frequency, 700 + sp * 1400 + (state.boost ? 500 : 0), 0.2);
 

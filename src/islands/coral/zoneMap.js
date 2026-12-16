@@ -172,19 +172,17 @@ export const ZONES = [
   },
   {
     id: 'east',
-    name: '逐晖航线起飞区',
-    short: '逐晖',
-    kicker: 'SUNWAKE COAST',
-    icon: '🌅',
+    name: '东侧观海沙滩',
+    short: '海滩',
+    kicker: 'EAST BEACH',
+    icon: '🏖️',
     accent: '#ff9f43',
     accentSoft: '#ffd9a8',
     center: { x: 38.6, z: 13.2 },
     radius: 6.8,
     anchor: { x: 32, z: 14.5 },
-    hint: '东侧外圈海滩 · 面向外海的贴海穿环航线',
-    projects: [
-      { key: 'sunwake', name: '逐晖航线', icon: '🌅', cost: RIDE_COSTS.sunwake, at: { x: 38.6, z: 13.0 } },
-    ],
+    hint: '东侧外圈海滩 · 面向外海的观海漫步沙滩',
+    projects: [],
   },
   {
     id: 'westMeadow',
@@ -286,7 +284,6 @@ export function isProjectDone(key, data) {
   if (data.rides && data.rides[key]) return true;
   const r = data.records && data.records[key];
   if (!r) return false;
-  if (key === 'sunwake') return (r.runs || 0) > 0 || (Number(r.best) || 0) > 0;
   return (r.rides || 0) > 0;
 }
 

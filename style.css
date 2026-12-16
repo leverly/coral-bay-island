@@ -31,7 +31,7 @@ body {
   cursor: grabbing;
 }
 
-/* ---- 加载遮罩（仅转圈，无文字） ---- */
+/* ---- 首屏加载遮罩（纯进度条，无文字） ---- */
 #loading {
   position: fixed;
   inset: 0;
@@ -47,17 +47,27 @@ body {
   pointer-events: none;
 }
 
-.loading__ring {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, 0.2);
-  border-top-color: #ffd166;
-  animation: spin 0.9s linear infinite;
+.loading__bar {
+  width: min(280px, 60vw);
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
+.loading__bar::after {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffd166, #ff8a5b);
+  animation: loading-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes loading-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
 }
 
 /* ---- 触屏虚拟摇杆（仅粗指针设备显示） ---- */

@@ -31,7 +31,6 @@ function fresh() {
     greeted: false,   // 打招呼任务是否已结算
     collectDone: false,
     finale: false,    // 是否已弹过通关庆典
-    sunChase: { best: 0, runs: 0, bestCores: 0 },
     // 各设施个人记录
     records: {
       coaster: { rides: 0, bestKmh: 0, bestTime: 0 },
@@ -40,7 +39,6 @@ function fresh() {
       pendulum: { rides: 0, bestExcite: 0 },
       ship: { rides: 0, bestExcite: 0 },
       jetski: { rides: 0, bestTime: null, bestPlace: null },
-      sunwake: { best: 0, runs: 0, bestCores: 0 },
     },
     visits: {}, // 已互动过的设施 key
     finaleDone: false, // 是否已触发过“日落庆典”（世界级反馈，永久改变灯光氛围）
@@ -60,7 +58,6 @@ export function createGameState() {
           ...parsed,
           rides: { ...(parsed.rides || {}) },
           collected: Array.isArray(parsed.collected) ? [...new Set(parsed.collected)] : [],
-          sunChase: { best: 0, runs: 0, bestCores: 0, ...(parsed.sunChase || {}) },
           records: {
             coaster: { rides: 0, bestKmh: 0, bestTime: 0, ...(parsed.records?.coaster || {}) },
             wheel: { rides: 0, ...(parsed.records?.wheel || {}) },
@@ -68,7 +65,6 @@ export function createGameState() {
             pendulum: { rides: 0, bestExcite: 0, ...(parsed.records?.pendulum || {}) },
             ship: { rides: 0, bestExcite: 0, ...(parsed.records?.ship || {}) },
             jetski: { rides: 0, bestTime: null, bestPlace: null, ...(parsed.records?.jetski || {}) },
-            sunwake: { best: 0, runs: 0, bestCores: 0, ...(parsed.records?.sunwake || {}) },
           },
           visits: { ...(parsed.visits || {}) },
           finaleDone: !!parsed.finaleDone,

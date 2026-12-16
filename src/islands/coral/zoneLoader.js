@@ -11,7 +11,6 @@ import { createFerrisWheel } from './rides/ferrisWheel.js';
 import { createCoaster } from './rides/coaster.js';
 import { createJetSkiRace } from './races/jetSkiRace.js';
 import { createCarousel, createPendulum, createPirateShip } from './rides/carouselPendulumShip.js';
-import { createSunChase } from './rides/sunChase.js';
 import { createEntranceComplex } from './entranceProps.js';
 import { createGuideSetup } from './world/guideBoard.js';
 import { createWildlife } from './world/wildlife.js';
@@ -104,7 +103,6 @@ export function createZoneLoader({ scene, world, sharedInter, onMarkerAction, on
       markers: [],
       inter: null,
       entranceComplex: null,
-      sunChase: null,
     };
     zoneObjs.set(zoneId, rec.objects);
     const upd = (fn) => { rec.updatables.push(fn); if (updatables) updatables.push(fn); };
@@ -264,14 +262,6 @@ export function createZoneLoader({ scene, world, sharedInter, onMarkerAction, on
         track(rec.objects, pirateShip);
         upd((t, dt) => pirateShip.userData.update(t, dt));
         rec.rides.ship = pirateShip;
-      }
-      if (zoneId === 'east') {
-        const sunChase = createSunChase();
-        sunChase.setDisplay(false);
-        track(rec.objects, sunChase.group);
-        upd((t, dt) => sunChase.update(t, dt));
-        rec.sunChase = sunChase;
-        rec.rides.sunwake = sunChase;
       }
     }
 

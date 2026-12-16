@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview --host",
     "golden": "node scripts/golden.mjs",
-    "test": "node tests/sunChaseSim.test.mjs && node tests/systems.test.mjs && node tests/extremeSims.test.mjs && node tests/zoneMap.test.mjs && node tests/collision.test.mjs"
+    "test": "node tests/systems.test.mjs && node tests/extremeSims.test.mjs && node tests/zoneMap.test.mjs && node tests/collision.test.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

@@ -30,7 +30,7 @@ import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/shared/game/econo
   const G0 = { rides: {}, records: {}, world: { projects: {} } };
   assert.deepEqual(islandProgress('emerald', G0).done, 0);
   assert.equal(islandProgress('emerald', G0).total, 4);
-  assert.equal(islandProgress('coral', G0).total, 7);
+  assert.equal(islandProgress('coral', G0).total, 6);
 }
 
 // 2) 海底隧道：10 条双向直达航线

@@ -12,7 +12,7 @@ import {
   assert.ok(GIFT_MIN_POINTS <= TICKET_PRICE, '保底点数不应超过票价');
   assert.equal(STARTING_POINTS - TICKET_PRICE, 200, '购票后应剩 200 点');
   const rides = Object.entries(RIDE_COSTS);
-  assert.ok(rides.length === 7, '应有 7 座收费设施');
+  assert.ok(rides.length === 6, '应有 6 座收费设施');
   for (const [k, v] of rides) {
     assert.ok(typeof k === 'string' && v > 0 && Number.isFinite(v), `${k} 票价应为正数`);
     assert.ok(Math.abs(v / 5 - Math.round(v / 5)) < 1e-9, `${k} 票价应为 5 的倍数`);
@@ -43,14 +43,12 @@ import {
   assert.ok(s1.data.records.coaster && typeof s1.data.records.coaster.rides === 'number');
   s1.data.points = 150;
   s1.data.ticket = true;
-  s1.data.records.sunwake = { best: 5000, runs: 2, bestCores: 1 };
   s1.data.collected = [1, 2, 2, 3];
   s1.save();
 
   const s2 = createGameState();
   assert.equal(s2.data.points, 150, '点数应持久化');
   assert.equal(s2.data.ticket, true);
-  assert.equal(s2.data.records.sunwake.best, 5000);
   assert.deepEqual(s2.data.collected, [1, 2, 3], '海星索引应去重');
   assert.equal(s2.data.records.coaster.rides, 0, '嵌套 records 缺省合并应正常');
 
@@ -80,19 +78,19 @@ import {
 
 // 3) 完成度逻辑（与 main.js 的 completionSnapshot 同规则，纯数据校验）
 {
-  const ALL = ['jetski', 'wheel', 'coaster', 'carousel', 'pendulum', 'ship', 'sunwake'];
+  const ALL = ['jetski', 'wheel', 'coaster', 'carousel', 'pendulum', 'ship'];
   function snapshot(G) {
     const done = new Set();
     for (const k of ALL) {
       const r = G.records?.[k];
-      if ((r && (r.rides > 0 || (k === 'sunwake' && (r.runs > 0 || r.best > 0)))) || G.rides?.[k]) done.add(k);
+      if ((r && r.rides > 0) || G.rides?.[k]) done.add(k);
     }
     return { done, stars: G.collected.length, total: ALL.length };
   }
   const empty = { records: {}, rides: {}, collected: [] };
   assert.equal(snapshot(empty).done.size, 0);
-  const some = { records: { coaster: { rides: 1 }, sunwake: { runs: 1 } }, rides: {}, collected: [] };
-  assert.deepEqual([...snapshot(some).done].sort(), ['coaster', 'sunwake']);
+  const some = { records: { coaster: { rides: 1 }, wheel: { rides: 1 } }, rides: {}, collected: [] };
+  assert.deepEqual([...snapshot(some).done].sort(), ['coaster', 'wheel']);
   const legacy = { records: {}, rides: { wheel: true }, collected: [] };
   assert.ok(snapshot(legacy).done.has('wheel'), '旧版 rides 标记也应计入完成度');
 }
