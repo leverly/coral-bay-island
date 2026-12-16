@@ -24,7 +24,6 @@ import { createOpeningShot } from './islands/coral/openingShot.js';
 import { createPost } from './shared/scene/post.js';
 import { createSettingsUI } from './shared/ui/settingsUI.js';
 import { createCarpetFx } from './shared/game/ambientAudio.js';
-import { createTourMap } from './islands/coral/tourMap.js';
 import { surfaceAt } from './islands/coral/surface.js';
 import { LAYOUT } from './islands/coral/layout.js';
 import { createStarMap } from './tunnel/starMap.js';
@@ -243,11 +242,6 @@ function getExtremeRide(key) {
   return extremeRideCache[key];
 }
 const extremeRides = new Proxy({}, { get: (_, k) => getExtremeRide(k) });
-const tourMap = createTourMap({
-  getState: () => G,
-  getPlayer: () => ({ x: visitor.visitor.pos.x, z: visitor.visitor.pos.z, yaw: visitor.visitor.yaw }),
-  getZoneInfo: () => ({ current: currentZoneId }),
-});
 const starMap = createStarMap({
   getState: () => G,
   getCurrentIsland: () => currentIsland,
@@ -267,9 +261,8 @@ function syncZoneBadge() {
   if (!zoneBadge) return;
   const z = ZONE_BY_ID[currentZoneId];
   if (!z || currentIsland !== 'coral') { zoneBadge.hide(); return; }
-  zoneBadge.set(z, { index: ZONE_IDS.indexOf(currentZoneId) + 1, total: ZONE_IDS.length, show: !tourMap.isOpen() && !starMap.isOpen(), pulse: false });
+  zoneBadge.set(z, { index: ZONE_IDS.indexOf(currentZoneId) + 1, total: ZONE_IDS.length, show: !starMap.isOpen(), pulse: false });
 }
-tourMap.onVisibilityChange = (open) => { onOverlayVisibilityChange(open); syncZoneBadge(); };
 starMap.onVisibilityChange = (open) => { onOverlayVisibilityChange(open); syncZoneBadge(); };
 // 珊瑚湾海底隧道站圆牌并入本岛交互注册表
 {
@@ -519,7 +512,6 @@ function enterWalk(spawn = null) {
   refreshEntryState();
   refreshMarkerRecords();
   pointsHud.show(true);
-  tourMap.setChromeVisible(currentIsland === 'coral');
   if (fromOpening) {
     // 开场镜头最后一帧已与步行视角重合，直接接管，不做混合
     visitor.snap(camera);
@@ -566,7 +558,6 @@ function buyTicket() {
   refreshEntryState(false);
   refreshRideSubtitles();
   pointsHud.pulseGain();
-  tourMap.refresh();
   starMap.refresh();
   return true;
 }
@@ -628,8 +619,6 @@ function startRide(kind) {
   }
   document.body.classList.remove('mode-walk');
   document.body.classList.add('mode-riding');
-  if (tourMap.isOpen()) tourMap.close();
-  tourMap.setChromeVisible(false);
   if (interact.inter.getActive()) interact.inter.update({ x: 1e9, z: 1e9 });
   beginBlend(0.85);
 }
@@ -657,7 +646,6 @@ function exitRideToWalk() {
   interact.inter.update(visitor.visitor.pos);
   camera.fov = 62;
   camera.updateProjectionMatrix();
-  tourMap.setChromeVisible(currentIsland === 'coral');
   beginExitBlend(0.55);
 }
 
@@ -683,8 +671,6 @@ function startExtreme(key) {
   mode = key;
   document.body.classList.remove('mode-walk');
   document.body.classList.add('mode-riding');
-  if (tourMap.isOpen()) tourMap.close();
-  tourMap.setChromeVisible(false);
   interact.setVisible(false);
   extremeHud.hideCard();
   extremeHud.configure({
@@ -762,7 +748,6 @@ function recordExtremeResult(key, result) {
   }
   gameState.save();
   refreshMarkerRecords();
-  tourMap.refresh();
   starMap.refresh();
   pointsHud.set(G.points, G.ticket);
 }
@@ -785,7 +770,6 @@ function doExperience(project, key) {
   sfx.reward?.() || sfx.pickup?.();
   settingsUI.showToast(`${project.icon} ${project.name} · +${reward} 点`, 2600);
   extremeHud.floatText?.(`+${reward}`, '#ffe6a8');
-  tourMap.refresh();
   starMap.refresh();
 }
 
@@ -806,8 +790,6 @@ function travelToIsland(targetId) {
       mode = 'tunnel';
       document.body.classList.remove('mode-walk');
       document.body.classList.add('mode-riding');
-      if (tourMap.isOpen()) tourMap.close();
-      tourMap.setChromeVisible(false);
       // 显示隧道场景
       syncZoneBadge();
       if (currentIsland === 'coral') setCoralVisible(false);
@@ -854,11 +836,9 @@ function travelToIsland(targetId) {
       camera.fov = 62;
       camera.updateProjectionMatrix();
       pointsHud.show(true);
-      tourMap.setChromeVisible(targetId === 'coral');
       syncZoneBadge();
       settingsUI.showToast(`抵达 · ${ISLAND_BY_ID[targetId].name}`, 2600);
       sfx.fanfare?.() || sfx.pickup?.();
-      tourMap.refresh();
       starMap.refresh();
     },
   });
@@ -885,7 +865,6 @@ function onMarkerAction(key, action) {
     if (!(G.visits && G.visits.fountain)) {
       G.visits = { ...(G.visits || {}), fountain: true };
       gameState.save();
-      tourMap.refresh();
       starMap.refresh();
     }
   }
@@ -911,7 +890,6 @@ function refreshGuideBoard() {
     const board = rec.guides?.userData?.board;
     if (board?.userData?.setCompletion) board.userData.setCompletion(snap);
   }
-  tourMap.refresh();
   starMap.refresh();
 }
 function checkParkCompletion() {
@@ -1019,17 +997,14 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyM') {
     e.preventDefault();
-    if (tourMap.isOpen()) tourMap.close();
-    else if (starMap.isOpen()) starMap.close();
-    else if (currentIsland === 'coral') tourMap.open();
+    if (starMap.isOpen()) starMap.close();
     else starMap.open();
     return;
   }
   if (e.code === 'Escape') {
-    if (tourMap.isOpen()) { tourMap.close(); return; }
     if (starMap.isOpen()) { starMap.close(); return; }
   }
-  if (tourMap.isOpen() || starMap.isOpen()) {
+  if (starMap.isOpen()) {
     if (WALK_KEYS.has(e.code) || e.code === 'Space' || e.code === 'KeyE' || e.code === 'Enter' || e.code === 'KeyR') e.preventDefault();
     return;
   }
@@ -1524,7 +1499,7 @@ function frame(dt) {
       }
     }
     race.update(elapsed, dt, null);
-    if (tourMap.isOpen() || starMap.isOpen() || zoneNav.loading) {
+    if (starMap.isOpen() || zoneNav.loading) {
       visitor.setAnalog(0, 0);
     } else if (touchJoy.active) {
       visitor.setAnalog(touchJoy.x, touchJoy.y);
@@ -1551,8 +1526,7 @@ function frame(dt) {
         && Math.hypot(visitor.visitor.pos.x - LAYOUT.lighthouse.x, visitor.visitor.pos.z - LAYOUT.lighthouse.z) < 6.2) {
         G.visits = { ...(G.visits || {}), lighthouse: true };
         gameState.save();
-        tourMap.refresh();
-      }
+            }
       crowdHub.userData.setPlayer(visitor.visitor.pos.x, visitor.visitor.pos.y, visitor.visitor.pos.z, true);
       // 当前区域 NPC 动态碰撞：玩家不能从游客身体里穿过
       {
@@ -1786,7 +1760,7 @@ function enterZone(zoneId, { initial = false } = {}) {
   }
   const index = ZONE_IDS.indexOf(zoneId) + 1;
   const total = ZONE_IDS.length;
-  if (currentIsland === 'coral' && !tourMap.isOpen() && !starMap.isOpen()) {
+  if (currentIsland === 'coral' && !starMap.isOpen()) {
     zoneBadge.set(zone, { index, total, show: true, pulse: true });
   } else {
     zoneBadge.hide();
@@ -1855,7 +1829,6 @@ async function bootWorld() {
   refreshRideSubtitles();
   refreshMarkerRecords();
   refreshGuideBoard();
-  tourMap.refresh();
   starMap.refresh();
   finishLoading();
 }
@@ -1879,7 +1852,7 @@ function applyQuality() {
 window.__park = {
   scene, camera, renderer, world, race, atmosphere, post, ambient, settingsUI, adaptive, sunwakeFx, THREE,
   visitor, jetRide, wheelRide, coasterRide, carouselRide, pendulumRide, shipRide, interact, speedFx,
-  sunChase, sunRide, sunHud, tourMap, starMap, worldManager, extremeHud, tunnelRide,
+  sunChase, sunRide, sunHud, starMap, worldManager, extremeHud, tunnelRide,
   extremeRides, ISLANDS,
   travelToIsland, startExtreme, exitExtremeToWalk,
   getCurrentIsland: () => currentIsland,

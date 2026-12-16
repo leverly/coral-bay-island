@@ -66,7 +66,7 @@ const CSS = `
   .starmap__detaildesc{max-width:100%}
 }
 body.starmap-open .touch-ui{opacity:.2;pointer-events:none}
-body.starmap-open .points-chip,body.starmap-open .tourmap-fab{opacity:0;pointer-events:none}
+body.starmap-open .points-chip{opacity:0;pointer-events:none}
 @media(prefers-reduced-motion:reduce){.starmap,.starmap__card{transition:none}}
 `;
 
