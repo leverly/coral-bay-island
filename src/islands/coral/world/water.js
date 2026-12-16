@@ -26,7 +26,7 @@ const vertexShader = /* glsl */ `
     float dist = length(wp.xz);
 
     // 靠近岛屿的浅水区收敛波幅，远海更汹涌
-    float openSea = smoothstep(40.0, 105.0, dist);
+    float openSea = smoothstep(56.0, 126.0, dist);
     float amp = uWaveAmp * mix(0.5, 1.12, openSea);
 
     float h = waveHeight(wp.xz, t) * amp;
@@ -67,8 +67,15 @@ const fragmentShader = /* glsl */ `
     float theta = atan(p.y, p.x);
     float dN = atan(sin(theta + 1.75), cos(theta + 1.75));
     float northCape = 13.0 * exp(-(dN * dN) / (0.55 * 0.55));
+    // 外扩大草坪（与 terrain.js 的 EXPAND_LOBES 一致）
+    float dA = atan(sin(theta - 2.85), cos(theta - 2.85));
+    float dB = atan(sin(theta - 3.55), cos(theta - 3.55));
+    float dC = atan(sin(theta + 0.85), cos(theta + 0.85));
+    float expand = 20.0 * exp(-(dA * dA) / (0.70 * 0.70))
+                 + 18.0 * exp(-(dB * dB) / (0.60 * 0.60))
+                 + 20.0 * exp(-(dC * dC) / (0.62 * 0.62));
     return 40.0 + 4.6 * sin(3.0 * theta + 0.4) + 2.8 * cos(5.0 * theta - 0.8)
-         + 1.8 * sin(7.0 * theta + 1.2) + 0.9 * cos(2.0 * theta - 0.3) + northCape
+         + 1.8 * sin(7.0 * theta + 1.2) + 0.9 * cos(2.0 * theta - 0.3) + northCape + expand
          + 0.8 * sin(p.x * 0.55 + p.y * 0.35);
   }
 

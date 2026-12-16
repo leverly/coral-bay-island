@@ -6,19 +6,34 @@ import { smoothstep } from '../../shared/core/rng.js';
  * 岛屿轮廓（极坐标半径函数）—— 带海湾与岬角的不规则海岛。
  * 所有地形、沙滩、植被布置都以它为准。
  */
+// 可漫步大草坪与北岬外扩（让游客有更多开阔草地自由探索）
+// [角度, 宽度, 突出量]，与 water.js 的 coastEdge 保持一致
+export const EXPAND_LOBES = [
+  [2.85, 0.70, 20.0],   // 西南大草坪
+  [3.55, 0.60, 18.0],   // 正西大草坪
+  [-0.85, 0.62, 20.0],  // 东北大草甸
+];
+
+function lobe(th, c, w) {
+  const d = Math.atan2(Math.sin(th - c), Math.cos(th - c));
+  return Math.exp(-(d * d) / (w * w));
+}
+
 export function coastRadius(theta) {
   // 北侧（theta≈-1.75）有一块伸入海中的岬角，作为新游乐区
-  // 整体基准半径 40（原 27）→ 陆地面积约扩大一倍，为后续新增游乐项目留出空地；
-  // 北岬的额外凸起由 16 收到 13，避免岬角被同比例拉得太长。
+  // 整体基准半径 40，并在西南 / 正西 / 东北叠加大草坪轮廓，扩大可行走陆地
   const dN = Math.atan2(Math.sin(theta + 1.75), Math.cos(theta + 1.75));
   const northCape = 13.0 * Math.exp(-(dN * dN) / (0.55 * 0.55));
+  let expand = 0;
+  for (const [c, w, amp] of EXPAND_LOBES) expand += amp * lobe(theta, c, w);
   return (
     40.0 +
     4.6 * Math.sin(3 * theta + 0.4) +
     2.8 * Math.cos(5 * theta - 0.8) +
     1.8 * Math.sin(7 * theta + 1.2) +
     0.9 * Math.cos(2 * theta - 0.3) +
-    northCape
+    northCape +
+    expand
   );
 }
 
@@ -50,7 +65,7 @@ export function heightAt(x, z) {
   const seaFloor = -3.6 * smoothstep(1.12, 2.1, t);
 
   // 五岛世界：在原点外的远处海域整体下沉为深海，避免珊瑚湾地形覆盖远处岛屿
-  const farSea = smoothstep(58.0, 96.0, r);
+  const farSea = smoothstep(94.0, 136.0, r);
   if (farSea > 0) {
     return (base + beach + seaFloor) * (1 - farSea) + (-6.0) * farSea;
   }
@@ -80,8 +95,8 @@ export function radialT(x, z) {
  * 沙滩 → 草地（带斑块）→ 湿沙 → 浅滩泄湖青色 → 水下深处
  */
 export function createTerrain() {
-  const SIZE = 160;
-  const SEG = 320; // 0.5m 一格
+  const SIZE = 200;
+  const SEG = 400; // 0.5m 一格
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
 

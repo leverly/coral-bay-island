@@ -123,7 +123,8 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
 
   function terrainAllowed(x, z) {
     if (activeIsland === 'coral') {
-      if (Math.hypot(x, z) > 78) return false;
+      // 与 terrain.js 的外扩海岸线匹配（外扩后岛屿最远处约 71m）
+      if (Math.hypot(x, z) > 86) return false;
       if (CORAL_DECK(x, z)) return true; // 栈桥甲板可行走（即使下方是海）
       const h = CORAL_GROUND(x, z);
       if (h < -0.1) return false;

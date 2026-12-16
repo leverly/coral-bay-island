@@ -3,10 +3,10 @@ import { ADMISSION, entranceToWorld } from './entrance.js';
 import { TICKET_PRICE, RIDE_COSTS } from '../../shared/game/economy.js';
 
 /* ================================================================== */
-/*  区域地图：把整座海岛划分成 11 个主题区域                             */
+/*  区域地图：把整座海岛划分成 13 个主题区域                             */
 /*  - 每个区域是独立的构建组织单元，启动时一次性全部构建并常驻场景；       */
 /*  - zoneIdAt(x, z) 是覆盖全岛的确定性划分（不依赖 THREE，可在 Node 测试） */
-/*  - 区域表同时驱动：区域 HUD、导览板地图与游览地图。                      */
+/*  - 区域表同时驱动：区域 HUD、导览板地图与分区完成度统计。                */
 /* ================================================================== */
 
 const [boothX, boothZ] = entranceToWorld(ADMISSION.booth.lx, ADMISSION.booth.lz);
@@ -185,6 +185,34 @@ export const ZONES = [
     projects: [
       { key: 'sunwake', name: '逐晖航线', icon: '🌅', cost: RIDE_COSTS.sunwake, at: { x: 38.6, z: 13.0 } },
     ],
+  },
+  {
+    id: 'westMeadow',
+    name: '西南漫游大草坪',
+    short: '草坪',
+    kicker: 'WEST MEADOW',
+    icon: '🌿',
+    accent: '#4caf6a',
+    accentSoft: '#c6f0c4',
+    center: { x: -33.8, z: 18.0 },
+    radius: 10.5,
+    anchor: { x: -33.8, z: 18.0 },
+    hint: '岛屿西南外扩草坪 · 环线小径与开阔草地自由漫步',
+    projects: [],
+  },
+  {
+    id: 'northMeadow',
+    name: '东北花海草甸',
+    short: '草甸',
+    kicker: 'NORTHEAST MEADOW',
+    icon: '🌼',
+    accent: '#f0a43a',
+    accentSoft: '#ffe1a8',
+    center: { x: 23.0, z: -13.5 },
+    radius: 10.0,
+    anchor: { x: 23.0, z: -13.5 },
+    hint: '岛屿东北外扩草甸 · 连接海盗船与东侧海滩的自由步道',
+    projects: [],
   },
 ];
 

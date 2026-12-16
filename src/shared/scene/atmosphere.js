@@ -77,10 +77,11 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
-  sc.left = -52;
-  sc.right = 52;
-  sc.top = 52;
-  sc.bottom = -52;
+  sc.left = -68;
+  sc.right = 68;
+  sc.top = 68;
+  sc.bottom = -68;
+  sc.updateProjectionMatrix();
   sc.near = 10;
   sc.far = 230;
   sun.shadow.bias = -0.0004;

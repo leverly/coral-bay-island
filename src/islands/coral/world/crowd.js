@@ -70,7 +70,7 @@ export function createCrowd({ zone = null } = {}) {
 
   const placed = [];
   function isFree(x, z, gap = 0.8) {
-    if (Math.hypot(x, z) > 78) return false;
+    if (Math.hypot(x, z) > 86) return false;
     const h = heightAt(x, z);
     if (h < 0.02 || radialT(x, z) > 1.02) return false;
     if (collides(x, z, 0.3, allColliders)) return false;
@@ -84,7 +84,7 @@ export function createCrowd({ zone = null } = {}) {
   // 行走时的可通行判定：不出本区域、不下水、不穿进建筑/设施
   function canWalk(x, z) {
     if (zone && zoneIdAt(x, z) !== zone) return false;
-    if (Math.hypot(x, z) > 78) return false;
+    if (Math.hypot(x, z) > 86) return false;
     const h = heightAt(x, z);
     if (h < 0.02 || radialT(x, z) > 1.02) return false;
     return !collides(x, z, NPC_RADIUS, allColliders);
@@ -226,6 +226,7 @@ export function createCrowd({ zone = null } = {}) {
       armLz: -0.3,
       stroller: moving || null,
       moveK: 0,
+      gait: rng() * TAU,
       legSwing: 0,
       armSwing: 0,
     };
@@ -608,7 +609,7 @@ export function createCrowd({ zone = null } = {}) {
     const res = moveWithCollision(p.x, p.z, nx, nz, NPC_RADIUS, allColliders, {
       allowed: (x, z) => {
         if (zone && zoneIdAt(x, z) !== zone) return false;
-        if (Math.hypot(x, z) > 78) return false;
+        if (Math.hypot(x, z) > 86) return false;
         const h = heightAt(x, z);
         return h >= 0.02 && radialT(x, z) <= 1.02;
       },
@@ -753,8 +754,10 @@ export function createCrowd({ zone = null } = {}) {
       // 步态：摆动幅度随移动强度渐入渐出，脚步频率与速度挂钩
       const st = p.stroller;
       if (st) {
+        // p.gait 在 spawnPerson 里初始化为随机相位，这里只推进相位
         p.gait += dt * p.moveK * st.walkFreq * (0.82 + 0.28 * (st.speed - 0.72) / 0.44);
       }
+      if (!Number.isFinite(p.gait)) p.gait = 0;
       p.legSwing = Math.sin(p.gait + p.phase) * p.moveK * 0.56;
       // 手臂同频反向摆（略小幅度），挥手时由 armRz 抬起
       p.armSwing = Math.sin(p.gait + p.phase) * p.moveK * 0.34;
