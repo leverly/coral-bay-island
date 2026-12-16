@@ -1,10 +1,10 @@
 /* 四岛极限运动 + 五岛世界数据自动化测试（Node 直接运行） */
 import assert from 'node:assert/strict';
-import { EXTREME_WORLDS } from '../src/rides/extremeSims.js';
-import { ISLANDS, ISLAND_BY_ID, PROJECT_BY_KEY, SPORT_BY_KEY, islandProgress } from '../src/world/islands/registry.js';
-import { TUNNEL_ROUTES, getTunnelRoute, tunnelPose } from '../src/world/islands/tunnel.js';
-import { islandHeightAt, islandRadiusAt, islandRadialT } from '../src/world/islands/fields.js';
-import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/game/economy.js';
+import { EXTREME_WORLDS } from '../src/extreme/sims.js';
+import { ISLANDS, ISLAND_BY_ID, PROJECT_BY_KEY, SPORT_BY_KEY, islandProgress } from '../src/shared/world/registry.js';
+import { TUNNEL_ROUTES, getTunnelRoute, tunnelPose } from '../src/tunnel/routes.js';
+import { islandHeightAt, islandRadiusAt, islandRadialT } from '../src/shared/world/fields.js';
+import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/shared/game/economy.js';
 
 // 1) 五岛注册表
 {

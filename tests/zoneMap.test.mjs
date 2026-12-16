@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {
   ZONES, ZONE_BY_ID, ZONE_IDS, zoneIdAt, zoneAt, zoneOfProject,
   isProjectDone, isZoneDone, zoneSummary,
-} from '../src/world/zoneMap.js';
-import { LAYOUT } from '../src/world/layout.js';
-import { ADMISSION, entranceToWorld } from '../src/world/entrance.js';
-import { RIDE_COSTS } from '../src/game/economy.js';
-import { STARFISH_SPOTS } from '../src/game/collectibles.js';
+} from '../src/islands/coral/zoneMap.js';
+import { LAYOUT } from '../src/islands/coral/layout.js';
+import { ADMISSION, entranceToWorld } from '../src/islands/coral/entrance.js';
+import { RIDE_COSTS } from '../src/shared/game/economy.js';
+import { STARFISH_SPOTS } from '../src/islands/coral/collectibles.js';
 
 // 1) 区域表自洽：唯一 id、合法配色与字段、覆盖全部收费设施
 {

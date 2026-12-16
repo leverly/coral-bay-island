@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   TICKET_PRICE, STARTING_POINTS, GIFT_MIN_POINTS, RIDE_COSTS,
   STAR_POINTS, STAR_BONUS_ALL, GREET_POINTS,
-} from '../src/game/economy.js';
+} from '../src/shared/game/economy.js';
 
 // 1) 经济常量自洽
 {
@@ -34,7 +34,7 @@ import {
     setItem: (k, v) => store.set(k, String(v)),
     removeItem: (k) => store.delete(k),
   };
-  const { createGameState } = await import('../src/game/state.js');
+  const { createGameState } = await import('../src/shared/game/state.js');
 
   const s1 = createGameState();
   assert.equal(s1.data.points, 300);
@@ -100,7 +100,7 @@ import {
 // 4) 步行连续转头：按住转向键可一圈接一圈地转，并沿新朝向行走
 {
   const THREE = await import('three');
-  const { createVisitor, turnYaw, normalizeYaw, TURN_SPEED } = await import('../src/visitor/visitor.js');
+  const { createVisitor, turnYaw, normalizeYaw, TURN_SPEED } = await import('../src/shared/player/visitor.js');
   assert.ok(TURN_SPEED > 0);
   // 归一化与连续转弯
   assert.ok(Math.abs(turnYaw(0, 1, 1) + TURN_SPEED) < 1e-9, '右转应减小 yaw');

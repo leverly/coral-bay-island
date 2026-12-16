@@ -1,6 +1,6 @@
 /* 逐晖航线纯逻辑自动化测试（Node 直接运行，无浏览器依赖） */
 import assert from 'node:assert/strict';
-import { SUN, buildLayout, resetLayout, createRun, stepRun, finishRun } from '../src/rides/sunChaseSim.js';
+import { SUN, buildLayout, resetLayout, createRun, stepRun, finishRun } from '../src/islands/coral/rides/sunChaseSim.js';
 
 const LEN = 324;
 

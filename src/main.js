@@ -1,41 +1,47 @@
 import * as THREE from 'three';
-import { buildWorld } from './scene/buildWorld.js';
-import { createAtmosphere } from './scene/atmosphere.js';
-import { createVisitor, createIslandInteractables, getVisitorSpawn } from './visitor/visitor.js';
-import { createInteractables } from './visitor/interactables.js';
-import { createJetSkiRide, createWheelRide, createCoasterRide, createCarouselRide, createPendulumRide, createShipRide, createSpeedFx, createSunChaseRide, createSunwakeFx } from './visitor/rides.js';
-import { SUN } from './rides/sunChaseSim.js';
-import { createSunChaseHud } from './rides/sunChaseHud.js';
-import { createGameState } from './game/state.js';
-import { createCollectibles, STARFISH_SPOTS } from './game/collectibles.js';
-import { createZoneLoader } from './world/zoneLoader.js';
-import { createZoneLoaderUI, createZoneBadge } from './ui/zoneLoaderUI.js';
-import { ZONES, ZONE_BY_ID, ZONE_IDS, zoneIdAt, zoneOfProject, isProjectDone, isZoneDone } from './world/zoneMap.js';
-import { createSfx } from './game/audio.js';
-import { createPointsHud } from './game/pointsHud.js';
+import { buildWorld } from './islands/coral/buildWorld.js';
+import { createAtmosphere } from './shared/scene/atmosphere.js';
+import { createVisitor } from './shared/player/visitor.js';
+import { coralWalkOptions } from './islands/coral/walkProfile.js';
+import { createIslandInteractables, getVisitorSpawn } from './islands/coral/markers.js';
+import { createInteractables } from './shared/world/interactables.js';
+import { createJetSkiRide, createWheelRide, createCoasterRide, createCarouselRide, createPendulumRide, createShipRide, createSpeedFx, createSunChaseRide, createSunwakeFx } from './islands/coral/visitor/rides.js';
+import { SUN } from './islands/coral/rides/sunChaseSim.js';
+import { createSunChaseHud } from './islands/coral/rides/sunChaseHud.js';
+import { createGameState } from './shared/game/state.js';
+import { createCollectibles, STARFISH_SPOTS } from './islands/coral/collectibles.js';
+import { createZoneLoader } from './islands/coral/zoneLoader.js';
+import { createZoneLoaderUI, createZoneBadge } from './islands/coral/zoneLoaderUI.js';
+import { ZONES, ZONE_BY_ID, ZONE_IDS, zoneIdAt, zoneOfProject, isProjectDone, isZoneDone } from './islands/coral/zoneMap.js';
+import { createSfx } from './shared/game/audio.js';
+import { createPointsHud } from './shared/game/pointsHud.js';
 import {
   TICKET_PRICE, STARTING_POINTS, GIFT_MIN_POINTS, RIDE_COSTS, EXTREME_COSTS, projectCost,
   STAR_POINTS, STAR_BONUS_ALL, GREET_POINTS,
-} from './game/economy.js';
-import { makeAdmissionRule } from './world/entrance.js';
-import { createOpeningShot } from './scene/openingShot.js';
-import { createPost } from './scene/post.js';
-import { createSettingsUI } from './ui/settingsUI.js';
-import { createCarpetFx } from './game/ambientAudio.js';
-import { createTourMap } from './ui/tourMap.js';
-import { surfaceAt } from './game/surface.js';
-import { LAYOUT } from './world/layout.js';
-import { createStarMap } from './ui/starMap.js';
-import { createWorldManager } from './world/islands/worldManager.js';
-import { ISLANDS, ISLAND_BY_ID, NEW_ISLAND_IDS, PROJECT_BY_KEY, SPORT_BY_KEY, islandProgress } from './world/islands/registry.js';
-import { getTunnelRoute } from './world/islands/tunnel.js';
-import { ISLAND_ORIGIN } from './rides/extremeShared.js';
-import { createZiplineRide, createHighlineRide, createSkygliderRide, createMaglevRide, createTunnelRide } from './visitor/extremeRides.js';
-import { createExtremeHud } from './rides/extremeHud.js';
-import { buildEmerald } from './world/islands/emerald.js';
-import { buildCloudveil } from './world/islands/cloudveil.js';
-import { buildDream } from './world/islands/dream.js';
-import { buildNeon } from './world/islands/neon.js';
+} from './shared/game/economy.js';
+import { makeAdmissionRule } from './islands/coral/entrance.js';
+import { createOpeningShot } from './islands/coral/openingShot.js';
+import { createPost } from './shared/scene/post.js';
+import { createSettingsUI } from './shared/ui/settingsUI.js';
+import { createCarpetFx } from './shared/game/ambientAudio.js';
+import { createTourMap } from './islands/coral/tourMap.js';
+import { surfaceAt } from './islands/coral/surface.js';
+import { LAYOUT } from './islands/coral/layout.js';
+import { createStarMap } from './tunnel/starMap.js';
+import { createWorldManager } from './shared/world/worldManager.js';
+import { ISLANDS, ISLAND_BY_ID, NEW_ISLAND_IDS, PROJECT_BY_KEY, SPORT_BY_KEY, islandProgress } from './shared/world/registry.js';
+import { getTunnelRoute } from './tunnel/routes.js';
+import { ISLAND_ORIGIN } from './shared/world/origins.js';
+import { createZiplineRide } from './islands/emerald/sport.js';
+import { createHighlineRide } from './islands/cloudveil/sport.js';
+import { createSkygliderRide } from './islands/dream/sport.js';
+import { createMaglevRide } from './islands/neon/sport.js';
+import { createTunnelRide } from './tunnel/ride.js';
+import { createExtremeHud } from './extreme/hud.js';
+import { buildEmerald } from './islands/emerald/builder.js';
+import { buildCloudveil } from './islands/cloudveil/builder.js';
+import { buildDream } from './islands/dream/builder.js';
+import { buildNeon } from './islands/neon/builder.js';
 
 /* ================================================================== */
 /*  渲染器                                                             */
@@ -153,7 +159,7 @@ const sunHud = createSunChaseHud({
 sunHud.setCourseLen(sunChase.length);
 
 /* ---- 第一人称步行控制器（珊瑚湾按区域懒加载，也负责四座新岛的步行） ---- */
-const visitor = createVisitor();
+const visitor = createVisitor(coralWalkOptions);
 visitor.attach(camera);
 
 /* ---- 共享交互注册表与区域交互门面 ---- */
@@ -440,7 +446,7 @@ function ensureIslandVisible(id) {
     const d = mod?.data;
     if (d) {
       visitor.setIsland(id);
-      visitor.setWorldObstacles(id, d.obstacles || []);
+      visitor.setWorldObstacles(id, [...(d.obstacles || []), ...(d.colliders || [])]);
       // 新岛项目圆牌接上交互回调（体验项目 / 极限运动 / 海底隧道站）
       if (mod) {
         for (const m of mod.markers) {
@@ -1541,8 +1547,23 @@ function frame(dt) {
         tourMap.refresh();
       }
       crowdHub.userData.setPlayer(visitor.visitor.pos.x, visitor.visitor.pos.y, visitor.visitor.pos.z, true);
+      // 当前区域 NPC 动态碰撞：玩家不能从游客身体里穿过
+      {
+        const wp = visitor.visitor.pos;
+        const recZ = zoneLoader.get(currentZoneId);
+        const dyn = [];
+        if (recZ?.crowd) {
+          for (const person of recZ.crowd.userData.people || []) {
+            if (Math.abs(person.x - wp.x) < 4 && Math.abs(person.z - wp.z) < 4) {
+              dyn.push({ t: 'c', x: person.x, z: person.z, r: 0.26 * (person.scale || 1) });
+            }
+          }
+        }
+        visitor.setDynamicColliders?.(dyn);
+      }
       collectibles.update(dt, elapsed, visitor.visitor.pos);
     } else {
+      visitor.setDynamicColliders?.([]);
       const o = ISLAND_ORIGIN[currentIsland];
       const islandInter = worldManager.getInteractables(currentIsland);
       if (islandInter) islandInter.update({ x: visitor.visitor.pos.x - o.x, z: visitor.visitor.pos.z - o.z });
@@ -1707,10 +1728,6 @@ function onZoneBuilt(rec) {
     sunHud.setCourseLen(rec.rides.sunwake.length);
     rec.rides.sunwake.setDisplay(false);
   }
-  // 棕榈树干障碍加入步行碰撞
-  if (rec.palmSpots?.length) {
-    visitor.addObstacles?.(rec.palmSpots.map((p) => [p.x, p.z, 0.34]));
-  }
   // 区域游客共享相机与问候回调
   if (rec.crowd) {
     rec.crowd.userData.camera = camera;
@@ -1738,6 +1755,9 @@ zoneLoader = createZoneLoader({
   sharedInter,
   onMarkerAction,
   onRegisterLights: null,
+  onColliders: (id, list) => {
+    if (list?.length) visitor.addColliders?.(list);
+  },
   gameData: G,
   onStarPickup,
   onZoneBuilt,
