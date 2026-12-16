@@ -13,7 +13,7 @@ export const ISLANDS = [CORAL, EMERALD, CLOUDVEIL, DREAM, NEON];
 
 export const ISLAND_BY_ID = Object.fromEntries(ISLANDS.map((i) => [i.id, i]));
 
-/** 非珊瑚湾的四座新岛（可按需动态加载） */
+/** 非珊瑚湾的四座新岛（启动时一并构建） */
 export const NEW_ISLAND_IDS = ['emerald', 'cloudveil', 'dream', 'neon'];
 
 /** 所有新岛项目（含极限运动），按 key 索引 */

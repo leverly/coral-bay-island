@@ -101,7 +101,7 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
       const base = CORAL_GROUND(x, z);
       const deck = CORAL_DECK(x, z);
       if (!deck) return base;
-      return base + (deck.height - base) * deck.k;
+      return Math.max(base, base + (deck.height - base) * deck.k);
     }
     const [lx, lz] = localXY(x, z);
     return islandHeightAt(activeIsland, lx, lz);

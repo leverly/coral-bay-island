@@ -82,7 +82,7 @@ const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerH
 camera.position.set(0, 40, 60);
 
 /* ================================================================== */
-/*  构建世界（底座常驻；各主题区域首次进入时按需加载）                      */
+/*  构建世界（底座常驻；所有区域与主题岛在启动时一次性全部构建）            */
 /* ================================================================== */
 const world = buildWorld(scene);
 const baseCoralObjects = [...world.coralObjects];
@@ -158,7 +158,7 @@ const sunHud = createSunChaseHud({
 });
 sunHud.setCourseLen(sunChase.length);
 
-/* ---- 第一人称步行控制器（珊瑚湾按区域懒加载，也负责四座新岛的步行） ---- */
+/* ---- 第一人称步行控制器（负责珊瑚湾与四座主题岛的步行） ---- */
 const visitor = createVisitor(coralWalkOptions);
 visitor.attach(camera);
 
@@ -178,7 +178,7 @@ const interactFacade = {
   },
 };
 const interact = interactFacade;
-// 保留对 world.crowd 的兼容访问：所有已加载区域的游客共用同一套玩家/相机状态
+// 保留对 world.crowd 的兼容访问：所有区域的游客共用同一套玩家/相机状态
 const crowdHub = {
   userData: {
     camera,
@@ -203,7 +203,7 @@ const crowdHub = {
 // 兼容旧引用：world.crowd 指向共享 crowdHub
 world.crowd = crowdHub;
 
-/* ---- 区域加载器（稍后传入回调，回调可引用下方函数声明） ---- */
+/* ---- 全岛区域构建器（稍后传入回调，回调可引用下方函数声明） ---- */
 let zoneLoader = null;
 let zoneUI = null;
 let zoneBadge = null;
@@ -246,7 +246,7 @@ const extremeRides = new Proxy({}, { get: (_, k) => getExtremeRide(k) });
 const tourMap = createTourMap({
   getState: () => G,
   getPlayer: () => ({ x: visitor.visitor.pos.x, z: visitor.visitor.pos.z, yaw: visitor.visitor.yaw }),
-  getZoneInfo: () => ({ current: currentZoneId, loaded: zoneLoader ? zoneLoader.loadedIds() : [] }),
+  getZoneInfo: () => ({ current: currentZoneId }),
 });
 const starMap = createStarMap({
   getState: () => G,
@@ -447,7 +447,7 @@ function setCoralVisible(v) {
 }
 
 function ensureIslandVisible(id) {
-  // 进入时完成加载：构建新岛 3D 模型与交互点（若尚未构建）
+  // 主题岛已在启动时全部构建，这里只切换步行碰撞与交互回调
   if (id !== 'coral') {
     const mod = worldManager.ensureIsland(id);
     const d = mod?.data;
@@ -813,7 +813,7 @@ function travelToIsland(targetId) {
       if (currentIsland === 'coral') setCoralVisible(false);
       else worldManager.islands[currentIsland]?.root && (worldManager.islands[currentIsland].root.visible = false);
       worldManager.tunnelScenery.group.visible = true;
-      // 提前完成目标岛加载
+      // 目标岛已在启动时构建完成，这里同步步行状态
       ensureIslandVisible(targetId);
       applyIslandEnv(targetId);
     },
@@ -1698,7 +1698,7 @@ const _fxRight = new THREE.Vector3();
 const _fxCamPos = new THREE.Vector3();
 
 /* ================================================================== */
-/*  区域懒加载系统：进入区域时才构建该区域，并播放统一的加载动效            */
+/*  区域切换与全岛构建：所有区域已常驻场景，切换时只更新到访与 HUD          */
 /* ================================================================== */
 function getRace() { return zoneLoader?.get('harbor')?.rides?.jetski || null; }
 function registerZoneLights(root) {
@@ -1770,14 +1770,12 @@ zoneLoader = createZoneLoader({
   onZoneBuilt,
   updatables: world.updatables,
 });
-zoneLoader.loadZone; // (保留引用)
-
-/** 进入某个区域：首次进入时按阶段构建并播放加载动效；已加载则播放快速掠过动效 */
-async function enterZone(zoneId, { initial = false } = {}) {
+/** 进入某个区域：所有区域已常驻场景，这里只记录到访并更新区域 HUD */
+function enterZone(zoneId, { initial = false } = {}) {
   const zone = ZONE_BY_ID[zoneId];
   if (!zone) return;
   const prevZoneId = currentZoneId;
-  if (!initial && zoneLoader.isLoaded(zoneId) && zoneId === currentZoneId) return;
+  if (!initial && zoneId === currentZoneId) return;
   currentZoneId = zoneId;
   // 记录已到访区域
   const W = G.world || (G.world = { projects: {}, records: {}, visited: { coral: true }, zones: {}, current: 'coral' });
@@ -1788,44 +1786,6 @@ async function enterZone(zoneId, { initial = false } = {}) {
   }
   const index = ZONE_IDS.indexOf(zoneId) + 1;
   const total = ZONE_IDS.length;
-
-  if (!zoneLoader.isLoaded(zoneId)) {
-    zoneNav.loading = true;
-    const token = ++zoneNav.token;
-    if (mode === 'walk') visitor.setActive(false);
-    if (typeof touchJoy !== 'undefined') { touchJoy.active = false; touchJoy.x = 0; touchJoy.y = 0; }
-    zoneUI.begin(zone, { zoneCount: zoneLoader.loadedIds().length + 1, total });
-    zoneBadge.hide?.();
-    let failed = false;
-    try {
-      await zoneLoader.loadZone(zoneId, (p, stepIdx) => zoneUI.setProgress(p, stepIdx));
-    } catch (err) {
-      failed = true;
-      console.error('[zone] 区域加载失败:', zoneId, err);
-    }
-    if (token !== zoneNav.token) return;
-    if (!failed) zoneUI.setProgress(1, zoneUI.steps.length);
-    await zoneUI.end({ holdMs: failed ? 120 : 260 });
-    zoneNav.loading = false;
-    if (failed) {
-      // 加载失败时不卡死：恢复步行并回到已加载区域
-      currentZoneId = prevZoneId;
-      if (mode === 'walk' && currentIsland === 'coral') visitor.setActive(true);
-      return;
-    }
-    refreshEntryState(true);
-    refreshRideSubtitles();
-    refreshMarkerRecords();
-    refreshGuideBoard();
-    tourMap.refresh();
-    starMap.refresh();
-    if (mode === 'walk' && currentIsland === 'coral' && !tourMap.isOpen() && !starMap.isOpen()) {
-      visitor.setActive(true);
-    }
-  } else if (!initial && prevZoneId !== zoneId) {
-    // 已加载区域再次进入：播放统一的快速掠过动效（不阻塞自由探索）
-    zoneUI.pulse(zone, { zoneCount: zoneLoader.loadedIds().length, total });
-  }
   if (currentIsland === 'coral' && !tourMap.isOpen() && !starMap.isOpen()) {
     zoneBadge.set(zone, { index, total, show: true, pulse: true });
   } else {
@@ -1842,7 +1802,7 @@ crowdHub.userData.playerActive = false;
 openingShot.poseInitial(camera);
 animate();
 
-// 首帧渲染后：先加载出生所在的入口区域（带区域加载动效），再移除全屏加载圈并启动开场镜头
+// 首帧渲染后：一次性构建珊瑚湾全部区域与四座主题岛，完成后移除加载遮罩并启动开场镜头
 let loadingRemoved = false;
 function finishLoading() {
   if (loadingRemoved) return;
@@ -1864,18 +1824,45 @@ async function bootWorld() {
   booted = true;
   const loading = document.getElementById('loading');
   if (loading) loading.style.display = 'none';
-  await enterZone('arrival', { initial: true });
-  // 入口区域的导览板/售票标记就绪后刷新一次
+  zoneNav.loading = true;
+  const steps = [`构建珊瑚湾 · ${ZONE_IDS.length} 个主题区域`, `构建四座主题岛 · ${NEW_ISLAND_IDS.length} 座`];
+  const totalUnits = ZONE_IDS.length + NEW_ISLAND_IDS.length;
+  let done = 0;
+  zoneUI.begin(
+    { id: 'world', icon: '🏝️', kicker: 'CORAL BAY · FIVE ISLANDS', name: '加载五岛世界', hint: '一次性构建珊瑚湾全部区域与四座主题岛，游玩过程中不再分区加载', accent: '#ff8a5b', accentSoft: '#ffe6a8' },
+    { zoneCount: 0, total: totalUnits, steps }
+  );
+  let failed = false;
+  try {
+    await zoneLoader.loadAll(() => {
+      done += 1;
+      zoneUI.setProgress((done / totalUnits) * 0.75, 0);
+    });
+    await worldManager.buildAll(() => {
+      done += 1;
+      zoneUI.setProgress(0.75 + ((done - ZONE_IDS.length) / NEW_ISLAND_IDS.length) * 0.25, 1);
+    });
+  } catch (err) {
+    failed = true;
+    console.error('[boot] 世界加载失败:', err);
+  }
+  if (!failed) zoneUI.setProgress(1, steps.length);
+  await zoneUI.end({ holdMs: failed ? 160 : 240 });
+  zoneNav.loading = false;
+  enterZone('arrival', { initial: true });
+  // 全区导览板/售票标记就绪后刷新一次
   refreshEntryState(true);
   refreshRideSubtitles();
   refreshMarkerRecords();
   refreshGuideBoard();
+  tourMap.refresh();
+  starMap.refresh();
   finishLoading();
 }
 requestAnimationFrame(() => requestAnimationFrame(() => {
   bootWorld().catch((err) => { console.error('[boot] 失败:', err); finishLoading(); });
 }));
-setTimeout(() => { if (!zoneLoader.isLoaded('arrival')) bootWorld().catch(() => finishLoading()); }, 4200);
+setTimeout(() => { if (!booted) bootWorld().catch(() => finishLoading()); }, 4200);
 
 // 画质档：低档关闭泛光与高 DPR
 function applyQuality() {

@@ -27,8 +27,8 @@ function distToPolyline(x, z, pts) {
 /** 珊瑚湾栈桥甲板：在桥面上时允许行走并抬升地面高度 */
 export function onPierDeck(x, z) {
   const d = distToPolyline(x, z, LAYOUT.pier);
-  if (d > PIER_HALF_W + 0.45) return null;
-  const k = Math.max(0, Math.min(1, (PIER_HALF_W + 0.45 - d) / 0.45));
+  if (d > PIER_HALF_W) return null;
+  const k = Math.max(0, Math.min(1, (PIER_HALF_W - d) / 0.24));
   return { height: PIER_DECK_Y, k };
 }
 
