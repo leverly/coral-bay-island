@@ -78,30 +78,72 @@ export function createCrowd() {
   }
 
   /* ---------------- 共享几何：身体（顶点色）+ 手臂 ---------------- */
-  const legGeo = new THREE.CylinderGeometry(0.06, 0.065, 0.34, 6);
-  const torsoGeo = new THREE.CylinderGeometry(0.15, 0.2, 0.46, 9);
-  const headGeo = new THREE.SphereGeometry(0.155, 10, 8);
-  const eyeGeo = new THREE.SphereGeometry(0.026, 6, 5);
-  const hatGeo = new THREE.CylinderGeometry(0.2, 0.24, 0.06, 10);
-  const crownGeo = new THREE.CylinderGeometry(0.13, 0.15, 0.1, 10);
-  const armGeo = new THREE.CapsuleGeometry(0.045, 0.25, 3, 5);
+  // 圆润的分段身体：圆肩躯干、圆润脑袋、头发/帽檐、背包或草帽，比单圆柱更接近卡通人物
+  const torsoGeo = new THREE.CapsuleGeometry(0.17, 0.28, 4, 10);      // 圆肩躯干（中心 y≈0）
+  const hipGeo = new THREE.SphereGeometry(0.17, 10, 8);               // 腰胯
+  const legGeo = new THREE.CapsuleGeometry(0.068, 0.2, 3, 7);         // 大腿+小腿
+  const footGeo = new THREE.SphereGeometry(0.075, 8, 6);              // 鞋
+  const headGeo = new THREE.SphereGeometry(0.16, 14, 11);             // 脑袋
+  const hairGeo = new THREE.SphereGeometry(0.168, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.58); // 头发盖
+  const eyeGeo = new THREE.SphereGeometry(0.024, 6, 5);
+  const noseGeo = new THREE.SphereGeometry(0.026, 6, 5);
+  const hatBrimGeo = new THREE.CylinderGeometry(0.27, 0.3, 0.035, 14); // 草帽宽檐
+  const hatCrownGeo = new THREE.CylinderGeometry(0.13, 0.165, 0.13, 12); // 帽冠
+  const capGeo = new THREE.SphereGeometry(0.172, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5); // 棒球帽
+  const visorGeo = new THREE.CylinderGeometry(0.13, 0.15, 0.03, 10, 1, false, 0, Math.PI); // 帽檐
+  const armGeo = new THREE.CapsuleGeometry(0.055, 0.2, 3, 8);
+  const handGeo = new THREE.SphereGeometry(0.052, 8, 6);
+  const bagGeo = new THREE.BoxGeometry(0.19, 0.22, 0.09);             // 小背包
 
-  // 10 个外观变体（衣服颜色 × 肤色 × 帽子有无），每个变体一套烘焙好顶点色的身体几何
+  // 10 个外观变体（衣服颜色 × 肤色 × 下装 × 帽子/发型），每个变体一套烘焙好顶点色的身体几何
   const VARIANT_COUNT = 10;
+  const hairColors = ['#3a2a20', '#5b3b24', '#1f1a17', '#7a4b2a', '#d9a441', '#2e2a2a'];
   function buildBodyGeo(v) {
     const shirt = shirtColors[v % shirtColors.length];
     const skin = skinColors[v % skinColors.length];
     const pants = pantsColors[v % pantsColors.length];
     const hatCol = hatColors[v % hatColors.length];
-    const withHat = v % 2 === 0;
+    const hairCol = hairColors[v % hairColors.length];
+    const style = v % 5; // 0 草帽 1 棒球帽 2 长发 3 短发 4 草帽+背包
     const parts = [];
-    for (const sx of [-0.08, 0.08]) parts.push(tint(legGeo.clone().translate(sx, 0.17, 0), pants));
-    parts.push(tint(torsoGeo.clone().translate(0, 0.56, 0), shirt));
-    parts.push(tint(headGeo.clone().translate(0, 0.96, 0), skin));
-    for (const sx of [-0.055, 0.055]) parts.push(tint(eyeGeo.clone().translate(sx, 0.985, 0.135), '#2b2f3a'));
-    if (withHat) {
-      parts.push(tint(hatGeo.clone().translate(0, 1.085, 0), hatCol));
-      parts.push(tint(crownGeo.clone().translate(0, 1.15, 0), hatCol));
+    // 腿与鞋
+    for (const sx of [-0.088, 0.088]) {
+      parts.push(tint(legGeo.clone().translate(sx, 0.24, 0), pants));
+      parts.push(tint(footGeo.clone().translate(sx, 0.062, 0.035), '#ffffff'));
+      parts.push(tint(footGeo.clone().scale(1, 0.45, 1).translate(sx, 0.03, 0.035), '#555b66'));
+    }
+    // 腰胯 + 圆肩躯干
+    parts.push(tint(hipGeo.clone().scale(1, 0.68, 0.9).translate(0, 0.46, 0), shirt));
+    parts.push(tint(torsoGeo.clone().translate(0, 0.62, 0), shirt));
+    // 脖子 + 头
+    const neck = new THREE.CylinderGeometry(0.06, 0.07, 0.07, 8);
+    parts.push(tint(neck.translate(0, 0.85, 0), skin));
+    parts.push(tint(headGeo.clone().translate(0, 0.99, 0), skin));
+    for (const sx of [-0.055, 0.055]) parts.push(tint(eyeGeo.clone().translate(sx, 1.0, 0.142), '#2b2f3a'));
+    parts.push(tint(noseGeo.clone().translate(0, 0.972, 0.162), skin));
+    // 发型 / 帽子
+    if (style === 0 || style === 4) {
+      // 草帽
+      parts.push(tint(hatBrimGeo.clone().translate(0, 1.11, 0), hatCol));
+      parts.push(tint(hatCrownGeo.clone().translate(0, 1.17, 0), hatCol));
+    } else if (style === 1) {
+      // 棒球帽
+      parts.push(tint(capGeo.clone().translate(0, 1.02, 0), hatCol));
+      parts.push(tint(visorGeo.clone().rotateX(-0.12).translate(0, 1.08, 0.13), hatCol));
+      parts.push(tint(hairGeo.clone().scale(0.96, 0.5, 0.97).rotateX(Math.PI * 0.82).translate(0, 1.0, -0.01), hairCol));
+    } else if (style === 2) {
+      // 长发（盖住后脑）
+      parts.push(tint(hairGeo.clone().translate(0, 1.0, 0), hairCol));
+      const back = new THREE.CapsuleGeometry(0.13, 0.14, 3, 8);
+      parts.push(tint(back.translate(0, 0.92, -0.07), hairCol));
+    } else {
+      // 短发
+      parts.push(tint(hairGeo.clone().scale(1, 0.86, 1).translate(0, 1.0, -0.005), hairCol));
+    }
+    // 背包
+    if (style === 4) {
+      parts.push(tint(bagGeo.clone().translate(0, 0.64, -0.2), hatCol));
+      parts.push(tint(bagGeo.clone().scale(0.86, 0.4, 0.8).translate(0, 0.7, -0.245), '#f7f1e4'));
     }
     const geo = mergeGeometries(parts, false);
     parts.forEach((p) => p.dispose());
@@ -293,8 +335,13 @@ export function createCrowd() {
     const armIM = new THREE.InstancedMesh(armGeo, armMat, members.length * 2);
     armIM.frustumCulled = false;
     group.add(armIM);
+    // 手部顶点色材质（与手臂同实例矩阵，仅把手染成肤色）
+    const handMat = new THREE.MeshStandardMaterial({ color: skinColors[v % skinColors.length], roughness: 0.7 });
+    const handIM = new THREE.InstancedMesh(handGeo, handMat, members.length * 2);
+    handIM.frustumCulled = false;
+    group.add(handIM);
 
-    variants.push({ bodyIM, armIM, members });
+    variants.push({ bodyIM, armIM, handIM, members });
   }
 
   /* ---------------- 对话气泡池 ---------------- */
@@ -470,7 +517,7 @@ export function createCrowd() {
     _root.scale.setScalar(person.scale);
     _root.updateMatrix();
 
-    _shoulder.position.set(side * 0.2, 0.72, 0);
+    _shoulder.position.set(side * 0.205, 0.745, 0);
     _shoulder.rotation.set(0, 0, side < 0 ? person.armLz : person.armRz);
     _shoulder.scale.set(1, 1, 1);
     _shoulder.updateMatrix();
@@ -560,12 +607,15 @@ export function createCrowd() {
       // 两条手臂
       composeArm(p, -1, _m4);
       v.armIM.setMatrixAt(p.bi * 2, _m4);
+      v.handIM.setMatrixAt(p.bi * 2, _m4);
       composeArm(p, 1, _m4);
       v.armIM.setMatrixAt(p.bi * 2 + 1, _m4);
+      v.handIM.setMatrixAt(p.bi * 2 + 1, _m4);
     }
     for (const v of variants) {
       v.bodyIM.instanceMatrix.needsUpdate = true;
       v.armIM.instanceMatrix.needsUpdate = true;
+      v.handIM.instanceMatrix.needsUpdate = true;
     }
 
     // 气泡（跟随说话者，弹出 + 上浮 + 淡出；靠近镜头时自动缩小避免挡屏）
@@ -605,9 +655,12 @@ export function createCrowd() {
       v.bodyIM.setMatrixAt(k, _root.matrix);
       v.armIM.setMatrixAt(k * 2, _root.matrix);
       v.armIM.setMatrixAt(k * 2 + 1, _root.matrix);
+      v.handIM.setMatrixAt(k * 2, _root.matrix);
+      v.handIM.setMatrixAt(k * 2 + 1, _root.matrix);
     }
     v.bodyIM.instanceMatrix.needsUpdate = true;
     v.armIM.instanceMatrix.needsUpdate = true;
+    v.handIM.instanceMatrix.needsUpdate = true;
   }
 
   group.userData.people = people;

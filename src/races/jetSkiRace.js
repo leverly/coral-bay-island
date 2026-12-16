@@ -53,7 +53,7 @@ function buildCourseControlPoints() {
   for (let i = 0; i < N; i++) {
     const th = ((i + START_SHIFT) / N) * TAU - 1.25;
     const dAng = Math.atan2(Math.sin(th - 0.97), Math.cos(th - 0.97));
-    const pierBump = 7.5 * Math.exp(-Math.pow(dAng / 0.26, 2));
+    const pierBump = 13.0 * Math.exp(-Math.pow(dAng / 0.30, 2));
     let r = 30;
     for (let k = 0; k < 5; k++) {
       const x = Math.cos(th) * r, z = Math.sin(th) * r;

@@ -16,80 +16,99 @@ function buildPalmGeometry(seed) {
   const trunkParts = [];
   const leafParts = [];
   const nutParts = [];
+  const heartParts = [];
 
-  // 树干：由多个略微错位的圆柱段组成（先朝 +y）
-  const segs = 7;
-  const totalH = 5.2;
+  // 树干：由多个略微错位的短节组成，节间有一圈圈叶痕环（更接近真实棕榈）
+  const segs = 12;
+  const totalH = 5.4;
   const lean = rng.range(0.35, 0.9);
   const leanAng = rng() * TAU;
+  const baseR = rng.range(0.24, 0.28);
+  const topR = 0.1;
+  const bendAt = (t) => Math.pow(t, 1.9) * lean;
   for (let i = 0; i < segs; i++) {
-    const t = i / segs;
-    const r0 = 0.3 - 0.19 * t;
-    const r1 = 0.3 - 0.19 * (t + 1 / segs);
+    const t0 = i / segs, t1 = (i + 1) / segs;
+    const r0 = baseR + (topR - baseR) * t0;
+    const r1 = baseR + (topR - baseR) * t1;
     const h = totalH / segs;
-    const g = new THREE.CylinderGeometry(r1, r0, h + 0.04, 8, 1);
-    g.translate(0, t * totalH + h / 2, 0);
-    // 弯曲：越往上偏移越多
-    const bend = Math.pow(t + 0.5 / segs, 1.8) * lean;
-    g.translate(Math.cos(leanAng) * bend, 0, Math.sin(leanAng) * bend);
+    // 每节略微外鼓 → 形成环状节纹；下粗上细
+    const bulge = 1 + (i % 2 === 0 ? 0.075 : -0.03);
+    const g = new THREE.CylinderGeometry(r1 * bulge, r0 * bulge, h + 0.02, 9, 1);
+    g.translate(0, t0 * totalH + h / 2, 0);
+    g.translate(Math.cos(leanAng) * bendAt(t0 + 1 / segs / 2), 0, Math.sin(leanAng) * bendAt(t0 + 1 / segs / 2));
     trunkParts.push(g);
   }
+  // 树冠下方的绿色冠鞘（crownshaft）：过渡到叶冠
+  {
+    const gs = new THREE.CylinderGeometry(topR * 0.75, topR * 1.5, 0.62, 9, 1);
+    gs.translate(Math.cos(leanAng) * bendAt(1), totalH - 0.18, Math.sin(leanAng) * bendAt(1));
+    heartParts.push(gs);
+  }
   const trunk = mergeGeometries(trunkParts, false);
+  const heart = mergeGeometries(heartParts, false);
 
   // 树冠中心（弯曲顶端）
-  const crown = new THREE.Group();
   const crownX = Math.cos(leanAng) * lean;
   const crownZ = Math.sin(leanAng) * lean;
 
-  // 棕榈叶：每片由 5-6 段折线构成的下垂羽叶
-  const fronds = 9;
-  for (let f = 0; f < fronds; f++) {
-    const a = (f / fronds) * TAU + rng.range(-0.2, 0.2);
-    const len = rng.range(2.6, 3.4);
-    const lift = rng.range(0.75, 1.25);
-    const droop = rng.range(1.5, 2.3);
-    const seg = 7;
-    const verts = [];
-    const idx = [];
-    const cosA = Math.cos(a), sinA = Math.sin(a);
-    const px = -sinA, pz = cosA; // 横向
-    for (let s = 0; s <= seg; s++) {
-      const t = s / seg;
-      const w = 0.62 * Math.sin(Math.PI * Math.pow(t, 0.72)) + 0.03;
-      // 叶脉曲线：向上后下垂
-      const y = lift * t - droop * t * t * 1.35;
-      const r = len * t;
-      const cx = cosA * r, cz = sinA * r;
-      verts.push(cx + px * w, y - w * 0.22, cz + pz * w);
-      verts.push(cx, y, cz);
-      verts.push(cx - px * w, y - w * 0.22, cz - pz * w);
-      if (s < seg) {
-        const o = s * 3;
-        // 右半叶 + 左半叶
-        idx.push(o, o + 3, o + 1, o + 1, o + 3, o + 4);
-        idx.push(o + 1, o + 4, o + 2, o + 2, o + 4, o + 5);
+  // 棕榈叶：两层羽状叶，叶缘带锯齿缺口模拟羽片
+  const layers = [
+    { count: 7, lenMin: 2.7, lenMax: 3.5, liftMin: 1.15, liftMax: 1.55, droopMin: 1.35, droopMax: 1.85, aOff: 0 },
+    { count: 6, lenMin: 2.2, lenMax: 2.9, liftMin: 0.55, liftMax: 0.95, droopMin: 1.7, droopMax: 2.25, aOff: 0.4 },
+  ];
+  for (const layer of layers) {
+    for (let f = 0; f < layer.count; f++) {
+      const a = (f / layer.count) * TAU + layer.aOff + rng.range(-0.18, 0.18);
+      const len = rng.range(layer.lenMin, layer.lenMax);
+      const lift = rng.range(layer.liftMin, layer.liftMax);
+      const droop = rng.range(layer.droopMin, layer.droopMax);
+      const seg = 9;
+      const verts = [];
+      const idx = [];
+      const cosA = Math.cos(a), sinA = Math.sin(a);
+      const px = -sinA, pz = cosA; // 横向
+      for (let s = 0; s <= seg; s++) {
+        const t = s / seg;
+        // 羽片宽度轮廓：中段最宽，末端收尖；偶数段略收窄形成锯齿叶缘
+        const saw = s % 2 === 0 ? 1.0 : 0.8;
+        const w = (0.66 * Math.sin(Math.PI * Math.pow(t, 0.68)) + 0.025) * (s === 0 || s === seg ? 1 : saw);
+        // 叶脉曲线：向上拱起后明显下垂
+        const y = lift * t - droop * t * t * 1.5;
+        const r = len * t;
+        const cx = cosA * r, cz = sinA * r;
+        // 中脉略高，两侧羽片向下折出 V 形剖面的立体感
+        const fold = w * 0.34;
+        verts.push(cx + px * w, y - fold, cz + pz * w);
+        verts.push(cx, y + 0.02, cz);
+        verts.push(cx - px * w, y - fold, cz - pz * w);
+        if (s < seg) {
+          const o = s * 3;
+          idx.push(o, o + 3, o + 1, o + 1, o + 3, o + 4);
+          idx.push(o + 1, o + 4, o + 2, o + 2, o + 4, o + 5);
+        }
       }
+      const fg = new THREE.BufferGeometry();
+      fg.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      fg.setIndex(idx);
+      fg.computeVertexNormals();
+      fg.translate(crownX, totalH - 0.05, crownZ);
+      leafParts.push(fg);
     }
-    const fg = new THREE.BufferGeometry();
-    fg.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    fg.setIndex(idx);
-    fg.computeVertexNormals();
-    fg.translate(crownX, totalH - 0.15, crownZ);
-    leafParts.push(fg);
   }
   const leaves = mergeGeometries(leafParts, false);
 
-  // 椰子
-  const nutGeoBase = new THREE.SphereGeometry(0.17, 8, 6);
-  for (let n = 0; n < 4; n++) {
-    const a = (n / 4) * TAU + 0.4;
+  // 椰子（一簇 5 颗，带小果柄）
+  const nutGeoBase = new THREE.SphereGeometry(0.16, 8, 6);
+  for (let n = 0; n < 5; n++) {
+    const a = (n / 5) * TAU + 0.4;
     const g = nutGeoBase.clone();
-    g.translate(crownX + Math.cos(a) * 0.32, totalH - 0.38, crownZ + Math.sin(a) * 0.32);
+    g.scale(1, 1.12, 1);
+    g.translate(crownX + Math.cos(a) * 0.3, totalH - 0.42, crownZ + Math.sin(a) * 0.3);
     nutParts.push(g);
   }
   const nuts = mergeGeometries(nutParts, false);
 
-  return { trunk, leaves, nuts, height: totalH, crownX, crownZ };
+  return { trunk, leaves, nuts, heart, height: totalH, crownX, crownZ };
 }
 
 export function createPalms() {
@@ -118,6 +137,7 @@ export function createPalms() {
     side: THREE.DoubleSide,
   });
   const nutMat = toon('#6d4a2f', { roughness: 0.8 });
+  const heartMat = toon('#7aa63f', { roughness: 0.85 });
 
   // 布置：沿着海滩内缘 + 园区内点缀 + 广场装饰
   const spots = [];
@@ -139,9 +159,13 @@ export function createPalms() {
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (isReservedZone(x, z, 2.2)) continue;
     if (inPlazaSightCorridor(x, z)) continue;
-    // 避开主路径和栈桥入口
-    if (distToPolyline(x, z, LAYOUT.mainPath) < 3.2) continue;
+    // 避开主路径、栈桥与新海滨支路
+    if (distToPolyline(x, z, LAYOUT.mainPath) < 3.6) continue;
     if (distToPolyline(x, z, LAYOUT.pier) < 4.2) continue;
+    if (distToPolyline(x, z, LAYOUT.paths.eastBeach) < 3.2) continue;
+    if (distToPolyline(x, z, LAYOUT.paths.toLighthouse) < 3.2) continue;
+    // 入口拱门附近的视线：留给抵达视角一条清爽的前景
+    if (Math.hypot(x - LAYOUT.entrance.x, z - LAYOUT.entrance.z) < 4.4) continue;
     spots.push({ x, z, s: rng.range(0.85, 1.25), v: rng.int(0, 2) });
   }
 
@@ -166,6 +190,10 @@ export function createPalms() {
   for (const [x, z] of inner) {
     if (isReservedZone(x, z, 2.0)) continue;
     if (inPlazaSightCorridor(x, z)) continue;
+    if (distToPolyline(x, z, LAYOUT.mainPath) < 3.6) continue;
+    if (distToPolyline(x, z, LAYOUT.pier) < 4.2) continue;
+    if (distToPolyline(x, z, LAYOUT.paths.eastBeach) < 3.6) continue;
+    if (distToPolyline(x, z, LAYOUT.paths.toLighthouse) < 3.4) continue;
     spots.push({ x, z, s: rng.range(0.9, 1.3), v: rng.int(0, 2) });
   }
 
@@ -173,12 +201,13 @@ export function createPalms() {
   for (let v = 0; v < variants.length; v++) {
     const varSpots = spots.filter((s) => s.v === v);
     if (!varSpots.length) continue;
-    const { trunk, leaves, nuts, height } = variants[v];
+    const { trunk, leaves, nuts, heart, height } = variants[v];
 
     const trunkIM = new THREE.InstancedMesh(trunk, trunkMat, varSpots.length);
     const leafIM = new THREE.InstancedMesh(leaves, v % 2 === 0 ? leafMat : leafMat2, varSpots.length);
     const nutIM = new THREE.InstancedMesh(nuts, nutMat, varSpots.length);
-    trunkIM.castShadow = leafIM.castShadow = nutIM.castShadow = true;
+    const heartIM = new THREE.InstancedMesh(heart, heartMat, varSpots.length);
+    trunkIM.castShadow = leafIM.castShadow = nutIM.castShadow = heartIM.castShadow = true;
     trunkIM.receiveShadow = true;
     leafIM.receiveShadow = false;
     const dummy = new THREE.Object3D();
@@ -192,14 +221,17 @@ export function createPalms() {
       trunkIM.setMatrixAt(i, dummy.matrix);
       leafIM.setMatrixAt(i, dummy.matrix);
       nutIM.setMatrixAt(i, dummy.matrix);
+      heartIM.setMatrixAt(i, dummy.matrix);
     });
     trunkIM.instanceMatrix.needsUpdate = true;
     leafIM.instanceMatrix.needsUpdate = true;
     nutIM.instanceMatrix.needsUpdate = true;
+    heartIM.instanceMatrix.needsUpdate = true;
     trunkIM.frustumCulled = false;
     leafIM.frustumCulled = false;
     nutIM.frustumCulled = false;
-    group.add(trunkIM, leafIM, nutIM);
+    heartIM.frustumCulled = false;
+    group.add(trunkIM, leafIM, nutIM, heartIM);
   }
 
   // 记录树的位置用于其他物体避让
@@ -262,8 +294,15 @@ export function createShrubsAndRocks() {
   const rng = createRng(404);
   const dummy = new THREE.Object3D();
 
-  // 灌木
-  const bushGeo = new THREE.IcosahedronGeometry(1, 1);
+  // 灌木：三团小圆冠拼成一簇，比单个球体更自然
+  const bushGeo = (() => {
+    const a = new THREE.IcosahedronGeometry(0.78, 1).scale(1, 0.82, 1);
+    const b = new THREE.IcosahedronGeometry(0.58, 1).translate(0.55, -0.08, 0.18);
+    const c = new THREE.IcosahedronGeometry(0.52, 1).translate(-0.42, -0.12, -0.36);
+    const g = mergeGeometries([a, b, c], false);
+    a.dispose(); b.dispose(); c.dispose();
+    return g;
+  })();
   const bushIM = new THREE.InstancedMesh(bushGeo, new THREE.MeshStandardMaterial({ color: '#4caf50', roughness: 0.95, flatShading: true }), 420);
   // 花丛
   const flowerGeo = new THREE.SphereGeometry(0.12, 8, 6);
@@ -273,8 +312,8 @@ export function createShrubsAndRocks() {
     im: new THREE.InstancedMesh(flowerGeo, new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, emissive: c, emissiveIntensity: 0.15 }), 120),
     n: 0,
   }));
-  // 岩石
-  const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+  // 岩石：细分一层的二十面体，带更多切面
+  const rockGeo = new THREE.IcosahedronGeometry(1, 1);
   const rockIM = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: '#98999e', roughness: 0.95, flatShading: true }), 180);
 
   let bushN = 0, rockN = 0;

@@ -336,71 +336,142 @@ export function createFerrisWheel() {
   return group;
 }
 
-/** 一个小吊舱：挂架 + 圆角舱体 + 彩条顶棚 + 窗户 + 座位上的小人 */
+/** 吊舱：挂架 + 彩条顶棚 + 圆润舱体 + 环窗 + 舱底灯 + 座位上的小人 */
 function buildCabin(color) {
   const g = new THREE.Group();
-  const bodyMat = std(color, { roughness: 0.55 });
-  const creamMat = std('#fff6e6', { roughness: 0.6 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: '#bfeaff', roughness: 0.15, metalness: 0.15, emissive: '#7fd4ff', emissiveIntensity: 0.2 });
+  const bodyMat = std(color, { roughness: 0.48 });
+  const creamMat = std('#fff6e6', { roughness: 0.55 });
+  const metalMat = std('#4b5563', { roughness: 0.38, metalness: 0.55 });
+  const goldMat = std('#ffd166', { roughness: 0.32, metalness: 0.45 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: '#bfeaff', roughness: 0.12, metalness: 0.2, emissive: '#7fd4ff',
+    emissiveIntensity: 0.22, transparent: true, opacity: 0.72,
+  });
 
-  // 挂架（从吊点到舱顶）
-  const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.75, 6), std('#4b5563', { roughness: 0.4, metalness: 0.5 }));
-  hanger.position.y = -0.32;
+  // 挂架：吊轴 + 弯臂 + 顶部吊环
+  const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.62, 8), metalMat);
+  hanger.position.y = -0.3;
   g.add(hanger);
-  const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.07, 0.07), std('#4b5563', { roughness: 0.4, metalness: 0.5 }));
-  yoke.position.y = -0.66;
+  const hangRing = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.03, 6, 14), goldMat);
+  hangRing.position.y = 0.02;
+  g.add(hangRing);
+  const yoke = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.72, 4, 8), metalMat);
+  yoke.rotation.z = Math.PI / 2;
+  yoke.position.y = -0.64;
   g.add(yoke);
-  for (const sx of [-0.34, 0.34]) {
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.45, 6), std('#4b5563', { roughness: 0.4, metalness: 0.5 }));
+  for (const sx of [-0.4, 0.4]) {
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 6), metalMat);
     rod.position.set(sx, -0.86, 0);
     g.add(rod);
+    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), goldMat);
+    joint.position.set(sx, -0.64, 0);
+    g.add(joint);
   }
 
-  // 舱顶（小伞盖）
-  const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.72, 0.3, 10), bodyMat);
-  roof.position.y = -1.1;
+  // 舱顶（小伞盖 + 条纹顶环 + 金圈）
+  const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.78, 0.34, 18), bodyMat);
+  roof.position.y = -1.08;
   roof.castShadow = true;
   g.add(roof);
-  const roofTrim = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.055, 6, 18), creamMat);
+  const roofCap = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), creamMat);
+  roofCap.position.y = -0.92;
+  g.add(roofCap);
+  const roofTrim = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.055, 8, 24), creamMat);
   roofTrim.rotation.x = Math.PI / 2;
-  roofTrim.position.y = -1.26;
+  roofTrim.position.y = -1.25;
   g.add(roofTrim);
+  const roofGold = new THREE.Mesh(new THREE.TorusGeometry(0.79, 0.028, 6, 24), goldMat);
+  roofGold.rotation.x = Math.PI / 2;
+  roofGold.position.y = -1.29;
+  g.add(roofGold);
 
-  // 舱体（上窄下宽的桶形）
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.52, 0.95, 12), bodyMat);
-  body.position.y = -1.76;
+  // 舱体：中段圆桶 + 上下收口的半球壳（圆润蛋形）
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.54, 0.8, 20), bodyMat);
+  body.position.y = -1.78;
   body.castShadow = true;
   g.add(body);
+  const topCap = new THREE.Mesh(new THREE.SphereGeometry(0.6, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), bodyMat);
+  topCap.scale.set(1, 0.45, 1);
+  topCap.position.y = -1.38;
+  g.add(topCap);
+  const bottomCap = new THREE.Mesh(new THREE.SphereGeometry(0.54, 18, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), bodyMat);
+  bottomCap.scale.set(1, 0.62, 1);
+  bottomCap.position.y = -2.18;
+  bottomCap.castShadow = true;
+  g.add(bottomCap);
 
-  // 环窗（胶囊形玻璃带）
-  const win = new THREE.Mesh(new THREE.CylinderGeometry(0.615, 0.615, 0.36, 12, 1, true), glassMat);
-  win.position.y = -1.66;
+  // 环窗（凸出的圆角玻璃带 + 上下窗台 + 竖档）
+  const win = new THREE.Mesh(new THREE.CylinderGeometry(0.622, 0.622, 0.38, 20, 1, true), glassMat);
+  win.position.y = -1.72;
   g.add(win);
-  // 窗框竖档
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.4, 0.05), creamMat);
-    bar.position.set(Math.cos(a) * 0.62, -1.66, Math.sin(a) * 0.62);
+  for (const yy of [-1.53, -1.91]) {
+    const sill = new THREE.Mesh(new THREE.TorusGeometry(0.625, 0.03, 6, 24), creamMat);
+    sill.rotation.x = Math.PI / 2;
+    sill.position.y = yy;
+    g.add(sill);
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.39, 0.05), creamMat);
+    bar.position.set(Math.cos(a) * 0.62, -1.72, Math.sin(a) * 0.62);
+    bar.rotation.y = -a;
     g.add(bar);
   }
-  // 舱底
-  const floor = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.4, 0.16, 12), creamMat);
-  floor.position.y = -2.3;
+  // 舱门缝与门把
+  const doorSeam = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.62, 0.03), std('#3a4350', { roughness: 0.6 }));
+  doorSeam.position.set(0, -1.78, 0.57);
+  g.add(doorSeam);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), goldMat);
+  knob.position.set(0.14, -1.7, 0.6);
+  g.add(knob);
+
+  // 舱底：环形底盘 + 底部小灯 + 金边
+  const floor = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.36, 0.16, 20), creamMat);
+  floor.position.y = -2.34;
   floor.castShadow = true;
   g.add(floor);
-  // 底面小灯
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshStandardMaterial({ color: '#fff3c4', emissive: '#ffd166', emissiveIntensity: 1.6, roughness: 0.4 }));
-  lamp.position.y = -2.4;
+  const floorRing = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.035, 6, 20), goldMat);
+  floorRing.rotation.x = Math.PI / 2;
+  floorRing.position.y = -2.3;
+  g.add(floorRing);
+  const lamp = new THREE.Mesh(
+    new THREE.SphereGeometry(0.1, 10, 8),
+    new THREE.MeshStandardMaterial({ color: '#fff3c4', emissive: '#ffd166', emissiveIntensity: 1.6, roughness: 0.4 })
+  );
+  lamp.position.y = -2.45;
   g.add(lamp);
 
-  // 舱内两个小乘客（圆脑袋）
+  // 舱外两侧彩旗挂饰
+  for (const sx of [-0.64, 0.64]) {
+    const flag = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.26, 3), creamMat);
+    flag.position.set(sx, -1.32, 0);
+    flag.rotation.z = sx > 0 ? -0.5 : 0.5;
+    flag.scale.set(0.55, 1, 1);
+    g.add(flag);
+  }
+
+  // 舱内两位小乘客（圆脑袋 + 上衣 + 举起的小手）
   for (const sx of [-0.22, 0.22]) {
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), std(sx < 0 ? '#ffd9b8' : '#f2b98d', { roughness: 0.7 }));
-    head.position.set(sx, -1.38, 0.16);
+    const skin = sx < 0 ? '#ffd9b8' : '#f2b98d';
+    const shirtCol = sx < 0 ? '#3d8bff' : '#ffd166';
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 12, 10), std(skin, { roughness: 0.7 }));
+    head.position.set(sx, -1.36, 0.14);
     g.add(head);
-    const shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.22, 8), std(sx < 0 ? '#3d8bff' : '#ffd166', { roughness: 0.75 }));
-    shirt.position.set(sx, -1.56, 0.16);
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.132, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), std(sx < 0 ? '#3a2a20' : '#7a4b2a', { roughness: 0.8 }));
+    hair.position.set(sx, -1.37, 0.14);
+    g.add(hair);
+    for (const ex of [-0.045, 0.045]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 5), std('#2b2f3a'));
+      eye.position.set(sx + ex, -1.35, 0.255);
+      g.add(eye);
+    }
+    const shirt = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.16, 4, 10), std(shirtCol, { roughness: 0.72 }));
+    shirt.position.set(sx, -1.58, 0.14);
     g.add(shirt);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.14, 3, 6), std(shirtCol, { roughness: 0.72 }));
+    arm.position.set(sx + (sx < 0 ? 0.15 : -0.15), -1.5, 0.2);
+    arm.rotation.z = sx < 0 ? -0.7 : 0.7;
+    g.add(arm);
   }
 
   return g;

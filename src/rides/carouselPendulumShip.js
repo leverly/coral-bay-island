@@ -4,85 +4,9 @@ import { TAU } from '../config.js';
 import { heightAt } from '../world/terrain.js';
 import { LAYOUT } from '../world/layout.js';
 
+import { mergeStatic } from '../core/mergeStatic.js';
+
 const std = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, ...opts });
-
-/**
- * 合并一个子树的静态网格，显著减少 draw call（每匹马 / 每组造型 → 1 个网格）。
- * - except：不参与合并的对象（其子树整体跳过，例如动画中的 pivot/cabin、纹理面片、半透明水面）
- * - singleMaterial：把不同材质全部合成 1 个顶点色网格（用于木马等无发光材质的造型）
- * - 带自发光（emissiveIntensity > 1）的灯珠材质按原材质分桶保留实例，动画里的脉冲仍然有效
- */
-function mergeStatic(root, { except = [], singleMaterial = false } = {}) {
-  root.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
-  const skip = new Set(except);
-  const buckets = new Map();   // key: material 或 '__single__'
-  const removals = [];
-  root.traverse((obj) => {
-    if (obj === root || !obj.isMesh || obj.isInstancedMesh) return;
-    let p = obj;
-    while (p && p !== root) { if (skip.has(p)) return; p = p.parent; }
-    const mat = obj.material;
-    if (Array.isArray(mat)) return;
-    if (mat.map) return; // 带贴图的（条纹顶棚/旗帜等）保留原样，避免丢失花纹
-    let g = obj.geometry.clone();
-    const m = new THREE.Matrix4().multiplyMatrices(inv, obj.matrixWorld);
-    g.applyMatrix4(m);
-    if (g.index) g = g.toNonIndexed();
-    for (const name of Object.keys(g.attributes)) {
-      if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
-    }
-    if (!g.attributes.uv) {
-      const n = g.attributes.position.count;
-      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
-    }
-    if (!g.attributes.normal) g.computeVertexNormals();
-    const emissive = mat.emissiveIntensity > 1;
-    let key, useOriginalMat = false;
-    if (emissive) { key = mat; useOriginalMat = true; }
-    else if (singleMaterial) key = '__single__';
-    else key = mat;
-    if (!useOriginalMat) {
-      const col = mat.color || new THREE.Color('#ffffff');
-      const n = g.attributes.position.count;
-      const arr = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
-      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-    } else if (g.attributes.color) {
-      g.deleteAttribute('color');
-    }
-    if (!buckets.has(key)) buckets.set(key, { geos: [], mat: useOriginalMat ? mat : null });
-    buckets.get(key).geos.push(g);
-    removals.push(obj);
-  });
-  for (const o of removals) o.parent.remove(o);
-  const created = [];
-  for (const [key, bucket] of buckets) {
-    const merged = mergeGeometries(bucket.geos, false);
-    bucket.geos.forEach((g) => g.dispose());
-    if (!merged) continue;
-    let outMat;
-    if (bucket.mat) {
-      outMat = bucket.mat;
-      outMat.vertexColors = false;
-    } else {
-      const base = key === '__single__' ? null : key;
-      outMat = new THREE.MeshStandardMaterial({
-        color: '#ffffff', vertexColors: true,
-        roughness: base ? base.roughness : 0.55,
-        metalness: base ? base.metalness : 0.05,
-      });
-    }
-    outMat.needsUpdate = true;
-    const mesh = new THREE.Mesh(merged, outMat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = false;
-    root.add(mesh);
-    created.push(mesh);
-  }
-  return created;
-}
-
 
 /* ================================================================== */
 /*  旋转木马 Carousel                                                   */
@@ -309,74 +233,215 @@ export function createCarousel() {
   return group;
 }
 
-/** 极简旋转木马：胶囊身躯 + 脖子 + 头 + 鬃毛 + 鞍 + 小骑手 */
+/** 旋转木马木马：圆润体块 + 弓颈 + 口鼻 + 鬃尾 + 四蹄 + 鞍毯 + 骑手 */
 function buildHorse(color) {
   const g = new THREE.Group();
-  const bodyMat = std(color, { roughness: 0.45 });
-  const trimMat = std('#ffd166', { roughness: 0.35, metalness: 0.3 });
+  const bodyMat = std(color, { roughness: 0.42 });
+  const trimMat = std('#ffd166', { roughness: 0.32, metalness: 0.35 });
   const saddleMat = std('#ff6b5e', { roughness: 0.5 });
+  const blanketMat = std('#2ec4b6', { roughness: 0.55 });
   const darkMat = std('#3b4250', { roughness: 0.5 });
 
-  // 身体（沿局部 x）
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.23, 0.52, 5, 10), bodyMat);
-  body.rotation.z = Math.PI / 2;
-  body.position.y = 0;
-  body.castShadow = true;
-  g.add(body);
-  // 颈 + 头（朝 +x）
-  const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.32, 4, 8), bodyMat);
-  neck.position.set(0.34, 0.22, 0);
-  neck.rotation.z = -0.55;
-  neck.castShadow = true;
-  g.add(neck);
-  const head = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.24, 4, 8), bodyMat);
-  head.position.set(0.56, 0.33, 0);
-  head.rotation.z = -1.25;
+  // 躯干（胸+腹+臀三段胶囊，沿局部 x）
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.235, 12, 9), bodyMat);
+  chest.position.set(0.2, 0.0, 0);
+  chest.scale.set(1.08, 1.02, 0.94);
+  chest.castShadow = true;
+  g.add(chest);
+  const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.225, 0.34, 6, 12), bodyMat);
+  belly.rotation.z = Math.PI / 2;
+  belly.position.set(-0.02, -0.01, 0);
+  belly.castShadow = true;
+  g.add(belly);
+  const rump = new THREE.Mesh(new THREE.SphereGeometry(0.245, 12, 9), bodyMat);
+  rump.position.set(-0.3, 0.03, 0);
+  rump.scale.set(1.0, 1.04, 0.96);
+  rump.castShadow = true;
+  g.add(rump);
+
+  // 弓颈（两段，带弧度）
+  const neckLo = new THREE.Mesh(new THREE.CapsuleGeometry(0.145, 0.26, 5, 10), bodyMat);
+  neckLo.position.set(0.33, 0.19, 0);
+  neckLo.rotation.z = -0.42;
+  neckLo.castShadow = true;
+  g.add(neckLo);
+  const neckHi = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.2, 5, 10), bodyMat);
+  neckHi.position.set(0.43, 0.42, 0);
+  neckHi.rotation.z = -0.22;
+  neckHi.castShadow = true;
+  g.add(neckHi);
+
+  // 头 + 口鼻（朝 +x，微微下点）
+  const head = new THREE.Mesh(new THREE.CapsuleGeometry(0.108, 0.19, 5, 10), bodyMat);
+  head.position.set(0.56, 0.55, 0);
+  head.rotation.z = -1.05;
   head.castShadow = true;
   g.add(head);
-  // 耳朵
-  for (const sz of [-0.06, 0.06]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.11, 5), bodyMat);
-    ear.position.set(0.44, 0.52, sz);
-    ear.rotation.z = -0.25;
-    g.add(ear);
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 8), bodyMat);
+  muzzle.position.set(0.67, 0.475, 0);
+  muzzle.scale.set(1.05, 0.86, 0.86);
+  muzzle.castShadow = true;
+  g.add(muzzle);
+  // 鼻孔
+  for (const sz of [-0.035, 0.035]) {
+    const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 5), darkMat);
+    nostril.position.set(0.735, 0.49, sz);
+    g.add(nostril);
   }
-  // 鬃毛（一排小锥体）
-  for (let i = 0; i < 5; i++) {
-    const m = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.2, 5), trimMat);
-    m.position.set(0.32 - i * 0.09, 0.38 - i * 0.045, 0);
-    m.rotation.z = 0.9;
+  // 眼睛（小而靠前，带高光）
+  for (const sz of [-0.088, 0.088]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), darkMat);
+    eye.position.set(0.608, 0.578, sz);
+    g.add(eye);
+  }
+  // 耳朵（两只小锥，带内耳）
+  for (const sz of [-0.07, 0.07]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.13, 6), bodyMat);
+    ear.position.set(0.49, 0.73, sz);
+    ear.rotation.set(sz * 2.4, 0, -0.3);
+    g.add(ear);
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.08, 5), std('#ffb3c1', { roughness: 0.6 }));
+    inner.position.set(0.5, 0.725, sz * 0.95);
+    inner.rotation.set(sz * 2.4, 0, -0.3);
+    g.add(inner);
+  }
+  // 鬃毛：沿弓颈的一排细长片（带鬃脊）
+  for (let i = 0; i < 7; i++) {
+    const t = i / 6;
+    const mx = 0.51 - t * 0.27;
+    const my = 0.67 - t * 0.36 + Math.sin(t * Math.PI) * 0.04;
+    const m = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.24, 5), trimMat);
+    m.position.set(mx - 0.06, my - 0.02, 0);
+    m.rotation.z = 1.15 + t * 0.2;
+    m.scale.set(0.55, 1, 1.15);
     g.add(m);
   }
-  // 尾巴
-  const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.3, 3, 6), trimMat);
-  tail.position.set(-0.5, -0.02, 0);
-  tail.rotation.z = 0.9;
-  g.add(tail);
-  // 四条腿（前伸后蹬的动态姿势）
-  for (const [lx, lz, ang] of [[0.26, 0.13, -0.55], [0.26, -0.13, -0.55], [-0.26, 0.13, 0.55], [-0.26, -0.13, 0.55]]) {
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.3, 3, 6), bodyMat);
-    leg.position.set(lx, -0.27, lz);
-    leg.rotation.z = ang;
-    g.add(leg);
+  // 额发
+  const forelock = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 5), trimMat);
+  forelock.position.set(0.6, 0.68, 0);
+  forelock.rotation.set(0, 0, -0.9);
+  g.add(forelock);
+
+  // 尾巴：三段渐细的弯曲鬃束
+  const tailBase = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.2, 6), trimMat);
+  tailBase.position.set(-0.5, 0.1, 0);
+  tailBase.rotation.z = 0.95;
+  g.add(tailBase);
+  const tailMid = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.2, 4, 8), trimMat);
+  tailMid.position.set(-0.58, -0.06, 0);
+  tailMid.rotation.z = 0.5;
+  tailMid.castShadow = true;
+  g.add(tailMid);
+  const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.24, 6), trimMat);
+  tailTip.position.set(-0.65, -0.24, 0);
+  tailTip.rotation.z = Math.PI + 0.25;
+  g.add(tailTip);
+
+  // 四条腿：上腿+下腿+蹄，前腿前伸、后腿后蹬的腾跃姿态
+  const legs = [
+    { x: 0.24, z: 0.13, up: -0.75, low: -0.25, y: -0.12 },   // 左前
+    { x: 0.24, z: -0.13, up: -0.55, low: -0.05, y: -0.12 },  // 右前
+    { x: -0.33, z: 0.13, up: 0.7, low: 0.45, y: -0.1 },      // 左后
+    { x: -0.33, z: -0.13, up: 0.55, low: 0.3, y: -0.1 },     // 右后
+  ];
+  for (const L of legs) {
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.2, 4, 8), bodyMat);
+    upper.position.set(L.x, L.y, L.z);
+    upper.rotation.z = L.up;
+    upper.castShadow = true;
+    g.add(upper);
+    const lower = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.19, 4, 8), bodyMat);
+    lower.position.set(L.x + Math.cos(L.up + Math.PI / 2) * 0.16, L.y + Math.sin(L.up + Math.PI / 2) * -0.2, L.z);
+    lower.rotation.z = L.low;
+    lower.castShadow = true;
+    g.add(lower);
+    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.075, 8), trimMat);
+    hoof.position.set(lower.position.x + Math.cos(L.low + Math.PI / 2) * 0.1, lower.position.y + Math.sin(L.low + Math.PI / 2) * -0.14, L.z);
+    hoof.rotation.z = L.low;
+    g.add(hoof);
   }
-  // 鞍
-  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.06, 0.34), saddleMat);
-  saddle.position.set(-0.02, 0.23, 0);
+
+  // 鞍毯（带金边） + 鞍座 + 鞍桥
+  const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.42), blanketMat);
+  blanket.position.set(-0.03, 0.235, 0);
+  g.add(blanket);
+  const blanketTrim = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.022, 0.46), trimMat);
+  blanketTrim.position.set(-0.03, 0.224, 0);
+  g.add(blanketTrim);
+  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.055, 0.33), saddleMat);
+  saddle.position.set(-0.02, 0.285, 0);
+  saddle.castShadow = true;
   g.add(saddle);
-  // 小骑手
-  const rider = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.16, 4, 6), std('#ff8a5b', { roughness: 0.7 }));
-  rider.position.set(-0.02, 0.43, 0);
-  rider.rotation.z = 0.08;
+  const cantle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.3, 8), saddleMat);
+  cantle.rotation.x = Math.PI / 2;
+  cantle.position.set(-0.16, 0.32, 0);
+  g.add(cantle);
+  const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), trimMat);
+  pommel.position.set(0.12, 0.33, 0);
+  g.add(pommel);
+
+  // 马镫
+  for (const sz of [-0.24, 0.24]) {
+    const stirrup = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.014, 6, 10), trimMat);
+    stirrup.position.set(0.0, 0.12, sz);
+    g.add(stirrup);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.18, 0.015), saddleMat);
+    strap.position.set(0.0, 0.20, sz);
+    g.add(strap);
+  }
+
+  // 缰绳（细管从口鼻到骑手）
+  const reinCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.72, 0.47, -0.07),
+    new THREE.Vector3(0.55, 0.42, -0.1),
+    new THREE.Vector3(0.38, 0.42, -0.1),
+  ]);
+  const rein = new THREE.Mesh(new THREE.TubeGeometry(reinCurve, 8, 0.013, 5, false), saddleMat);
+  g.add(rein);
+
+  // 小骑手：圆润宝宝身形 + 头盔 + 扶手
+  const riderShirt = std('#ff8a5b', { roughness: 0.7 });
+  const rider = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.13, 4, 8), riderShirt);
+  rider.position.set(-0.02, 0.47, 0);
+  rider.rotation.z = 0.06;
+  rider.castShadow = true;
   g.add(rider);
-  const rhead = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), std('#f7cfae', { roughness: 0.7 }));
-  rhead.position.set(-0.01, 0.62, 0);
+  const rlegL = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.13, 3, 6), std('#3d8bff', { roughness: 0.7 }));
+  rlegL.position.set(0.01, 0.32, 0.13);
+  rlegL.rotation.z = -0.25;
+  g.add(rlegL);
+  const rlegR = rlegL.clone();
+  rlegR.position.z = -0.13;
+  g.add(rlegR);
+  const rarm = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.14, 3, 6), riderShirt);
+  rarm.position.set(0.08, 0.47, 0.1);
+  rarm.rotation.z = -0.75;
+  g.add(rarm);
+  const rarm2 = rarm.clone();
+  rarm2.position.z = -0.1;
+  g.add(rarm2);
+  const rhead = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), std('#f7cfae', { roughness: 0.7 }));
+  rhead.position.set(-0.01, 0.66, 0);
   g.add(rhead);
-  // 装饰金环（穿过立柱处）
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.098, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), trimMat);
+  helmet.position.set(-0.01, 0.675, 0);
+  g.add(helmet);
+  for (const sz of [-0.035, 0.035]) {
+    const reye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), darkMat);
+    reye.position.set(0.075, 0.665, sz);
+    g.add(reye);
+  }
+
+  // 装饰金环（穿立柱处）+ 肚带
   const collar = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.025, 5, 12), trimMat);
   collar.rotation.x = Math.PI / 2;
   collar.position.set(0, -0.38, 0);
   g.add(collar);
+  const girth = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.022, 5, 14), darkMat);
+  girth.rotation.x = Math.PI / 2;
+  girth.position.set(0.02, -0.02, 0);
+  girth.scale.set(1, 0.92, 0.92);
+  g.add(girth);
 
   return g;
 }

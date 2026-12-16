@@ -82,11 +82,12 @@ export function buildWorld(scene) {
   const lighthouse = createLighthouse();
   add(lighthouse);
   updatables.push((t) => {
-    const { glassMat, light } = lighthouse.userData.beacon;
+    const { glassMat, light, core } = lighthouse.userData.beacon;
     // 灯塔光束缓慢旋转呼吸
     const pulse = 0.65 + 0.35 * Math.sin(t * 1.8);
     glassMat.emissiveIntensity = 1.4 + pulse * 0.9;
     light.intensity = 18 + pulse * 12;
+    if (core) { core.rotation.y = t * 1.4; core.scale.setScalar(1 + pulse * 0.08); }
   });
 
   const balloons = createBalloons();

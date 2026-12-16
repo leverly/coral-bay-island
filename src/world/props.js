@@ -435,83 +435,191 @@ export function createLighthouse() {
   const group = new THREE.Group();
   group.name = 'lighthouse';
   const { x, z } = LAYOUT.lighthouse;
-  group.position.set(x, heightAt(x, z), z);
+  const baseY = heightAt(x, z) - 0.02;
+  group.position.set(x, baseY, z);
 
-  // 礁石基座
+  const whiteMat = std('#f7f3ea', { roughness: 0.62 });
+  const redMat = std('#e6483d', { roughness: 0.58 });
+  const ironMat = std('#3b4250', { roughness: 0.42, metalness: 0.45 });
+  const goldMat = std('#ffd166', { roughness: 0.3, metalness: 0.55 });
   const rockMat = std('#8f959e', { roughness: 0.95, flatShading: true });
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * TAU;
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), rockMat);
-    rock.position.set(Math.cos(a) * 1.9, 0.25, Math.sin(a) * 1.9);
-    rock.scale.set(1.25, 0.7, 1.05);
-    rock.rotation.set(i, i * 2.1, i * 0.7);
+  const windowMat = new THREE.MeshStandardMaterial({
+    color: '#ffe6a8', emissive: '#ffb84d', emissiveIntensity: 0.85, roughness: 0.35,
+  });
+
+  // 礁石基座（场地扩出后北岬末端已远离水线，礁石收进基座四周做造景）
+  const rng = createRng(531);
+  for (let i = 0; i < 11; i++) {
+    const a = (i / 11) * TAU + rng.range(-0.12, 0.12);
+    const rad = i % 2 === 0 ? 2.3 : 1.95;
+    const sc = i % 2 === 0 ? 0.8 : 0.52;
+    const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), rockMat);
+    rock.position.set(Math.cos(a) * rad, 0.04 + sc * 0.18, Math.sin(a) * rad);
+    rock.scale.set(sc * 1.3, sc * 0.6, sc * 1.0);
+    rock.rotation.set(rng() * 0.5, rng() * TAU, rng() * 0.35);
     rock.castShadow = true;
     rock.receiveShadow = true;
     group.add(rock);
   }
+  // 石砌塔基
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.78, 0.7, 24), std('#d9d2c4', { roughness: 0.85 }));
+  plinth.position.y = 0.35;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  group.add(plinth);
+  const plinthTop = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.55, 0.18, 24), std('#c9c1b0', { roughness: 0.85 }));
+  plinthTop.position.y = 0.79;
+  group.add(plinthTop);
 
-  // 塔身：红白相间的圆台层叠
-  const bandH = 1.9;
-  let y = 0.2;
-  for (let i = 0; i < 5; i++) {
-    const r0 = 1.28 - i * 0.1, r1 = 1.18 - i * 0.1;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, bandH, 20), std(i % 2 === 0 ? '#f7f3ea' : '#e6483d', { roughness: 0.7 }));
+  // 塔身：红白相间的圆台（每段略收，带束带金环与凸出的腰线）
+  const bandH = 1.82;
+  let y = 0.88;
+  const bands = 5;
+  for (let i = 0; i < bands; i++) {
+    const r0 = 1.24 - i * 0.115;
+    const r1 = 1.16 - i * 0.115;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, bandH, 28), i % 2 === 0 ? whiteMat : redMat);
     band.position.y = y + bandH / 2;
     band.castShadow = true;
     band.receiveShadow = true;
     group.add(band);
+    // 腰线凸环（金/铁）
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(r1 + 0.015, 0.045, 8, 28), i % 2 === 0 ? whiteMat : goldMat);
+    belt.rotation.x = Math.PI / 2;
+    belt.position.y = y + bandH;
+    group.add(belt);
     y += bandH;
   }
+  const towerTopR = 1.16 - (bands - 1) * 0.115;
 
-  // 观景平台
-  const gallery = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.95, 0.28, 20), std('#3b4250', { roughness: 0.5, metalness: 0.3 }));
-  gallery.position.y = y + 0.14;
+  // 塔身小窗（螺旋排布，朝外微发光）
+  const winLevels = [2.1, 4.4, 6.6];
+  winLevels.forEach((wy, idx) => {
+    const a = idx * 2.1 + 0.4;
+    const rHere = 1.24 - ((wy - 0.88) / bandH) * 0.115 + 0.02;
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.56, 0.1), windowMat);
+    win.position.set(Math.cos(a) * rHere, wy, Math.sin(a) * rHere);
+    win.rotation.y = -a + Math.PI / 2;
+    group.add(win);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.66, 0.06), ironMat);
+    frame.position.set(Math.cos(a) * (rHere - 0.03), wy, Math.sin(a) * (rHere - 0.03));
+    frame.rotation.y = -a + Math.PI / 2;
+    group.add(frame);
+  });
+  // 塔门（朝南，面朝园区）
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.15, 0.12), std('#6b4630', { roughness: 0.75 }));
+  door.position.set(0, 1.55, 1.22);
+  group.add(door);
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.86, 1.3, 0.06), ironMat);
+  doorFrame.position.set(0, 1.55, 1.18);
+  group.add(doorFrame);
+  const doorKnob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), goldMat);
+  doorKnob.position.set(0.24, 1.55, 1.3);
+  group.add(doorKnob);
+
+  // 观景平台（双层铁艺 + 栏杆 + 托架）
+  const gallery = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.1, 0.26, 28), ironMat);
+  gallery.position.y = y + 0.13;
   gallery.castShadow = true;
   group.add(gallery);
-  const rail = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.05, 6, 24), std('#3b4250', { metalness: 0.3, roughness: 0.5 }));
-  rail.rotation.x = Math.PI / 2;
-  rail.position.y = y + 0.72;
-  group.add(rail);
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * TAU;
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6), std('#3b4250'));
-    p.position.set(Math.cos(a) * 1.08, y + 0.48, Math.sin(a) * 1.08);
+  const galleryRim = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.05, 6, 28), goldMat);
+  galleryRim.rotation.x = Math.PI / 2;
+  galleryRim.position.y = y + 0.26;
+  group.add(galleryRim);
+  // 平台托架（斜撑，一圈 12 个）
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU;
+    const br = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 0.08), ironMat);
+    br.position.set(Math.cos(a) * 1.16, y - 0.12, Math.sin(a) * 1.16);
+    br.rotation.set(0, -a, 0);
+    br.rotation.z = 0.0;
+    group.add(br);
+  }
+  // 栏杆（上下两道横环 + 立柱）
+  for (const ry of [y + 0.52, y + 0.9]) {
+    const rail = new THREE.Mesh(new THREE.TorusGeometry(1.38, 0.045, 6, 32), ironMat);
+    rail.rotation.x = Math.PI / 2;
+    rail.position.y = ry;
+    group.add(rail);
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU;
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.035, 0.7, 6), ironMat);
+    p.position.set(Math.cos(a) * 1.38, y + 0.6, Math.sin(a) * 1.38);
     group.add(p);
+    const fin = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 5), goldMat);
+    fin.position.set(Math.cos(a) * 1.38, y + 0.99, Math.sin(a) * 1.38);
+    group.add(fin);
   }
 
-  // 灯室
-  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.78, 0.5, 16), std('#f7f3ea'));
-  lampBase.position.y = y + 0.5;
+  // 灯室：底座 + 玻璃罩 + 灯笼骨架 + 内部发光核心
+  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.88, 0.42, 20), whiteMat);
+  lampBase.position.y = y + 0.47;
   lampBase.castShadow = true;
   group.add(lampBase);
+  const lampRing = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.05, 6, 22), goldMat);
+  lampRing.rotation.x = Math.PI / 2;
+  lampRing.position.y = y + 0.7;
+  group.add(lampRing);
+
   const glassMat = new THREE.MeshStandardMaterial({
-    color: '#fff7d6', emissive: '#ffd166', emissiveIntensity: 2.0, roughness: 0.25, transparent: true, opacity: 0.95,
+    color: '#fff7d6', emissive: '#ffd166', emissiveIntensity: 2.0, roughness: 0.2, transparent: true, opacity: 0.52,
   });
-  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 1.05, 16), glassMat);
-  glass.position.y = y + 1.3;
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.76, 1.08, 20, 1, true), glassMat);
+  glass.position.y = y + 1.24;
   group.add(glass);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * TAU;
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.05, 0.06), std('#3b4250'));
-    bar.position.set(Math.cos(a) * 0.67, y + 3.05, Math.sin(a) * 0.67);
-    bar.position.y = y + 1.3;
+  // 灯笼内芯（旋转的发光体）
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(0.32, 16, 12),
+    new THREE.MeshStandardMaterial({ color: '#fffbe6', emissive: '#ffcf5e', emissiveIntensity: 2.4, roughness: 0.2 })
+  );
+  core.position.y = y + 1.24;
+  group.add(core);
+  // 竖向窗棂
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * TAU;
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.08, 0.055), ironMat);
+    bar.position.set(Math.cos(a) * 0.745, y + 1.24, Math.sin(a) * 0.745);
+    bar.rotation.y = -a;
     group.add(bar);
   }
+  // 顶部檐口（外翻）
+  const eave = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 0.82, 0.16, 20), ironMat);
+  eave.position.y = y + 1.85;
+  group.add(eave);
 
-  // 顶
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.95, 16), std('#e6483d', { roughness: 0.6 }));
-  roof.position.y = y + 2.3;
+  // 穹顶（带球饰与风向标）
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(0.98, 1.05, 20), redMat);
+  roof.position.y = y + 2.45;
   roof.castShadow = true;
   group.add(roof);
-  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), std('#ffd166', { metalness: 0.5, roughness: 0.3 }));
-  tip.position.y = y + 2.85;
+  const roofBand = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.04, 6, 22), goldMat);
+  roofBand.rotation.x = Math.PI / 2;
+  roofBand.position.y = y + 2.05;
+  group.add(roofBand);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), goldMat);
+  tip.position.y = y + 3.04;
+  tip.castShadow = true;
   group.add(tip);
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.035, 0.7, 6), ironMat);
+  spire.position.y = y + 3.42;
+  group.add(spire);
+  // 风向标箭头
+  const vaneGeo = new THREE.ConeGeometry(0.11, 0.34, 4);
+  const vane = new THREE.Mesh(vaneGeo, goldMat);
+  vane.rotation.z = -Math.PI / 2;
+  vane.position.set(0.16, y + 3.56, 0);
+  vane.scale.set(1, 1, 0.4);
+  group.add(vane);
+  const vaneTail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.02), goldMat);
+  vaneTail.position.set(-0.2, y + 3.56, 0);
+  group.add(vaneTail);
 
   // 灯室点光
   const light = new THREE.PointLight('#ffd98a', 26, 30, 1.8);
   light.position.set(0, y + 1.35, 0);
   group.add(light);
-  group.userData.beacon = { glassMat, light };
+  group.userData.beacon = { glassMat, light, core };
   return group;
 }
 
@@ -527,6 +635,8 @@ export function createBalloons() {
   const anchors = [
     [8.6, 8.6], [4.2, 13.6], [-5.6, 14.6], [-8.6, 9.2], [10.4, 13.4],
     [-9.6, -1.6], [-13.4, -5.6], [2.8, -8.2],
+    // 新增外圈沙滩与海滨长廊的气球点
+    [14.2, 29.0], [22.0, 26.6], [29.0, 21.6], [34.6, 16.4],
   ];
   const balloonGeo = new THREE.SphereGeometry(0.32, 14, 12);
   const knotGeo = new THREE.ConeGeometry(0.07, 0.12, 6);
