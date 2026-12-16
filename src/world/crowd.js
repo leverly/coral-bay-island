@@ -5,13 +5,15 @@ import { heightAt, radialT } from './terrain.js';
 import { LAYOUT } from './layout.js';
 import { samplePath } from './pathBuilder.js';
 import { createRng } from '../core/rng.js';
+import { zoneIdAt } from './zoneMap.js';
 
 /* ================================================================== */
 /*  热闹的游客人群                                                     */
-/*  - 更多游客：沿小径漫步、在广场/排队区/栈桥/海滩驻留                 */
+/*  - 更多游客：在广场/排队区/栈桥/海滩驻留，小径附近随机漫步             */
+/*  - 行走步态：双腿独立实例摆动、手臂反相摆动、身体随步点轻颠            */
 /*  - 相互打招呼：走近的两人会停下、转身面向对方、挥手并冒出对话气泡     */
 /*  - 游客模式（第一人称）走近时，他们也会朝你挥手问好                  */
-/*  - 身体用 InstancedMesh 批量渲染（1 次 draw call），手臂 1 个实例网格  */
+/*  - 身体/手臂/手/腿均用 InstancedMesh 批量渲染                        */
 /* ================================================================== */
 
 const PHRASES_A = ['你好呀！', '嗨～', 'Aloha!', '今天天气真好', 'Hello!', '好巧呀！', '一起去玩吧！', '嗨嗨！'];
@@ -21,7 +23,7 @@ const PHRASES_PLAYER = ['欢迎来珊瑚湾！', '你好呀，游客！', '玩�
 const BUBBLE_W = 512;
 const BUBBLE_H = 208;
 
-export function createCrowd() {
+export function createCrowd({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'crowd';
   const rng = createRng(20250);
@@ -62,6 +64,18 @@ export function createCrowd() {
     }
     for (const p of placed) {
       if (Math.hypot(x - p.x, z - p.z) < gap) return false;
+    }
+    return true;
+  }
+
+  // 行走时的可通行判定：不出本区域、不下水、不穿进建筑/设施
+  function canWalk(x, z) {
+    if (zone && zoneIdAt(x, z) !== zone) return false;
+    if (Math.hypot(x, z) > 78) return false;
+    const h = heightAt(x, z);
+    if (h < 0.02 || radialT(x, z) > 1.02) return false;
+    for (const o of obstacles) {
+      if (Math.hypot(x - o[0], z - o[1]) < o[2] + 0.16) return false;
     }
     return true;
   }
@@ -113,13 +127,7 @@ export function createCrowd() {
     const hairCol = hairColors[v % hairColors.length];
     const style = v % 5; // 0 草帽 1 棒球帽 2 长发 3 短发 4 草帽+背包
     const parts = [];
-    // 腿与鞋
-    for (const sx of [-0.088, 0.088]) {
-      parts.push(tint(legGeo.clone().translate(sx, 0.24, 0), pants));
-      parts.push(tint(footGeo.clone().translate(sx, 0.062, 0.035), '#ffffff'));
-      parts.push(tint(footGeo.clone().scale(1, 0.45, 1).translate(sx, 0.03, 0.035), '#555b66'));
-    }
-    // 腰胯 + 圆肩躯干
+    // 腰胯 + 圆肩躯干（双腿拆成独立实例，行走时随步态摆动）
     parts.push(tint(hipGeo.clone().scale(1, 0.68, 0.9).translate(0, 0.46, 0), shirt));
     parts.push(tint(torsoGeo.clone().translate(0, 0.62, 0), shirt));
     // 脖子 + 头
@@ -157,10 +165,39 @@ export function createCrowd() {
     return geo;
   }
 
+  // 单腿几何：枢轴在髋关节 (0,0,0)，腿向下垂；相对原合并身体的偏移逐项保持一致
+  function buildLegGeo(v) {
+    const pants = pantsColors[v % pantsColors.length];
+    const parts = [
+      tint(legGeo.clone().translate(0, -0.18, 0), pants),
+      tint(footGeo.clone().translate(0, -0.358, 0.035), '#ffffff'),
+      tint(footGeo.clone().scale(1, 0.45, 1).translate(0, -0.39, 0.035), '#555b66'),
+    ];
+    const geo = mergeGeometries(parts, false);
+    parts.forEach((p) => p.dispose());
+    return geo;
+  }
+
   /* ---------------- 创建游客记录 ---------------- */
+  // 随机漫步状态：不绑定固定路线，每到一处随机挑下一个目标点，偶尔停下张望
+  function makeWanderer() {
+    return {
+      walking: true,
+      hasTarget: false,
+      tx: 0, tz: 0,
+      speed: rng.range(0.72, 1.16),
+      idleUntil: 0,
+      homeX: 0, homeZ: 0,
+      gait: rng() * TAU,
+      walkFreq: rng.range(6.2, 7.8),
+    };
+  }
+
   function spawnPerson({ x, z, y = null, rot = 0, moving = null }) {
+    if (zone && zoneIdAt(x, z) !== zone) return null;
     const groundY = y ?? heightAt(x, z);
     placed.push({ x, z });
+    if (moving) { moving.homeX = x; moving.homeZ = z; }
     const p = {
       x, z, groundY,
       baseRot: rot,
@@ -178,36 +215,27 @@ export function createCrowd() {
       armRz: 0.3,
       armLz: -0.3,
       stroller: moving || null,
+      moveK: 0,
+      legSwing: 0,
+      armSwing: 0,
     };
     people.push(p);
     return p;
   }
 
-  /* ---------------- 1) 沿小径漫步的游客 ---------------- */
+  /* ---------------- 1) 在小径周边随机漫步的游客 ---------------- */
   const pathRaws = [LAYOUT.mainPath, ...Object.values(LAYOUT.paths)];
   for (const raw of pathRaws) {
     const center = samplePath(raw, 16);
     const n = Math.max(3, Math.round(center.length / 8));
     for (let k = 0; k < n; k++) {
-      const lateral = rng.range(-0.85, 0.85);
+      const idx = rng.int(1, center.length - 2);
+      const lateral = rng.range(-1.2, 1.2);
       const route = offsetPolyline(center, lateral);
-      const startIdx = rng.int(1, route.length - 2);
-      const start = route[startIdx];
+      const start = route[idx];
       if (!isFree(start[0], start[1], 0.85)) continue;
-      const [tx, tz] = routeTangent(route, startIdx);
-      const dir = rng() > 0.5 ? 1 : -1;
-      const yaw = Math.atan2(tx * dir, tz * dir);
-      const moving = {
-        route,
-        cum: cumulativeLengths(route),
-        total: 0,
-        u: routeLengthAt(route, startIdx),
-        dir,
-        speed: rng.range(0.5, 1.05),
-      };
-      moving.total = moving.cum[moving.cum.length - 1];
-      if (moving.u <= 0.1 || moving.u >= moving.total - 0.1) moving.u = moving.total * rng.range(0.3, 0.7);
-      spawnPerson({ x: start[0], z: start[1], rot: yaw, moving });
+      const yaw = rng() * TAU;
+      spawnPerson({ x: start[0], z: start[1], rot: yaw, moving: makeWanderer() });
     }
   }
 
@@ -227,8 +255,8 @@ export function createCrowd() {
     const yawB = Math.atan2(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
     const pa = spawnPerson({ x: pts[0][0], z: pts[0][1], rot: yawA });
     const pb = spawnPerson({ x: pts[1][0], z: pts[1][1], rot: yawB });
-    pa.cooldown = 0.2 + rng() * 0.8;
-    pb.cooldown = 0.2 + rng() * 0.8;
+    if (pa) pa.cooldown = 0.2 + rng() * 0.8;
+    if (pb) pb.cooldown = 0.2 + rng() * 0.8;
   }
   // 广场上零散看喷泉的游客
   for (let i = 0; i < 7; i++) {
@@ -327,6 +355,7 @@ export function createCrowd() {
   const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0 });
   const armMatBase = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, metalness: 0 });
   const variants = [];
+  const variantByIndex = new Array(VARIANT_COUNT).fill(null);
   for (let v = 0; v < VARIANT_COUNT; v++) {
     const members = people.filter((p) => p.variant === v);
     if (!members.length) continue;
@@ -347,8 +376,16 @@ export function createCrowd() {
     const handIM = new THREE.InstancedMesh(handGeo, handMat, members.length * 2);
     handIM.frustumCulled = false;
     group.add(handIM);
+    // 双腿独立实例（顶点色裤/鞋），行走时可绕髋关节前后摆动
+    const legMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
+    const legIM = new THREE.InstancedMesh(buildLegGeo(v), legMat, members.length * 2);
+    legIM.castShadow = true;
+    legIM.frustumCulled = false;
+    group.add(legIM);
 
-    variants.push({ bodyIM, armIM, handIM, members });
+    const vrec = { v, bodyIM, armIM, handIM, legIM, members };
+    variants.push(vrec);
+    variantByIndex[v] = vrec;
   }
 
   /* ---------------- 对话气泡池 ---------------- */
@@ -490,26 +527,84 @@ export function createCrowd() {
   let greetTimer = 0;
   const shortestDelta = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-  function updatePersonMotion(p, dt) {
-    if (!p.stroller || p.waving) return; // 打招呼时停下
+  function pickWanderTarget(p) {
     const st = p.stroller;
-    st.u += st.dir * st.speed * dt;
-    if (st.u >= st.total) { st.u = st.total; st.dir = -1; }
-    else if (st.u <= 0) { st.u = 0; st.dir = 1; }
-    const cum = st.cum;
-    let idx = 0;
-    while (idx < cum.length - 2 && cum[idx + 1] < st.u) idx++;
-    const segLen = cum[idx + 1] - cum[idx] || 1;
-    const t = (st.u - cum[idx]) / segLen;
-    const a = st.route[idx], b = st.route[idx + 1];
-    p.x = a[0] + (b[0] - a[0]) * t;
-    p.z = a[1] + (b[1] - a[1]) * t;
-    p.groundY = heightAt(p.x, p.z);
-    let tx = (b[0] - a[0]) * st.dir, tz = (b[1] - a[1]) * st.dir;
-    const l = Math.hypot(tx, tz) || 1;
-    tx /= l; tz /= l;
-    p.baseRot = Math.atan2(tx, tz);
-    if (!p.waving) p.yawTarget = p.baseRot;
+    const HOME_R = 16;
+    for (let tries = 0; tries < 12; tries++) {
+      const a = rng() * TAU;
+      const r = rng.range(2.2, 6.5);
+      let tx = p.x + Math.cos(a) * r;
+      let tz = p.z + Math.sin(a) * r;
+      // 不跑太远：超出活动范围就拉回出发点附近
+      const hx = tx - st.homeX, hz = tz - st.homeZ;
+      const hd = Math.hypot(hx, hz);
+      if (hd > HOME_R) {
+        const back = rng.range(5, HOME_R);
+        tx = st.homeX + (hx / hd) * back;
+        tz = st.homeZ + (hz / hd) * back;
+      }
+      if (!canWalk(tx, tz)) continue;
+      // 路径沿途也检查，避免直线穿过设施/水域
+      let ok = true;
+      for (let s = 1; s <= 4; s++) {
+        const f = s / 5;
+        if (!canWalk(p.x + (tx - p.x) * f, p.z + (tz - p.z) * f)) { ok = false; break; }
+      }
+      if (!ok) continue;
+      // 目标点不要贴着别人，减少人群重叠
+      let crowded = false;
+      for (let j = 0; j < people.length; j++) {
+        const q = people[j];
+        if (q === p) continue;
+        if (Math.hypot(q.x - tx, q.z - tz) < 0.6) { crowded = true; break; }
+      }
+      if (crowded) continue;
+      st.tx = tx; st.tz = tz; st.hasTarget = true;
+      return true;
+    }
+    return false;
+  }
+
+  function updatePersonMotion(p, dt, now) {
+    const st = p.stroller;
+    if (!st) return;
+    // 打招呼时原地停下，脚步收回并摆出挥手姿态
+    if (p.waving) {
+      p.moveK += (0 - p.moveK) * Math.min(1, dt * 8);
+      p.armSwing += (0 - p.armSwing) * Math.min(1, dt * 8);
+      return;
+    }
+    if (!st.hasTarget) {
+      if (now < st.idleUntil) {
+        p.moveK += (0 - p.moveK) * Math.min(1, dt * 8);
+        // 歇脚时慢慢左右张望
+        p.yawTarget = p.baseRot + Math.sin(now * 0.85 + p.phase) * 0.55;
+        return;
+      }
+      if (!pickWanderTarget(p)) { st.idleUntil = now + 1.2; return; }
+    }
+    const dx = st.tx - p.x, dz = st.tz - p.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.32) {
+      st.hasTarget = false;
+      st.idleUntil = now + rng.range(0.9, 3.8);
+      p.baseRot = Math.atan2(dx, dz);
+      return;
+    }
+    const step = Math.min(dist, st.speed * dt);
+    const nx = p.x + (dx / dist) * step;
+    const nz = p.z + (dz / dist) * step;
+    if (canWalk(nx, nz)) {
+      p.x = nx; p.z = nz;
+      p.groundY = heightAt(p.x, p.z);
+      p.baseRot = Math.atan2(dx, dz);
+      p.yawTarget = p.baseRot;
+      p.moveK = Math.min(1, p.moveK + dt * 4.5);
+    } else {
+      // 前路被挡：放弃目标，稍后重新挑选
+      st.hasTarget = false;
+      st.idleUntil = now + rng.range(0.2, 0.8);
+    }
   }
 
   // 实例矩阵拼装用的临时对象
@@ -525,7 +620,9 @@ export function createCrowd() {
     _root.updateMatrix();
 
     _shoulder.position.set(side * 0.205, 0.745, 0);
-    _shoulder.rotation.set(0, 0, side < 0 ? person.armLz : person.armRz);
+    // 行走时手臂绕肩前后摆动（与同侧腿反相）+ 原挥手/自然垂臂角度
+    const swing = person.armSwing * (side < 0 ? -1 : 1);
+    _shoulder.rotation.set(swing, 0, side < 0 ? person.armLz : person.armRz);
     _shoulder.scale.set(1, 1, 1);
     _shoulder.updateMatrix();
 
@@ -538,7 +635,25 @@ export function createCrowd() {
     outMatrix.multiply(_arm.matrix);
   }
 
+  function composeLeg(person, side, outMatrix) {
+    // side: -1 左腿, +1 右腿；绕髋关节前后摆，抬脚时微屈
+    _root.position.set(person.x, person.groundY + 0.06 + person.bounce, person.z);
+    _root.rotation.set(person.tilt, person.yaw, 0, 'YXZ');
+    _root.scale.setScalar(person.scale);
+    _root.updateMatrix();
+
+    _hip.position.set(side * 0.088, 0.42, 0);
+    const swing = person.legSwing * (side < 0 ? 1 : -1);
+    _hip.rotation.set(swing, 0, 0);
+    _hip.scale.set(1, 1, 1);
+    _hip.updateMatrix();
+
+    outMatrix.multiplyMatrices(_root.matrix, _hip.matrix);
+  }
+
+  const _hip = new THREE.Object3D();
   const _m4 = new THREE.Matrix4();
+  const _legM4 = new THREE.Matrix4();
 
   function update(t, dt) {
     const now = t;
@@ -576,7 +691,7 @@ export function createCrowd() {
     // 更新每个游客（数据 + 实例矩阵）
     for (let i = 0; i < COUNT; i++) {
       const p = people[i];
-      updatePersonMotion(p, dt);
+      updatePersonMotion(p, dt, now);
       if (p.waving && now >= p.greetUntil) {
         p.waving = false;
         p.greetTarget = null;
@@ -585,6 +700,15 @@ export function createCrowd() {
       const d = shortestDelta(p.yaw, p.yawTarget);
       p.yaw += d * Math.min(1, dt * 6.5);
       p.yaw = Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw));
+
+      // 步态：摆动幅度随移动强度渐入渐出，脚步频率与速度挂钩
+      const st = p.stroller;
+      if (st) {
+        p.gait += dt * p.moveK * st.walkFreq * (0.82 + 0.28 * (st.speed - 0.72) / 0.44);
+      }
+      p.legSwing = Math.sin(p.gait + p.phase) * p.moveK * 0.56;
+      // 手臂同频反向摆（略小幅度），挥手时由 armRz 抬起
+      p.armSwing = Math.sin(p.gait + p.phase) * p.moveK * 0.34;
 
       let bounce = 0;
       if (p.waving) {
@@ -595,12 +719,14 @@ export function createCrowd() {
       } else {
         p.armRz += (0.3 - p.armRz) * Math.min(1, dt * 7);
         p.armLz += (-0.3 - p.armLz) * Math.min(1, dt * 7);
-        p.tilt += (0 - p.tilt) * Math.min(1, dt * 7);
         if (!p.stroller) {
           p.yawTarget = p.baseRot + Math.sin(now * 0.9 + p.phase) * 0.22;
         }
+        // 行走时身体随步点轻颠 + 上身微前倾
+        bounce = st ? Math.abs(Math.sin(p.gait + p.phase)) * 0.036 * p.moveK : 0;
+        const tiltTarget = st ? 0.055 * p.moveK : 0;
+        p.tilt += (tiltTarget - p.tilt) * Math.min(1, dt * 7);
       }
-      if (p.stroller && !p.waving) bounce = Math.abs(Math.sin(now * 7 + p.phase)) * 0.02;
       p.bounce = bounce;
 
       // 身体实例矩阵
@@ -608,7 +734,7 @@ export function createCrowd() {
       _root.rotation.set(p.tilt, p.yaw, 0, 'YXZ');
       _root.scale.setScalar(p.scale);
       _root.updateMatrix();
-      const v = variants[p.variant];
+      const v = variantByIndex[p.variant] || variants[0];
       v.bodyIM.setMatrixAt(p.bi, _root.matrix);
 
       // 两条手臂
@@ -618,11 +744,18 @@ export function createCrowd() {
       composeArm(p, 1, _m4);
       v.armIM.setMatrixAt(p.bi * 2 + 1, _m4);
       v.handIM.setMatrixAt(p.bi * 2 + 1, _m4);
+
+      // 两条腿（脚步摆动）
+      composeLeg(p, -1, _legM4);
+      v.legIM.setMatrixAt(p.bi * 2, _legM4);
+      composeLeg(p, 1, _legM4);
+      v.legIM.setMatrixAt(p.bi * 2 + 1, _legM4);
     }
     for (const v of variants) {
       v.bodyIM.instanceMatrix.needsUpdate = true;
       v.armIM.instanceMatrix.needsUpdate = true;
       v.handIM.instanceMatrix.needsUpdate = true;
+      v.legIM.instanceMatrix.needsUpdate = true;
     }
 
     // 气泡（跟随说话者，弹出 + 上浮 + 淡出；靠近镜头时自动缩小避免挡屏）
@@ -664,10 +797,13 @@ export function createCrowd() {
       v.armIM.setMatrixAt(k * 2 + 1, _root.matrix);
       v.handIM.setMatrixAt(k * 2, _root.matrix);
       v.handIM.setMatrixAt(k * 2 + 1, _root.matrix);
+      v.legIM.setMatrixAt(k * 2, _root.matrix);
+      v.legIM.setMatrixAt(k * 2 + 1, _root.matrix);
     }
     v.bodyIM.instanceMatrix.needsUpdate = true;
     v.armIM.instanceMatrix.needsUpdate = true;
     v.handIM.instanceMatrix.needsUpdate = true;
+    v.legIM.instanceMatrix.needsUpdate = true;
   }
 
   group.userData.people = people;
@@ -700,27 +836,6 @@ function offsetPolyline(pts, lateral) {
     out.push([p[0] - tz * lateral, p[1] + tx * lateral]);
   }
   return out;
-}
-
-function cumulativeLengths(pts) {
-  const cum = [0];
-  for (let i = 1; i < pts.length; i++) {
-    cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-  }
-  return cum;
-}
-
-function routeLengthAt(pts, idx) {
-  let s = 0;
-  for (let i = 0; i < idx; i++) s += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
-  return s;
-}
-
-function routeTangent(pts, idx) {
-  const a = pts[Math.max(0, idx - 1)], b = pts[Math.min(pts.length - 1, idx + 1)];
-  const dx = b[0] - a[0], dz = b[1] - a[1];
-  const l = Math.hypot(dx, dz) || 1;
-  return [dx / l, dz / l];
 }
 
 function samplePoint(pts, frac) {

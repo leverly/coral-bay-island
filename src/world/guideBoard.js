@@ -3,6 +3,7 @@ import { LAYOUT } from './layout.js';
 import { heightAt, coastRadius } from './terrain.js';
 import { ADMISSION, entranceToWorld, getEntranceSpawn } from './entrance.js';
 import { woodTexture, textTexture } from '../core/materials.js';
+import { zoneIdAt, ZONES } from './zoneMap.js';
 
 /* ================================================================== */
 /*  世界内导览设施（无 DOM 弹窗）：                                      */
@@ -11,7 +12,7 @@ import { woodTexture, textTexture } from '../core/materials.js';
 /* ================================================================== */
 
 /** 俯视手绘风格地图贴图（completion：{ rides:Set, stamps } 可在地图上盖已完成的印章） */
-function makeMapTexture(completion = null) {
+function makeMapTexture(completion = null, activeZone = null) {
   const W = 1024, H = 720;           // 逻辑坐标（1024×720）
   const c = document.createElement('canvas');
   c.width = W * 2; c.height = H * 2; // 2× 分辨率输出，近看文字更清晰
@@ -67,6 +68,23 @@ function makeMapTexture(completion = null) {
   ctx.closePath();
   ctx.fillStyle = '#b9dc8d';
   ctx.fill();
+
+  // 区域划分圈：让导览板与园区分区地图对应
+  {
+    const zid = activeZone || (completion && completion.zone) || null;
+    for (const zn of ZONES) {
+      const X = toX(zn.center.x), Y = toY(zn.center.z);
+      const rp = zn.radius * S * 0.92;
+      const on = zid ? zn.id === zid : false;
+      ctx.beginPath(); ctx.arc(X, Y, rp, 0, Math.PI * 2);
+      ctx.fillStyle = on ? 'rgba(255,209,102,0.30)' : 'rgba(255,255,255,0.14)';
+      ctx.fill();
+      ctx.setLineDash(on ? [] : [7, 5]);
+      ctx.lineWidth = on ? 4 : 2;
+      ctx.strokeStyle = on ? '#c6431f' : 'rgba(120,84,48,0.5)';
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
 
   // 小径
   const drawPath = (pts, w = 7, color = '#f3e6c8') => {
@@ -202,7 +220,8 @@ function makeMapTexture(completion = null) {
 let layerSpawnX = 0, layerSpawnZ = 0;
 
 /** 大型园区地图板 */
-export function createGuideBoard() {
+export function createGuideBoard({ zone = null } = {}) {
+  if (zone && zone !== 'arrival') { const g = new THREE.Group(); g.name = 'guideBoard'; return g; }
   const group = new THREE.Group();
   group.name = 'guideBoard';
 
@@ -243,7 +262,7 @@ export function createGuideBoard() {
   // 动态更新地图（盖章/海星进度）
   function setCompletion(completion) {
     mapState = completion;
-    const next = makeMapTexture(completion);
+    const next = makeMapTexture(completion, completion && completion.zone);
     mapMat.map = next;
     mapMat.emissiveMap = next;
     mapMat.needsUpdate = true;
@@ -389,49 +408,42 @@ export function createSignpost({ x, z, rot = 0, planks = [] }) {
   return group;
 }
 
-/** 在园区关键岔路放置全部导览设施 */
-export function createGuideSetup() {
+/** 在园区关键岔路放置全部导览设施（zone 指定时只构建属于该区域的部分） */
+export function createGuideSetup({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'guides';
-  const board = createGuideBoard();
+  const board = createGuideBoard({ zone });
   group.add(board);
-  group.userData.board = board;
+  if (board.userData?.setCompletion) group.userData.board = board;
 
-  const [pc] = entranceToWorld(0.18, -4.2);
-  // 广场东南角：指向摩天轮 / 过山车 / 北岬
-  group.add(createSignpost({
-    x: -2.2, z: 14.2, rot: 0.15,
-    planks: [
+  const signs = [
+    // 广场东南角：指向摩天轮 / 过山车 / 北岬
+    { x: -2.2, z: 14.2, rot: 0.15, planks: [
       { text: '← 珊瑚之眼摩天轮', dir: 'left' },
       { text: '↑ 飞龙过山车', dir: 'right' },
       { text: '↑ 北岬游乐区', dir: 'left' },
-    ],
-  }));
-  // 广场通往北侧路口：指向旋转木马 / 大摆锤 / 海盗船
-  group.add(createSignpost({
-    x: 2.6, z: -9.6, rot: 0.0,
-    planks: [
+    ] },
+    // 广场通往北侧路口：指向旋转木马 / 大摆锤 / 海盗船
+    { x: 2.6, z: -9.6, rot: 0.0, planks: [
       { text: '← 旋转木马', dir: 'left' },
       { text: '↑ 大摆锤 · 海盗船', dir: 'right' },
       { text: '↑ 灯塔', dir: 'left' },
-    ],
-  }));
-  // 东侧海滨路：指向逐晖航线 / 摩托艇
-  group.add(createSignpost({
-    x: 13.2, z: 19.6, rot: -0.75,
-    planks: [
+    ] },
+    // 东侧海滨路：指向逐晖航线 / 摩托艇
+    { x: 13.2, z: 19.6, rot: -0.75, planks: [
       { text: '→ 逐晖航线', dir: 'right' },
       { text: '← 摩托艇码头', dir: 'left' },
-    ],
-  }));
-  // 入口内侧：指向售票处/广场
-  group.add(createSignpost({
-    x: 13.4, z: 26.2, rot: 0.55,
-    planks: [
+    ] },
+    // 入口内侧：指向广场
+    { x: 13.4, z: 26.2, rot: 0.55, planks: [
       { text: '↑ 喷泉广场', dir: 'right' },
       { text: '← 售票处', dir: 'left' },
-    ],
-  }));
+    ] },
+  ];
+  for (const sg of signs) {
+    if (zone && zoneIdAt(sg.x, sg.z) !== zone) continue;
+    group.add(createSignpost(sg));
+  }
   return group;
 }
 

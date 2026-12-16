@@ -6,6 +6,7 @@ import { createRng } from '../core/rng.js';
 import { toon } from '../core/materials.js';
 import { LAYOUT } from './layout.js';
 import { samplePath } from './pathBuilder.js';
+import { zoneIdAt } from './zoneMap.js';
 
 /* ------------------------------------------------------------------ */
 /*  棕榈树：弯曲树干（带环纹）+ 棕榈叶，支持共享几何的 InstancedMesh   */
@@ -111,7 +112,7 @@ function buildPalmGeometry(seed) {
   return { trunk, leaves, nuts, heart, height: totalH, crownX, crownZ };
 }
 
-export function createPalms() {
+export function createPalms({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'palms';
   const rng = createRng(2024);
@@ -227,9 +228,12 @@ export function createPalms() {
     spots.push({ x, z, s: rng.range(0.9, 1.3), v: rng.int(0, 2) });
   }
 
+  // 区域懒加载：只创建属于该区域的棕榈
+  const zoneSpots = zone ? spots.filter((s) => zoneIdAt(s.x, s.z) === zone) : spots;
+
   // 用 InstancedMesh 渲染三种变体
   for (let v = 0; v < variants.length; v++) {
-    const varSpots = spots.filter((s) => s.v === v);
+    const varSpots = zoneSpots.filter((s) => s.v === v);
     if (!varSpots.length) continue;
     const { trunk, leaves, nuts, heart, height } = variants[v];
 
@@ -265,7 +269,7 @@ export function createPalms() {
   }
 
   // 记录树的位置用于其他物体避让
-  group.userData.palmSpots = spots;
+  group.userData.palmSpots = zoneSpots;
   group.userData.palmHeight = 5.2;
   group.userData.updateWind = (t) => { windUniform.value = t; };
   return group;
@@ -319,7 +323,7 @@ export function isReservedZone(x, z, margin = 1.5) {
 /*  灌木、花丛、岩石等低矮植被（InstancedMesh）                          */
 /* ------------------------------------------------------------------ */
 
-export function createShrubsAndRocks() {
+export function createShrubsAndRocks({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'shrubbery';
   const rng = createRng(404);
@@ -355,6 +359,7 @@ export function createShrubsAndRocks() {
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       const h = heightAt(x, z);
       if (h < 0.7) continue;
+      if (zone && zoneIdAt(x, z) !== zone) continue;
       if (isReservedZone(x, z, 1.4)) continue;
       if (distToPolyline(x, z, LAYOUT.mainPath) < 4.2) continue;
       const which = rng.int(0, 2);
@@ -422,22 +427,24 @@ export function createShrubsAndRocks() {
     [27.8, -16.0, 1.0], [29.2, -14.6, 0.7],
     [36.8, -7.8, 1.2], [38.4, -6.0, 0.8],
   ];
+  const zoneRocks = zone ? beachRocks.filter(([x, z]) => zoneIdAt(x, z) === zone) : beachRocks;
   const brIM = new THREE.InstancedMesh(
     new THREE.DodecahedronGeometry(1, 1),
     new THREE.MeshStandardMaterial({ color: '#8f959e', roughness: 0.95, flatShading: true }),
-    beachRocks.length
+    Math.max(1, zoneRocks.length)
   );
-  beachRocks.forEach(([x, z, s], i) => {
+  zoneRocks.forEach(([x, z, s], i) => {
     dummy.position.set(x, heightAt(x, z) + s * 0.3, z);
     dummy.rotation.set(rng() * TAU, rng() * TAU, rng() * TAU);
     dummy.scale.set(s * 1.3, s * 0.7, s * 1.1);
     dummy.updateMatrix();
     brIM.setMatrixAt(i, dummy.matrix);
   });
+  brIM.count = zoneRocks.length;
   brIM.castShadow = true;
   brIM.receiveShadow = true;
   brIM.frustumCulled = false;
-  group.add(brIM);
+  if (zoneRocks.length) group.add(brIM);
 
   return group;
 }

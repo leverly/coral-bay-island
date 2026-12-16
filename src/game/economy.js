@@ -22,6 +22,19 @@ export const RIDE_COSTS = {
   sunwake: 80,
 };
 
+/** 四座主题岛上的主题极限运动单次体验价格（与珊瑚湾 RIDE_COSTS 分开维护） */
+export const EXTREME_COSTS = {
+  zipline: 55,
+  highline: 45,
+  skyglider: 70,
+  maglev: 80,
+};
+
+/** 统一的收费查询：珊瑚湾设施 + 四岛极限运动 */
+export function projectCost(key) {
+  return RIDE_COSTS[key] ?? EXTREME_COSTS[key] ?? 0;
+}
+
 /** 收集金色海星的奖励点数 */
 export const STAR_POINTS = 10;
 export const STAR_BONUS_ALL = 150;

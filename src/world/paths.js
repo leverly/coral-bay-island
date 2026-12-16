@@ -4,11 +4,13 @@ import { heightAt } from './terrain.js';
 import { createRng } from '../core/rng.js';
 import { LAYOUT } from './layout.js';
 import { buildRibbon, samplePath } from './pathBuilder.js';
+import { zoneIdAt } from './zoneMap.js';
 
 /**
  * 全部小径 + 中央广场 + 喷泉
+ * zone：仅构建属于该区域的路径（按采样点所属区域过滤）
  */
-export function createPaths() {
+export function createPaths({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'paths';
 
@@ -64,11 +66,31 @@ export function createPaths() {
     stoneMat.map = better;
   } catch { /* 回退到原贴图 */ }
 
-  const allPaths = [LAYOUT.mainPath, ...Object.values(LAYOUT.paths)];
+  const rawPaths = [LAYOUT.mainPath, ...Object.values(LAYOUT.paths)];
+  const allPaths = [];
+  for (const raw of rawPaths) {
+    if (!zone) { allPaths.push(raw); continue; }
+    // 把一条跨区小径按所属区域切段，每段单独成带（相邻区域各自加载自己的路段）
+    const sampled = samplePath(raw, 22);
+    let run = [];
+    let runZone = null;
+    for (const pt of sampled) {
+      const pid = zoneIdAt(pt[0], pt[1]);
+      if (pid === zone) {
+        run.push(pt); runZone = pid;
+      } else if (run.length) {
+        if (run.length >= 2) allPaths.push(run);
+        run = []; runZone = null;
+      }
+    }
+    if (run.length >= 2) allPaths.push(run);
+    void runZone;
+  }
   for (const raw of allPaths) {
-    const pts = samplePath(raw, 22);
+    const pts = raw.length > 2 ? samplePath(raw, 22) : raw;
+    const isMain = raw === LAYOUT.mainPath;
     const ribbon = buildRibbon(pts, {
-      halfWidth: raw === LAYOUT.mainPath ? 1.15 : 0.92,
+      halfWidth: isMain ? 1.15 : 0.92,
       lift: 0.06,
       material: stoneMat,
       edgeMaterial: edgeMat,

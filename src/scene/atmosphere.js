@@ -104,6 +104,7 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
   let timeName = 'golden';
   let currentK = 1; // 0=day, 1=golden, 2=dusk
   let targetK = 1;
+  let envOverride = null; // 主题岛环境覆盖（null = 珊瑚湾时段控制）
 
   // 当前（插值后）参数，供天空/海面/后期/音频读取
   const cur = {
@@ -324,6 +325,25 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
       }
     }
 
+    // 主题岛环境覆盖：主光/半球光/雾/曝光由当前主题岛接管
+    if (envOverride) {
+      const e = envOverride;
+      if (e.sunColor) sun.color.set(e.sunColor);
+      if (e.sunIntensity != null) sun.intensity = e.sunIntensity;
+      if (e.sunDir) {
+        const cx = e.center ? e.center[0] : 0, cy = e.center ? e.center[1] : 0, cz = e.center ? e.center[2] : 0;
+        sun.target.position.set(cx, cy, cz);
+        sun.target.updateMatrixWorld();
+        sun.position.set(cx, cy, cz).add(new THREE.Vector3(e.sunDir[0], e.sunDir[1], e.sunDir[2]).normalize().multiplyScalar(95));
+      }
+      if (e.hemiSky) hemi.color.set(e.hemiSky);
+      if (e.hemiGround) hemi.groundColor.set(e.hemiGround);
+      if (e.hemiIntensity != null) hemi.intensity = e.hemiIntensity;
+      if (e.fogColor) scene.fog.color.set(e.fogColor);
+      if (e.fogDensity != null) scene.fog.density = e.fogDensity;
+      if (e.exposure != null && renderer) renderer.toneMappingExposure = e.exposure;
+    }
+
     // 夜间灯光增强
     const boost = 1 + Math.max(0, k - 0.35) * 1.45;
     const em = 1 + Math.max(0, k - 0.35) * 0.85;
@@ -359,6 +379,9 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     nightLights,
     registerNightLight(obj, base, kind = 'light') {
       nightLights.push({ obj, base, kind });
+    },
+    setEnvironmentOverride(env) {
+      envOverride = env || null;
     },
   };
 }

@@ -4,8 +4,19 @@
 
 const STORAGE_KEY = 'coral-bay-adventure-v1';
 
+function freshWorld() {
+  return {
+    current: 'coral',
+    visited: { coral: true },
+    projects: {}, // 新岛体验项目 / 极限运动完成记录 { key: true }
+    records: {},  // 各极限运动最佳成绩 { key: { runs, best, ... } }
+    zones: {},    // 已进入过的区域 { [islandId:zoneId]: true }
+  };
+}
+
 function fresh() {
   return {
+    world: freshWorld(),
     points: 300,      // 点数余额（购票、乘坐设施消耗点数）
     ticket: false,    // 是否已购买门票（购票并验票后入园）
     paidRides: 0,     // 已付费体验设施的次数
@@ -61,6 +72,14 @@ export function createGameState() {
           },
           visits: { ...(parsed.visits || {}) },
           finaleDone: !!parsed.finaleDone,
+          world: {
+            ...freshWorld(),
+            ...(parsed.world && typeof parsed.world === 'object' ? parsed.world : {}),
+            visited: { coral: true, ...(parsed.world?.visited || {}) },
+            projects: { ...(parsed.world?.projects || {}) },
+            records: { ...(parsed.world?.records || {}) },
+            zones: { ...(parsed.world?.zones || {}) },
+          },
         };
         // 旧存档（只有金币、没有点数）：把金币并入点数并保留
         if (parsed.points === undefined) {

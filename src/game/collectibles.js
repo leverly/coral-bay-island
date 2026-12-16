@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { heightAt } from '../world/terrain.js';
+import { zoneIdAt } from '../world/zoneMap.js';
 
 /* ================================================================== */
 /*  金色海星收集物：散落在小径、广场与海滩上的 12 只发光海星            */
@@ -43,7 +44,7 @@ function makeStarGeo() {
   return geo;
 }
 
-export function createCollectibles(scene, takenIndices = [], onPickup) {
+export function createCollectibles(scene, takenIndices = [], onPickup, { zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'starfish';
   scene.add(group);
@@ -67,7 +68,8 @@ export function createCollectibles(scene, takenIndices = [], onPickup) {
   haloGeo.rotateX(-Math.PI / 2);
 
   const takenSet = new Set(takenIndices);
-  const items = STARFISH_SPOTS.map(([x, z], i) => {
+  const allItems = STARFISH_SPOTS.map(([x, z], i) => {
+    if (zone && zoneIdAt(x, z) !== zone) return null;
     const g = new THREE.Group();
     const gy = heightAt(x, z);
     g.position.set(x, gy + 1.05, z);
@@ -83,6 +85,8 @@ export function createCollectibles(scene, takenIndices = [], onPickup) {
     group.add(g);
     return { index: i, x, z, y: gy, group: g, star, halo, phase: i * 1.37, taken, popT: taken ? 1 : 0 };
   });
+  const items = allItems.filter(Boolean);
+  const globalTotal = STARFISH_SPOTS.length;
 
   // 拾取时的地面扩散光环（对象池）
   const bursts = [];
@@ -183,7 +187,7 @@ export function createCollectibles(scene, takenIndices = [], onPickup) {
   return {
     group,
     items,
-    total: items.length,
+    total: globalTotal,
     update,
     nearestUntaken,
     resetAll,

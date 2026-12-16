@@ -49,6 +49,12 @@ export function heightAt(x, z) {
   // 浅滩泄湖 → 深海
   const seaFloor = -3.6 * smoothstep(1.12, 2.1, t);
 
+  // 五岛世界：在原点外的远处海域整体下沉为深海，避免珊瑚湾地形覆盖远处岛屿
+  const farSea = smoothstep(58.0, 96.0, r);
+  if (farSea > 0) {
+    return (base + beach + seaFloor) * (1 - farSea) + (-6.0) * farSea;
+  }
+
   // 台地上的轻微起伏（幅度很小，不影响建筑与轨道）
   const ripple = 0.045 * Math.sin(x * 0.33 + 1.0) * Math.cos(z * 0.29 - 0.5) * plateau;
   return base + hill + beach + seaFloor + ripple;

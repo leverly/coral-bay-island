@@ -5,6 +5,7 @@ import { heightAt } from './terrain.js';
 import { createRng } from '../core/rng.js';
 import { LAYOUT } from './layout.js';
 import { catmullRom2D } from './pathBuilder.js';
+import { zoneIdAt } from './zoneMap.js';
 
 const std = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0, ...opts });
 
@@ -79,7 +80,7 @@ function pathSidePoints(points, spacing = 4.2, offset = 1.7, skip = []) {
 }
 
 /** 所有小径与广场周边的园林灯，返回 { group, update } */
-export function createLamps() {
+export function createLamps({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'lamps';
   const spots = [];
@@ -108,10 +109,11 @@ export function createLamps() {
   spots.push([LAYOUT.wheel.x + 4.6, LAYOUT.wheel.z + 4.4]);
   spots.push([LAYOUT.wheel.x - 4.8, LAYOUT.wheel.z + 4.6]);
 
+  const zoneSpots = zone ? spots.filter(([x, z]) => zoneIdAt(x, z) === zone) : spots;
   const proto = makeLamp();
   const tips = [];
   const dummy = new THREE.Object3D();
-  for (const [x, z] of spots) {
+  for (const [x, z] of zoneSpots) {
     const y = heightAt(x, z);
     const lamp = proto.clone(true);
     lamp.position.set(x, y, z);
@@ -208,8 +210,9 @@ export function createStringLights(rimSpots) {
 /*  入口拱门 + 招牌                                                     */
 /* ------------------------------------------------------------------ */
 
-export function createEntranceArch() {
+export function createEntranceArch({ zone = null } = {}) {
   const group = new THREE.Group();
+  if (zone && zone !== 'arrival') return group;
   group.name = 'entranceArch';
   const { x, z, rot } = LAYOUT.entrance;
   group.position.set(x, heightAt(x, z), z);
@@ -323,9 +326,10 @@ function makeArchSignTexture() {
 /*  栈桥（木栈道 + 栏杆 + 灯柱 + 尽头小凉亭）                           */
 /* ------------------------------------------------------------------ */
 
-export function createPier() {
+export function createPier({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'pier';
+  if (zone && zone !== 'harbor') return group;
   const pts = catmullRom2D(LAYOUT.pier, 16);
   const deckY = 0.62;
   const halfW = 1.35;
@@ -436,9 +440,10 @@ export function createPier() {
 /*  灯塔（北侧小岬角）                                                  */
 /* ------------------------------------------------------------------ */
 
-export function createLighthouse() {
+export function createLighthouse({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'lighthouse';
+  if (zone && zone !== 'lighthouse') return group;
   const { x, z } = LAYOUT.lighthouse;
   const baseY = heightAt(x, z) - 0.02;
   group.position.set(x, baseY, z);
@@ -632,17 +637,18 @@ export function createLighthouse() {
 /*  彩色气球簇（摊位旁漂浮，动画中轻轻上下浮动）                         */
 /* ------------------------------------------------------------------ */
 
-export function createBalloons() {
+export function createBalloons({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'balloons';
   const rng = createRng(808);
   const colors = ['#ff6b5e', '#ffd166', '#2ec4b6', '#ff7aa2', '#63c7ff', '#9b6bff', '#ff9f43'];
-  const anchors = [
+  const allAnchors = [
     [8.6, 8.6], [4.2, 13.6], [-5.6, 14.6], [-8.6, 9.2], [10.4, 13.4],
     [-9.6, -1.6], [-13.4, -5.6], [2.8, -8.2],
     // 新增外圈沙滩与海滨长廊的气球点
     [14.2, 29.0], [22.0, 26.6], [29.0, 21.6], [34.6, 16.4],
   ];
+  const anchors = zone ? allAnchors.filter(([x, z]) => zoneIdAt(x, z) === zone) : allAnchors;
   const balloonGeo = new THREE.SphereGeometry(0.32, 14, 12);
   const knotGeo = new THREE.ConeGeometry(0.07, 0.12, 6);
   const stringMat = new THREE.LineBasicMaterial({ color: '#f0ead8', transparent: true, opacity: 0.75 });
@@ -691,8 +697,9 @@ export function createBalloons() {
 /*  长椅与花箱                                                         */
 /* ------------------------------------------------------------------ */
 
-export function createBenchesAndPlanters() {
+export function createBenchesAndPlanters({ zone = null } = {}) {
   const group = new THREE.Group();
+  if (zone && zone !== 'plaza') return group;
   group.name = 'benches';
   const { plaza } = LAYOUT;
   const wood = new THREE.MeshStandardMaterial({ map: woodTexture('#b07a4e', '#7a4d2c'), roughness: 0.82 });
@@ -768,8 +775,9 @@ function idx2(f) { return f * 2 + 1; }
 /*  摩天轮登乘平台 + 排队护栏（附带）                                    */
 /* ------------------------------------------------------------------ */
 
-export function createWheelQueue() {
+export function createWheelQueue({ zone = null } = {}) {
   const group = new THREE.Group();
+  if (zone && zone !== 'wheel') return group;
   group.name = 'wheelQueue';
   const { x, z } = LAYOUT.wheel;
   const wood = new THREE.MeshStandardMaterial({ map: woodTexture('#c7a06c', '#8a6238'), roughness: 0.85 });

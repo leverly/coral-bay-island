@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { heightAt } from '../world/terrain.js';
+import { islandHeightAt } from '../world/islands/fields.js';
 import { samplePath } from '../world/pathBuilder.js';
 import { LAYOUT } from '../world/layout.js';
 import { createInteractables, createMarker } from './interactables.js';
 import { ADMISSION, entranceToWorld, getEntranceSpawn } from '../world/entrance.js';
+import { zoneIdAt } from '../world/zoneMap.js';
 
 /* ================================================================== */
 /*  游客模式（第一人称步行）：WASD 移动、Shift 奔跑、鼠标环视            */
@@ -13,8 +15,23 @@ import { ADMISSION, entranceToWorld, getEntranceSpawn } from '../world/entrance.
 export const VISITOR_EYE = 1.68;
 export const WALK_SPEED = 5.6;
 export const RUN_SPEED = 11.5;
+/** 键盘连续转头角速度（rad/s）：按住转向键可一圈接一圈地持续转弯 */
+export const TURN_SPEED = 2.3;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/** 把 yaw 归一化到 (-π, π]，长时间连续转弯也不会让数值无限增大 */
+export function normalizeYaw(yaw) {
+  return Math.atan2(Math.sin(yaw), Math.cos(yaw));
+}
+
+/**
+ * 连续转头：turn>0 向右转（yaw 减小）、turn<0 向左转，可连续转任意多圈。
+ * 返回值归一化到 (-π, π]，但前向方向是连续的，不会在 ±π 处跳变。
+ */
+export function turnYaw(yaw, turn, dt, speed = TURN_SPEED) {
+  return normalizeYaw(yaw - turn * speed * dt);
+}
 
 export function createVisitor() {
   const visitor = {
@@ -24,6 +41,7 @@ export function createVisitor() {
     pitch: 0,
     speed: 0,
     running: false,
+    turnVel: 0,
     bobT: 0,
     camera: null,
   };
@@ -67,6 +85,30 @@ export function createVisitor() {
     for (const o of list) if (o && o.length >= 3) OBSTACLES.push(o);
   }
 
+  // ---- 多岛地形适配：当前所在岛屿决定高度函数与可行走范围 ----
+  let activeIsland = 'coral';
+  const ORIGIN = {
+    coral: [0, 0],
+    emerald: [260, -40],
+    cloudveil: [-250, -180],
+    dream: [240, -260],
+    neon: [300, 200],
+  };
+  function setIsland(id) { activeIsland = id || 'coral'; }
+  function localXY(x, z) {
+    const o = ORIGIN[activeIsland] || ORIGIN.coral;
+    return [x - o[0], z - o[1]];
+  }
+  function groundAt(x, z) {
+    if (activeIsland === 'coral') return heightAt(x, z);
+    const [lx, lz] = localXY(x, z);
+    return islandHeightAt(activeIsland, lx, lz);
+  }
+
+  // 新岛障碍表（世界坐标的局部偏移，由 worldManager 注入）
+  const worldObstacles = {};
+  function setWorldObstacles(id, list) { worldObstacles[id] = Array.isArray(list) ? list : []; }
+
   // 可插拔的移动限制（如验票围栏）；返回 false 时该步不可走
   let moveRule = null;
   function setMoveRule(fn) { moveRule = fn; }
@@ -75,9 +117,22 @@ export function createVisitor() {
   }
 
   function canStand(x, z) {
-    if (Math.hypot(x, z) > 78) return false;
-    const h = heightAt(x, z);
-    if (h < -0.1) return false;
+    if (activeIsland === 'coral') {
+      if (Math.hypot(x, z) > 78) return false;
+      const h = heightAt(x, z);
+      if (h < -0.1) return false;
+    } else {
+      const [lx, lz] = localXY(x, z);
+      if (Math.hypot(lx, lz) > 46) return false;
+      const h = islandHeightAt(activeIsland, lx, lz);
+      if (h < -0.1) return false;
+      const obs = worldObstacles[activeIsland] || [];
+      for (let i = 0; i < obs.length; i++) {
+        const o = obs[i];
+        const dx = lx - o[0], dz = lz - o[1];
+        if (dx * dx + dz * dz < o[2] * o[2]) return false;
+      }
+    }
     for (let i = 0; i < OBSTACLES.length; i++) {
       const o = OBSTACLES[i];
       const dx = x - o[0], dz = z - o[1];
@@ -89,9 +144,12 @@ export function createVisitor() {
   const KEYMAP = {
     KeyW: 'up', ArrowUp: 'up',
     KeyS: 'down', ArrowDown: 'down',
-    KeyA: 'left', ArrowLeft: 'left',
-    KeyD: 'right', ArrowRight: 'right',
+    KeyA: 'left',
+    KeyD: 'right',
     ShiftLeft: 'run', ShiftRight: 'run',
+    // 转向键：按住可持续多次转弯（可配合 W 实现转头行走）
+    ArrowLeft: 'turnLeft', KeyZ: 'turnLeft', Comma: 'turnLeft',
+    ArrowRight: 'turnRight', KeyC: 'turnRight', Period: 'turnRight',
   };
 
   /** 返回 true 表示该键被移动系统消费 */
@@ -110,7 +168,7 @@ export function createVisitor() {
   }
 
   function teleport(x, z, yaw, pitch = 0) {
-    visitor.pos.set(x, heightAt(x, z), z);
+    visitor.pos.set(x, groundAt(x, z), z);
     visitor.yaw = yaw;
     visitor.pitch = pitch;
     visitor.speed = 0;
@@ -120,7 +178,7 @@ export function createVisitor() {
   function snap(cam) {
     const c = cam || visitor.camera || camRef;
     if (!c) return;
-    const ground = heightAt(visitor.pos.x, visitor.pos.z);
+    const ground = groundAt(visitor.pos.x, visitor.pos.z);
     c.position.set(visitor.pos.x, ground + VISITOR_EYE + jumpY, visitor.pos.z);
     const cp = Math.cos(visitor.pitch), sp = Math.sin(visitor.pitch);
     tmp.set(-Math.sin(visitor.yaw) * cp, sp, -Math.cos(visitor.yaw) * cp);
@@ -128,7 +186,7 @@ export function createVisitor() {
   }
 
   function addLook(dx, dy) {
-    visitor.yaw -= dx * 0.0030 * lookScale;
+    visitor.yaw = normalizeYaw(visitor.yaw - dx * 0.0030 * lookScale);
     visitor.pitch = clamp(visitor.pitch - dy * 0.0026 * lookScale, -1.1, 1.15);
   }
   function setLookSensitivity(s) {
@@ -145,6 +203,14 @@ export function createVisitor() {
   function update(dt, t) {
     const cam = visitor.camera || camRef;
     if (!visitor.active || !cam) return;
+    // 键盘连续转头：按住转向键可以一圈接一圈地转（与鼠标环视叠加）
+    const turn = (keys.has('turnRight') ? 1 : 0) - (keys.has('turnLeft') ? 1 : 0);
+    if (turn !== 0) {
+      visitor.yaw = turnYaw(visitor.yaw, turn, dt);
+      visitor.turnVel += (turn - visitor.turnVel) * Math.min(1, dt * 10);
+    } else {
+      visitor.turnVel += (0 - visitor.turnVel) * Math.min(1, dt * 8);
+    }
     fwd.set(-Math.sin(visitor.yaw), 0, -Math.cos(visitor.yaw));
     right.set(Math.cos(visitor.yaw), 0, -Math.sin(visitor.yaw));
     wish.set(0, 0, 0);
@@ -184,7 +250,7 @@ export function createVisitor() {
       }
     }
 
-    const ground = heightAt(visitor.pos.x, visitor.pos.z);
+    const ground = groundAt(visitor.pos.x, visitor.pos.z);
     visitor.pos.y = ground;
     // 跳跃（空格欢呼）
     if (!grounded) {
@@ -201,7 +267,8 @@ export function createVisitor() {
     const cp = Math.cos(visitor.pitch), sp = Math.sin(visitor.pitch);
     tmp.set(-Math.sin(visitor.yaw) * cp, sp, -Math.cos(visitor.yaw) * cp);
     cam.lookAt(cam.position.x + tmp.x, cam.position.y + tmp.y, cam.position.z + tmp.z);
-    cam.rotateZ(sway * 0.35);
+    // 行走摆动 + 转头时的轻微侧倾，让“转头行走”更有身体感
+    cam.rotateZ(sway * 0.35 + (visitor.turnVel || 0) * 0.045);
 
     const targetFov = 62 + (running && moving ? 6 : 0);
     const targetNear = 0.34;
@@ -221,19 +288,21 @@ export function createVisitor() {
   }
   function isJumping() { return !grounded; }
 
-  return { visitor, attach, setActive, update, teleport, snap, canStand, setMoveRule, addObstacles, setKey, clearKeys, addLook, setAnalog, jump, isJumping, setLookSensitivity, getJumpY: () => jumpY };
+  return { visitor, attach, setActive, update, teleport, snap, canStand, setMoveRule, addObstacles, setKey, clearKeys, addLook, setAnalog, jump, isJumping, setLookSensitivity, getJumpY: () => jumpY, setIsland, setWorldObstacles, groundAt, localXY };
 }
 
 /* ================================================================== */
 /*  岛屿交互点：指示牌 + 触发回调                                       */
 /* ================================================================== */
 
-export function createIslandInteractables(scene, world, onAction) {
-  const inter = createInteractables();
+export function createIslandInteractables(scene, world, onAction, { zone = null, inter: sharedInter = null } = {}) {
+  const inter = sharedInter || createInteractables();
   const markers = [];
   const markerUpdaters = [];
 
   function addMarker(cfg, action) {
+    // 区域懒加载：只创建属于本区域的交互圆牌
+    if (zone && zoneIdAt(cfg.x, cfg.z) !== zone) return null;
     const m = createMarker({
       ...cfg,
       onUse: () => onAction(cfg.key, action, cfg),
@@ -308,7 +377,7 @@ export function createIslandInteractables(scene, world, onAction) {
       bg: '#1c8f86', fg: '#fff8ea', ring: '#ffd166', icon: '🎫',
       title: '售票处', sub: '100 点 · 按 E 购票',
     }, 'ticket');
-    tm.dynamicSub = true;
+    if (tm) tm.dynamicSub = true;
   }
 
   /* ---- 广场喷泉旁（氛围互动） ---- */

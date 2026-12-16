@@ -4,6 +4,7 @@ import { heightAt } from './terrain.js';
 import { createRng } from '../core/rng.js';
 import { LAYOUT } from './layout.js';
 import { coneTexture, woodTexture, weatheredTexture } from '../core/materials.js';
+import { zoneIdAt } from './zoneMap.js';
 
 const PALETTE_MAP = {
   coral: '#ff6b5e',
@@ -468,12 +469,13 @@ function makeKioskGoodies(label, color) {
 /*  导出：所有帐篷与售货亭                                             */
 /* ------------------------------------------------------------------ */
 
-export function createStalls() {
+export function createStalls({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'stalls';
   const spinning = [];
 
   for (const cfg of LAYOUT.stalls) {
+    if (zone && zoneIdAt(cfg.x, cfg.z) !== zone) continue;
     const obj = cfg.type === 'tent' ? buildTent(cfg) : buildKiosk(cfg);
     const y = heightAt(cfg.x, cfg.z);
     obj.position.set(cfg.x, y, cfg.z);
