@@ -93,8 +93,10 @@ export function createExtremeHud() {
   const $ = (s) => el.querySelector(s);
   const titleEl = $('[data-title]'), enEl = $('[data-en]'), scoreEl = $('[data-score]'), timeEl = $('[data-time]');
   const extraEl = $('[data-extra]'), extraLabel = $('[data-extra-label]');
-  const m1Label = $('[data-m1-label]'), m1Val = $('[data-m1-val]'), m1 = $('[data-m1]'), m1Bar = $('[data-m1-bar]');
-  const m2Label = $('[data-m2-label]'), m2Val = $('[data-m2-val]'), m2 = $('[data-m2]');
+  const m1Label = $('[data-m1-label]'), m1Val = $('[data-m1-val]'), m1Bar = $('[data-m1-bar]');
+  const m2Label = $('[data-m2-label]'), m2Val = $('[data-m2-val]'), m2Bar = $('[data-m2-bar]');
+  const m1El = m1Bar ? m1Bar.querySelector('i') : null;
+  const m2El = m2Bar ? m2Bar.querySelector('i') : null;
   const hintEl = $('[data-hint]'), toastEl = $('[data-toast]'), card = $('[data-card]');
   const cardTitle = $('[data-card-title]'), cardSub = $('[data-card-sub]'), cardRows = $('[data-card-rows]');
   const flashEl = $('[data-flash]');
@@ -116,8 +118,8 @@ export function createExtremeHud() {
     if (score != null) scoreEl.textContent = Math.round(score) === score ? String(score) : score.toFixed(1);
     if (time != null) timeEl.textContent = Number(time).toFixed(1);
     if (extra != null) extraEl.textContent = typeof extra === 'number' ? (Math.abs(extra) >= 100 ? Math.round(extra) : extra.toFixed(0)) : String(extra);
-    if (a != null) { const p = Math.max(0, Math.min(1, a)); m1.style.width = `${(p * 100).toFixed(0)}%`; if (m1Val) m1Val.textContent = m1Text || `${Math.round(p * 100)}%`; }
-    if (m2 != null) { const p = Math.max(0, Math.min(1, m2)); m2.style.width = `${(p * 100).toFixed(0)}%`; if (m2Text != null) m2Val.textContent = String(m2Text); }
+    if (a != null && m1El) { const p = Math.max(0, Math.min(1, a)); m1El.style.width = `${(p * 100).toFixed(0)}%`; if (m1Val) m1Val.textContent = m1Text || `${Math.round(p * 100)}%`; }
+    if (m2 != null && m2El) { const p = Math.max(0, Math.min(1, m2)); m2El.style.width = `${(p * 100).toFixed(0)}%`; if (m2Text != null) m2Val.textContent = String(m2Text); }
   }
   function showToast(msg, ms = 1400) {
     toastEl.textContent = msg; toastEl.classList.add('is-show');

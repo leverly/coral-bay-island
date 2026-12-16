@@ -240,6 +240,7 @@ const extremeRides = new Proxy({}, { get: (_, k) => getExtremeRide(k) });
 const tourMap = createTourMap({
   getState: () => G,
   getPlayer: () => ({ x: visitor.visitor.pos.x, z: visitor.visitor.pos.z, yaw: visitor.visitor.yaw }),
+  getZoneInfo: () => ({ current: currentZoneId, loaded: zoneLoader ? zoneLoader.loadedIds() : [] }),
 });
 const starMap = createStarMap({
   getState: () => G,
@@ -256,8 +257,14 @@ function onOverlayVisibilityChange(open) {
   if (typeof touchJoy !== 'undefined') { touchJoy.active = false; touchJoy.x = 0; touchJoy.y = 0; touchJoy.running = false; }
   if (document.pointerLockElement === canvas || document.pointerLockElement === document.body) document.exitPointerLock?.();
 }
-tourMap.onVisibilityChange = onOverlayVisibilityChange;
-starMap.onVisibilityChange = onOverlayVisibilityChange;
+function syncZoneBadge() {
+  if (!zoneBadge) return;
+  const z = ZONE_BY_ID[currentZoneId];
+  if (!z || currentIsland !== 'coral') { zoneBadge.hide(); return; }
+  zoneBadge.set(z, { index: ZONE_IDS.indexOf(currentZoneId) + 1, total: ZONE_IDS.length, show: !tourMap.isOpen() && !starMap.isOpen(), pulse: false });
+}
+tourMap.onVisibilityChange = (open) => { onOverlayVisibilityChange(open); syncZoneBadge(); };
+starMap.onVisibilityChange = (open) => { onOverlayVisibilityChange(open); syncZoneBadge(); };
 // 珊瑚湾海底隧道站圆牌并入本岛交互注册表
 {
   const stMarker = worldManager.stations.coral.marker;
@@ -772,6 +779,7 @@ function doExperience(project, key) {
 /* ---- 跳岛：从海底隧道站打开星图后选择目标岛 ---- */
 let travelLock = false;
 function travelToIsland(targetId) {
+  if (zoneNav.loading) return;
   if (travelLock || !ISLAND_BY_ID[targetId] || targetId === currentIsland) return;
   if (mode !== 'walk') return;
   const route = getTunnelRoute(currentIsland, targetId);
@@ -788,6 +796,7 @@ function travelToIsland(targetId) {
       if (tourMap.isOpen()) tourMap.close();
       tourMap.setChromeVisible(false);
       // 显示隧道场景
+      syncZoneBadge();
       if (currentIsland === 'coral') setCoralVisible(false);
       else worldManager.islands[currentIsland]?.root && (worldManager.islands[currentIsland].root.visible = false);
       worldManager.tunnelScenery.group.visible = true;
@@ -810,6 +819,7 @@ function travelToIsland(targetId) {
       if (targetId === 'coral') {
         setCoralVisible(true);
         if (worldManager.islands[prev]?.root) worldManager.islands[prev].root.visible = false;
+        syncZoneBadge();
       } else {
         const mod = worldManager.ensureIsland(targetId);
         if (mod?.root) mod.root.visible = true;
@@ -832,6 +842,7 @@ function travelToIsland(targetId) {
       camera.updateProjectionMatrix();
       pointsHud.show(true);
       tourMap.setChromeVisible(targetId === 'coral');
+      syncZoneBadge();
       settingsUI.showToast(`抵达 · ${ISLAND_BY_ID[targetId].name}`, 2600);
       sfx.fanfare?.() || sfx.pickup?.();
       tourMap.refresh();
@@ -978,6 +989,7 @@ crowdHub.userData.onPlayerGreet = (person) => {
 const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyZ', 'KeyC', 'Comma', 'Period', 'ShiftLeft', 'ShiftRight']);
 
 window.addEventListener('keydown', (e) => {
+  if (zoneNav?.loading) { e.preventDefault(); return; }
   if (e.code === 'KeyP') {
     settingsUI.toggle();
     return;
@@ -1080,6 +1092,7 @@ function applyLook(dx, dy) {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (zoneNav.loading) return;
   if (mode === 'opening') { openingShot.skip(); return; }
   if (!firstPersonActive()) return;
   if (e.pointerType === 'mouse' && e.button === 0 && document.pointerLockElement !== canvas) {
@@ -1168,6 +1181,7 @@ function setupTouchUI() {
   joy.addEventListener('pointercancel', endJoy);
 
   document.getElementById('touch-act')?.addEventListener('click', () => {
+    if (zoneNav.loading) return;
     if (mode === 'opening') {
       openingShot.skip();
     } else if (mode === 'walk') {
@@ -1528,7 +1542,6 @@ function frame(dt) {
       }
       crowdHub.userData.setPlayer(visitor.visitor.pos.x, visitor.visitor.pos.y, visitor.visitor.pos.z, true);
       collectibles.update(dt, elapsed, visitor.visitor.pos);
-      zoneBadge?.set?.(ZONE_BY_ID[currentZoneId], { index: Math.max(1, ZONE_IDS.indexOf(currentZoneId) + 1), total: ZONE_IDS.length, show: !tourMap.isOpen() && !starMap.isOpen(), pulse: false });
     } else {
       const o = ISLAND_ORIGIN[currentIsland];
       const islandInter = worldManager.getInteractables(currentIsland);
@@ -1736,6 +1749,7 @@ zoneLoader.loadZone; // (保留引用)
 async function enterZone(zoneId, { initial = false } = {}) {
   const zone = ZONE_BY_ID[zoneId];
   if (!zone) return;
+  const prevZoneId = currentZoneId;
   if (!initial && zoneLoader.isLoaded(zoneId) && zoneId === currentZoneId) return;
   currentZoneId = zoneId;
   // 记录已到访区域
@@ -1755,15 +1769,23 @@ async function enterZone(zoneId, { initial = false } = {}) {
     if (typeof touchJoy !== 'undefined') { touchJoy.active = false; touchJoy.x = 0; touchJoy.y = 0; }
     zoneUI.begin(zone, { zoneCount: zoneLoader.loadedIds().length + 1, total });
     zoneBadge.hide?.();
+    let failed = false;
     try {
       await zoneLoader.loadZone(zoneId, (p, stepIdx) => zoneUI.setProgress(p, stepIdx));
     } catch (err) {
+      failed = true;
       console.error('[zone] 区域加载失败:', zoneId, err);
     }
     if (token !== zoneNav.token) return;
-    zoneUI.setProgress(1, zoneUI.steps.length);
-    await zoneUI.end({ holdMs: 260 });
+    if (!failed) zoneUI.setProgress(1, zoneUI.steps.length);
+    await zoneUI.end({ holdMs: failed ? 120 : 260 });
     zoneNav.loading = false;
+    if (failed) {
+      // 加载失败时不卡死：恢复步行并回到已加载区域
+      currentZoneId = prevZoneId;
+      if (mode === 'walk' && currentIsland === 'coral') visitor.setActive(true);
+      return;
+    }
     refreshEntryState(true);
     refreshRideSubtitles();
     refreshMarkerRecords();
@@ -1773,10 +1795,15 @@ async function enterZone(zoneId, { initial = false } = {}) {
     if (mode === 'walk' && currentIsland === 'coral' && !tourMap.isOpen() && !starMap.isOpen()) {
       visitor.setActive(true);
     }
-  } else if (!initial) {
+  } else if (!initial && prevZoneId !== zoneId) {
+    // 已加载区域再次进入：播放统一的快速掠过动效（不阻塞自由探索）
     zoneUI.pulse(zone, { zoneCount: zoneLoader.loadedIds().length, total });
   }
-  zoneBadge.set(zone, { index, total, show: currentIsland === 'coral' && !tourMap.isOpen() && !starMap.isOpen(), pulse: true });
+  if (currentIsland === 'coral' && !tourMap.isOpen() && !starMap.isOpen()) {
+    zoneBadge.set(zone, { index, total, show: true, pulse: true });
+  } else {
+    zoneBadge.hide();
+  }
 }
 
 /* ================================================================== */

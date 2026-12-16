@@ -67,28 +67,29 @@ export function createPaths({ zone = null } = {}) {
   } catch { /* 回退到原贴图 */ }
 
   const rawPaths = [LAYOUT.mainPath, ...Object.values(LAYOUT.paths)];
-  const allPaths = [];
-  for (const raw of rawPaths) {
-    if (!zone) { allPaths.push(raw); continue; }
+  const allPaths = []; // 每项 { pts, isMain, key }
+  for (let ri = 0; ri < rawPaths.length; ri++) {
+    const raw = rawPaths[ri];
+    const isMain = raw === LAYOUT.mainPath;
+    const key = isMain ? 'mainPath' : Object.keys(LAYOUT.paths)[ri - 1];
+    if (!zone) { allPaths.push({ pts: raw, isMain, key }); continue; }
     // 把一条跨区小径按所属区域切段，每段单独成带（相邻区域各自加载自己的路段）
     const sampled = samplePath(raw, 22);
     let run = [];
-    let runZone = null;
     for (const pt of sampled) {
       const pid = zoneIdAt(pt[0], pt[1]);
       if (pid === zone) {
-        run.push(pt); runZone = pid;
+        run.push(pt);
       } else if (run.length) {
-        if (run.length >= 2) allPaths.push(run);
-        run = []; runZone = null;
+        if (run.length >= 2) allPaths.push({ pts: run, isMain, key });
+        run = [];
       }
     }
-    if (run.length >= 2) allPaths.push(run);
-    void runZone;
+    if (run.length >= 2) allPaths.push({ pts: run, isMain, key });
   }
-  for (const raw of allPaths) {
-    const pts = raw.length > 2 ? samplePath(raw, 22) : raw;
-    const isMain = raw === LAYOUT.mainPath;
+  for (const item of allPaths) {
+    const pts = item.pts.length > 2 ? samplePath(item.pts, 22) : item.pts;
+    const isMain = item.isMain;
     const ribbon = buildRibbon(pts, {
       halfWidth: isMain ? 1.15 : 0.92,
       lift: 0.06,
@@ -105,8 +106,8 @@ export function createPaths({ zone = null } = {}) {
   const pebbles = new THREE.InstancedMesh(pebbleGeo, pebbleMat, 120);
   const dummy = new THREE.Object3D();
   let pi = 0;
-  for (const raw of allPaths) {
-    const pts = samplePath(raw, 12);
+  for (const item of allPaths) {
+    const pts = samplePath(item.pts, 12);
     for (let i = 2; i < pts.length - 2 && pi < 120; i += 3) {
       const [x, z] = pts[i];
       const [x2, z2] = pts[i + 1];

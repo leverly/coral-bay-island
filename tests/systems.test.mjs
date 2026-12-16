@@ -97,4 +97,45 @@ import {
   assert.ok(snapshot(legacy).done.has('wheel'), '旧版 rides 标记也应计入完成度');
 }
 
+// 4) 步行连续转头：按住转向键可一圈接一圈地转，并沿新朝向行走
+{
+  const THREE = await import('three');
+  const { createVisitor, turnYaw, normalizeYaw, TURN_SPEED } = await import('../src/visitor/visitor.js');
+  assert.ok(TURN_SPEED > 0);
+  // 归一化与连续转弯
+  assert.ok(Math.abs(turnYaw(0, 1, 1) + TURN_SPEED) < 1e-9, '右转应减小 yaw');
+  assert.ok(Math.abs(turnYaw(0, -1, 1) - TURN_SPEED) < 1e-9, '左转应增大 yaw');
+  let y = 0;
+  for (let i = 0; i < 1000; i++) y = turnYaw(y, 1, 0.1);
+  assert.ok(Number.isFinite(y) && Math.abs(y) <= Math.PI + 1e-9, '长时间转弯后 yaw 应保持归一化');
+  assert.ok(Math.abs(normalizeYaw(Math.PI * 2 + 0.5) - 0.5) < 1e-9);
+
+  // 模拟按住 W + 转向键：朝向连续旋转超过一整圈，同时沿朝向持续行走
+  const v = createVisitor();
+  const cam = new THREE.PerspectiveCamera(62, 1.6, 0.1, 900);
+  v.attach(cam);
+  v.setActive(true);
+  const p0 = v.visitor.pos.clone();
+  let yawAccum = 0, prevYaw = v.visitor.yaw;
+  v.setKey('KeyW', true);
+  v.setKey('ArrowRight', true);
+  for (let i = 0; i < 180; i++) {
+    v.update(1 / 60, i / 60);
+    let d = v.visitor.yaw - prevYaw;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    yawAccum += d;
+    prevYaw = v.visitor.yaw;
+  }
+  assert.ok(Math.abs(yawAccum) > Math.PI * 2, `连续转弯应超过一整圈（实际 ${Math.abs(yawAccum).toFixed(2)} rad）`);
+  assert.ok(Number.isFinite(v.visitor.yaw), 'yaw 应保持有限数值');
+  assert.ok(v.visitor.pos.distanceTo(p0) > 0.5, '转头时应沿朝向行走');
+  // 松开转向键后不再旋转
+  v.setKey('ArrowRight', false);
+  const holdYaw = v.visitor.yaw;
+  for (let i = 0; i < 30; i++) v.update(1 / 60, 3 + i / 60);
+  assert.ok(Math.abs(normalizeYaw(v.visitor.yaw - holdYaw)) < 1e-6, '松开转向键应停止转弯');
+  v.setKey('KeyW', false);
+}
+
 console.log('systems tests passed');
