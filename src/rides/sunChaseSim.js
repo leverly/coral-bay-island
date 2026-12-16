@@ -144,6 +144,7 @@ export function buildLayout(length, seed) {
 
 export function createRun(layout) {
   return {
+    layout,
     phase: 'flying', // flying | finished
     dist: 0,
     lane: layout.gates[0].lane * 0.5,
@@ -186,7 +187,17 @@ export function resetLayout(layout) {
 /*  返回本帧事件数组，并写入 state.events                                 */
 /* ------------------------------------------------------------------ */
 
-export function stepRun(state, layout, dt, input) {
+export function stepRun(state, a, b, c) {
+  let layout, dt, input;
+  if (typeof a === 'number') {
+    layout = state.layout;
+    dt = a;
+    input = b;
+  } else {
+    layout = a;
+    dt = b;
+    input = c;
+  }
   const ev = [];
   if (state.phase !== 'flying') { state.events = ev; return ev; }
   dt = clamp(dt || 0, 0, 0.05);
