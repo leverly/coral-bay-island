@@ -20,10 +20,10 @@ import { createIslandInteractables } from './markers.js';
 import { ZONE_BY_ID, ZONE_IDS, zoneOfProject } from './zoneMap.js';
 
 /* ================================================================== */
-/*  区域级懒加载器（珊瑚湾）                                            */
-/*  - 每个区域首次进入时才构建该区域的小径、植被、建筑、游乐项目、游客、   */
-/*    互动圆牌与海星；已加载区域保持常驻，不再重复构建。                   */
-/*  - 构建过程分步执行（每步让出一帧），配合统一的区域加载动效。            */
+/*  珊瑚湾全岛构建器                                                      */
+/*  - 启动时一次性构建所有区域的小径、植被、建筑、游乐项目、游客、         */
+/*    互动圆牌与海星（loadAll）；区域之间不再按进入时机分步懒加载。        */
+/*  - 构建过程仍分步让出帧，避免长时间阻塞主线程。                         */
 /*  - 新并入场景的灯光/自发光材质会交给回调注册到 atmosphere。            */
 /* ================================================================== */
 
@@ -310,6 +310,19 @@ export function createZoneLoader({ scene, world, sharedInter, onMarkerAction, on
     return rec;
   }
 
+  /**
+   * 一次性构建全部未构建区域（启动时调用，之后各区域常驻场景）。
+   * @param {(info:{id:string, completed:number, total:number})=>void} [onProgress]
+   */
+  async function loadAll(onProgress) {
+    const total = ZONE_IDS.length;
+    for (const id of ZONE_IDS) {
+      if (!built.has(id)) await loadZone(id);
+      if (onProgress) onProgress({ id, completed: built.size, total });
+    }
+    return [...built.values()];
+  }
+
   /** 已加载区域列表 */
   function loadedIds() { return [...built.keys()]; }
   function isLoaded(zoneId) { return built.has(zoneId); }
@@ -329,7 +342,7 @@ export function createZoneLoader({ scene, world, sharedInter, onMarkerAction, on
   }
 
   return {
-    loadZone, loadedIds, isLoaded, get, allLoaded,
+    loadZone, loadAll, loadedIds, isLoaded, get, allLoaded,
     records() { return [...built.values()]; },
     setZoneVisible, setAllVisible,
     objectsOf: (zoneId) => zoneObjs.get(zoneId) || [],

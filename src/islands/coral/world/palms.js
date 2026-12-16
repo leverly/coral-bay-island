@@ -228,7 +228,7 @@ export function createPalms({ zone = null } = {}) {
     spots.push({ x, z, s: rng.range(0.9, 1.3), v: rng.int(0, 2) });
   }
 
-  // 区域懒加载：只创建属于该区域的棕榈
+  // 按区域过滤：只创建属于该区域的棕榈
   const zoneSpots = zone ? spots.filter((s) => zoneIdAt(s.x, s.z) === zone) : spots;
 
   // 用 InstancedMesh 渲染三种变体

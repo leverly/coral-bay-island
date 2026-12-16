@@ -1,8 +1,8 @@
 /* ================================================================== */
-/*  进入区域时的加载动效（统一珊瑚湾票券风）                              */
+/*  区域过渡动效（统一珊瑚湾票券风）                                      */
 /*  - 覆盖全屏的柔和海雾遮罩 + 同心波纹圆环 + 旋转小太阳 + 票券式        */
 /*    区域标题卡（图标 / 区域名 / 英文副标 / 分步骤进度条）               */
-/*  - 用于每个区域首次进入的构建过程，也用于跳岛/回岛等场景的短暂过渡     */
+/*  - 保留票券风动效组件供过渡场景复用；启动时全岛一次性构建              */
 /*  - 纯 DOM + CSS 动画，无外部资源；接口：createZoneLoaderUI()            */
 /* ================================================================== */
 
@@ -105,7 +105,7 @@ export function createZoneLoaderUI() {
       <div class="zload__steps" data-steps></div>
       <div class="zload__bar"><i data-bar></i></div>
       <div class="zload__foot">
-        <span class="zload__badge">珊瑚湾 · 分区加载</span>
+        <span class="zload__badge">珊瑚湾 · 全岛加载</span>
         <span><b data-pct>0</b>% · <span data-zone-count>1 / 11</span></span>
       </div>
     </div>
@@ -126,16 +126,17 @@ export function createZoneLoaderUI() {
   let closeTimer = 0;
   let doneResolve = null;
   let stepNodes = [];
+  let currentSteps = STEPS;
   let lastPct = 0;
   let lastStep = -1;
 
-  function setSteps(n) {
-    stepsEl.innerHTML = Array.from({ length: n }, (_, i) => `<div class="zload__step"><i></i><span>${STEPS[i] || ''}</span></div>`).join('');
+  function setSteps(n, labels = STEPS) {
+    stepsEl.innerHTML = Array.from({ length: n }, (_, i) => `<div class="zload__step"><i></i><span>${labels[i] || ''}</span></div>`).join('');
     stepNodes = [...stepsEl.querySelectorAll('.zload__step')];
   }
 
-  /** 开始/更新一次加载动效：zone = ZONE_BY_ID 条目 */
-  function begin(zone, { zoneCount = 1, total = 11, quick = false } = {}) {
+  /** 开始/更新一次加载动效：zone = ZONE_BY_ID 条目（或整体加载时的展示描述） */
+  function begin(zone, { zoneCount = 1, total = 11, quick = false, steps = null } = {}) {
     clearTimeout(closeTimer);
     currentId = zone.id;
     ico.textContent = zone.icon || '✦';
@@ -147,7 +148,8 @@ export function createZoneLoaderUI() {
     barEl.style.background = `linear-gradient(90deg, ${zone.accent || '#ff8a5b'}, #ffd166)`;
     // 进度条本体色随区域变化但保持票券风
     barEl.parentElement.style.background = 'rgba(120,78,42,.18)';
-    setSteps(STEPS.length);
+    currentSteps = Array.isArray(steps) && steps.length ? steps : STEPS;
+    setSteps(currentSteps.length, currentSteps);
     setProgress(0.04, -1);
     shown = true;
     root.classList.toggle('is-quick', !!quick);
@@ -175,7 +177,7 @@ export function createZoneLoaderUI() {
   function end({ holdMs = 260 } = {}) {
     if (!shown) return Promise.resolve();
     return new Promise((resolve) => {
-      setProgress(1, STEPS.length);
+      setProgress(1, currentSteps.length);
       for (const n of stepNodes) { n.classList.add('is-done'); n.classList.remove('is-on'); }
       const finish = () => {
         root.classList.remove('is-on');
@@ -188,7 +190,7 @@ export function createZoneLoaderUI() {
     });
   }
 
-  /** 快速掠过：已加载区域再次进入时的统一短动效（不阻塞行走） */
+  /** 快速掠过：区域切换时的统一短动效（不阻塞行走） */
   function pulse(zone, { zoneCount = 1, total = 11, holdMs = 620 } = {}) {
     begin(zone, { zoneCount, total, quick: true });
     setProgress(0.72, 3);
@@ -197,7 +199,7 @@ export function createZoneLoaderUI() {
       stepNodes[i].classList.toggle('is-on', i === 4);
     }
     setTimeout(() => {
-      setProgress(1, STEPS.length);
+      setProgress(1, currentSteps.length);
       for (const n of stepNodes) { n.classList.add('is-done'); n.classList.remove('is-on'); }
       root.classList.remove('is-on');
       shown = false; currentId = null;

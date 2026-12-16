@@ -185,8 +185,14 @@ export function createStationGate(islandId, x, y, z, color = '#36d8f0') {
   }
 
   const ringMatList = [glow];
+  // 观测穹顶与底座/下潜入口的碰撞体（局部偏移由所在岛屿原点换算）
+  g.userData.colliders = [
+    { t: 'c', x, z, r: 3.35 },
+    { t: 'r', x: x, z: z + 2.7, hx: 1.2, hz: 0.25, rot: g.rotation.y },
+  ];
   return {
     group: g,
+    colliders: g.userData.colliders,
     update(t) {
       ringMatList[0].color.setHSL((t * 0.018 + 0.5) % 1, 0.6, 0.58);
       dome.material.emissiveIntensity = 0.28 + 0.14 * Math.sin(t * 1.7);

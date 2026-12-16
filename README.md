@@ -44,7 +44,7 @@ npm test           # Node 自动化测试（逐晖航线/经济存档/极限运�
 
 ## 分区地图与按区域懒加载（珊瑚湾）
 
-整座海岛按项目划分为 **11 个主题区域**（`src/world/zoneMap.js`）：
+整座海岛按项目划分为 **11 个主题区域**（`src/islands/coral/zoneMap.js`）：
 
 | 区域 | 说明 | 收费项目 |
 | --- | --- | --- |
@@ -60,10 +60,10 @@ npm test           # Node 自动化测试（逐晖航线/经济存档/极限运�
 | 摩托艇码头区 | 南侧海滩与木栈桥 · 起跑线 | 60 点 |
 | 逐晖航线起飞区 | 东侧外圈海滩 · 贴海穿环航线 | 80 点 |
 
-- **进入时才加载**：每个区域是独立加载单元。首次踏入某区域时，`src/world/zoneLoader.js` 才分阶段构建该区域的小径、棕榈与花丛、摊位/灯柱/导览牌、游乐设施模型、互动圆牌、金色海星与游客人群；已加载区域常驻，不会重复构建。开场只加载出生所在的入口集散区，其余区域在探索途中按需加载。
-- **统一风格的加载动效**：`src/ui/zoneLoaderUI.js` 为每个区域提供同一套复古票券风加载卡（区域图标、英文副标、说明、六步构建进度条与同心波纹/海雾背景）。已加载区域再次进入时播放同风格的快速掠过动效，不阻塞行走。左上角区域角标显示当前区域与 `已加载/总数`。
+- **进入时才加载**：每个区域是独立加载单元。首次踏入某区域时，`src/islands/coral/zoneLoader.js` 才分阶段构建该区域的小径、棕榈与花丛、摊位/灯柱/导览牌、游乐设施模型、互动圆牌、金色海星与游客人群；已加载区域常驻，不会重复构建。开场只加载出生所在的入口集散区，其余区域在探索途中按需加载。
+- **统一风格的加载动效**：`src/islands/coral/zoneLoaderUI.js` 为每个区域提供同一套复古票券风加载卡（区域图标、英文副标、说明、六步构建进度条与同心波纹/海雾背景）。已加载区域再次进入时播放同风格的快速掠过动效，不阻塞行走。左上角区域角标显示当前区域与 `已加载/总数`。
 - **区内自由探索与付费体验**：进入区域后自由步行/奔跑/环视；走到设施圆牌按 `E` 即可按区域项目点数规则体验（点数不足会被拒绝并抖动提示，`R` 可中途返回），奖励与记录照常结算。
-- **区域地图**：按 `M` 打开珊瑚湾游览地图（`src/ui/tourMap.js`），显示 11 个区域圈、玩家位置、当前/已加载/待探索状态与各项目完成度；入口导览板同步绘制区域划分并标注当前区域。`tests/zoneMap.test.mjs` 覆盖区域划分与完成度逻辑。
+- **区域地图**：按 `M` 打开珊瑚湾游览地图（`src/islands/coral/tourMap.js`），显示 11 个区域圈、玩家位置、当前/已加载/待探索状态与各项目完成度；入口导览板同步绘制区域划分并标注当前区域。`tests/zoneMap.test.mjs` 覆盖区域划分与完成度逻辑。
 
 ## 五岛世界（世界地图 + 海底隧道 + 四座主题岛）
 
@@ -86,13 +86,13 @@ npm test           # Node 自动化测试（逐晖航线/经济存档/极限运�
 
 ### 数据与实现
 
-- `src/world/islands/registry.js`：五岛注册表（主题、区域、体验项目、极限运动、价位、星图坐标），供星图/存档/测试共用。
-- `src/world/islands/fields.js`：四岛的确定性地形高度场与海岸半径函数（零 DOM 依赖）。
-- `src/world/islands/{emerald,cloudveil,dream,neon}.js`：每座岛的独立模型构建器（地形、海水、天空、主题建筑/地标、靶环/钢索/翼环/环道等）；`shared.js` 提供主题地形/海/天/步道等共用工具。
-- `src/world/islands/worldManager.js` + `module.js`：按需构建/挂载岛屿（进入时整岛加载）；`src/world/islands/tunnel.js`：五岛间 10 条直达航线数据与隧道潜行曲线。
-- `src/rides/tunnelScenery.js`：海底隧道过场场景（玻璃隧道、鱼群、珊瑚、气泡）与各岛隧道站模型；`src/visitor/extremeRides.js`：四项极限运动 + 隧道的第一人称控制器。
-- `src/rides/extremeSims.js`：四项极限运动零依赖纯逻辑（可在 Node 直接测试）；`src/rides/extremeHud.js`：统一极限运动 HUD 与结算卡；`src/rides/extremeShared.js`：岛屿原点与共享工具。
-- `src/ui/starMap.js`：世界星图浮层；`src/game/economy.js` 增加 `EXTREME_COSTS` 与 `projectCost()`；`src/game/state.js` 增加世界存档字段（`world.current/visited/projects/records/zones`）。
+- `src/shared/world/registry.js + 各岛 src/islands/<id>/meta.js`：五岛注册表（主题、区域、体验项目、极限运动、价位、星图坐标），供星图/存档/测试共用。
+- `src/shared/world/fields.js（聚合各岛 terrain.js）`：四岛的确定性地形高度场与海岸半径函数（零 DOM 依赖）。
+- `src/islands/{emerald,cloudveil,dream,neon}/builder.js`：每座岛的独立模型构建器（地形、海水、天空、主题建筑/地标、靶环/钢索/翼环/环道等）；`src/shared/island-kit/index.js` 提供主题地形/海/天/步道等共用工具。
+- `src/shared/world/worldManager.js` + `islandModule.js`：按需构建/挂载岛屿（进入时整岛加载）；`src/tunnel/routes.js`：五岛间 10 条直达航线数据与隧道潜行曲线。
+- `src/tunnel/scenery.js`：海底隧道过场场景（玻璃隧道、鱼群、珊瑚、气泡）与各岛隧道站模型；`各岛 `src/islands/<id>/sport.js` + `src/tunnel/ride.js``：四项极限运动 + 隧道的第一人称控制器。
+- `各岛 `src/islands/<id>/extreme.js`（聚合入口 `src/extreme/sims.js`）`：四项极限运动零依赖纯逻辑（可在 Node 直接测试）；`src/extreme/hud.js`：统一极限运动 HUD 与结算卡；`src/shared/world/origins.js`：岛屿原点与共享工具。
+- `src/tunnel/starMap.js`：世界星图浮层；`src/shared/game/economy.js` 增加 `EXTREME_COSTS` 与 `projectCost()`；`src/shared/game/state.js` 增加世界存档字段（`world.current/visited/projects/records/zones`）。
 - 自动化测试：`tests/extremeSims.test.mjs` 覆盖五岛注册表、隧道航线、四岛地形、四项极限运动可完成性与失败判定。
 
 ## 逐晖航线 · SUNWAKE（低空穿环）
@@ -108,62 +108,95 @@ npm test           # Node 自动化测试（逐晖航线/经济存档/极限运�
 - **随机化**：每局用新种子重新生成光环横向位置与红礁分布（金色日核放在 ±1.7–2.75 m 的偏侧位置，必须主动转向）；最高分与累计局数写入 `localStorage` 与冒险存档（`G.sunChase`）
 - **结算**：完成或坠毁后弹出结算卡（总分 / 用时 / 穿环 / 最高连击 / 日核 / 最高分），可「再来一局」或「返回园区」；按已支付点数体验后返回步行（不返还点数）
 
-实现拆成两层：`src/rides/sunChaseSim.js` 是零依赖纯逻辑（Node 可直接跑自动化测试），`src/rides/sunChase.js` 是 3D 呈现层（样条航线、环/礁/拱门对象池），`src/visitor/rides.js` 的 `createSunChaseRide` 是第一人称控制器，`src/rides/sunChaseHud.js` 自包含 HUD 与结算卡 DOM。
+实现拆成两层：`src/islands/coral/rides/sunChaseSim.js` 是零依赖纯逻辑（Node 可直接跑自动化测试），`src/islands/coral/rides/sunChase.js` 是 3D 呈现层（样条航线、环/礁/拱门对象池），`src/islands/coral/visitor/rides.js` 的 `createSunChaseRide` 是第一人称控制器，`src/islands/coral/rides/sunChaseHud.js` 自包含 HUD 与结算卡 DOM。
 
 ## 目录结构
+
+按「每座岛一套目录 + 公共底座 + 独立主题模块」组织：
 
 ```
 index.html              仅 canvas + 加载转圈（无任何界面文字）
 style.css               全屏画布、加载圈、触屏摇杆样式
 src/
+  config.js             调色板、太阳方向、时段参数等全局配置
   main.js               渲染器、第一人称主循环、开场/购票/骑乘切换、点数结算与触屏
-  game/
-    state.js            localStorage 冒险存档（点数、门票、设施记录）
-    economy.js          门票/设施消费/奖励点数配置
-    pointsHud.js        右上角点数角标
-    collectibles.js     12 颗发光金色海星（拾取动画 + 光环）
-    audio.js            轻量 WebAudio 合成音效
-  scene/
-    openingShot.js      开场全景推近镜头（纯 3D 曲线运动，可跳过）
-  config.js             调色板、太阳方向、时段参数
-  core/
-    rng.js              确定性随机数（每次打开布局一致）
-    materials.js        材质与贴图辅助
-  world/
-    layout.js           园区总平面（所有模块共享的坐标表）
-    zoneMap.js          11 个主题区域坐标/项目/完成度（分区地图数据）
-    zoneLoader.js       按区域分阶段构建与显隐（首次进入才加载）
-  ui/
-    zoneLoaderUI.js     统一票券风区域加载动效 + 当前区域角标
-    tourMap.js          珊瑚湾游览地图浮层（M 开关）
-    entrance.js         入口局部坐标系、验票围栏规则、售票处/出生点
-    entranceProps.js    售票亭、验票围栏、检票闸机
-    terrain.js          岛屿高度场、海岸线函数、地表程序化着色
-    sky.js              渐变天空 + 太阳光晕 + 动态云层着色器
-    water.js            海浪顶点位移 + 菲涅尔/浪花/浅滩渐变着色器
-    pathBuilder.js      Catmull-Rom 平滑小径网格与路缘石
-    paths.js            全部小径、中央广场铺装、花坛、三层喷泉（动态水柱）
-    palms.js            棕榈树（InstancedMesh）、灌木花丛、礁石
-    stalls.js           条纹圆锥顶帐篷、带遮阳篷与招牌的售货亭
-    props.js            园林灯、灯串、入口拱门、栈桥、灯塔、气球、长椅花箱、游客
-  rides/
-    coaster.js          样条轨道、双钢轨与脊梁、轨枕、支撑柱、站台、行驶的小火车
-    ferrisWheel.js      支架、轮盘、彩灯、16 个始终竖直的吊舱、登乘平台
-  races/
-    jetSkiRace.js       环岛摩托艇赛道、浮标/起跑拱门、6 辆摩托艇、尾迹与水花、比赛状态机
-  rides/
-    carouselPendulumShip.js  旋转木马、大摆锤、海盗船三座新游乐设施（模型、动画、物理摆动）
-    sunChase.js         逐晖航线 3D 层：贴海环形样条、光环/金环/红礁/起终点拱门对象池
-    sunChaseSim.js      逐晖航线纯逻辑：随机布局、穿环/冲刺/连击/机体/日核/计分（可 Node 测试）
-    sunChaseHud.js      逐晖航线 HUD、飘字、受击闪屏、结算卡、toast
-  visitor/
-    visitor.js          第一人称步行控制器（WASD/奔跑/环视/海岸与建筑碰撞）与园区交互点
-    interactables.js    交互点注册表（就近选择、E 触发）与 3D 圆形指示牌
-    rides.js            摩托艇 / 摩天轮 / 过山车 / 旋转木马 / 大摆锤 / 海盗船 / 逐晖航线 七套第一人称控制器 + 水花与速度线特效
-    textures.js         指示牌与提示条 Canvas 贴图
-  scene/
-    atmosphere.js       太阳/半球光/补光、阴影、雾、白天↔黄昏平滑过渡
-    buildWorld.js       场景装配与每帧更新列表
+
+  islands/              五座海岛各自的资源与代码
+    coral/              珊瑚湾 CORAL BAY（热带游乐场）
+      meta.js           岛屿元数据（区域/项目/价位/星图坐标）
+      terrain.js        地形高度场、海岸线函数、地表程序化着色
+      layout.js         园区总平面（所有珊瑚湾模块共享的坐标表）
+      entrance.js       入口局部坐标系、验票围栏规则、售票处/出生点
+      entranceProps.js  售票亭、验票围栏、检票闸机
+      markers.js        园区交互圆牌（设施登乘口、售票处、喷泉）
+      walkProfile.js    步行静态碰撞体、栈桥甲板高度配置
+      zoneMap.js        11 个主题区域坐标/项目/完成度（分区地图数据）
+      zoneLoader.js     按区域分阶段构建与显隐（首次进入才加载）
+      zoneLoaderUI.js   统一票券风区域加载动效 + 当前区域角标
+      tourMap.js        珊瑚湾游览地图浮层（M 开关）
+      collectibles.js   12 颗发光金色海星
+      surface.js        步行地表材质检测（脚步反馈）
+      openingShot.js    开场全景推近镜头（纯 3D 曲线运动，可跳过）
+      buildWorld.js     珊瑚湾场景装配（地形/天空/海面）
+      world/            珊瑚湾造景模块
+        sky.js / water.js  天空与海面着色器
+        paths.js        全部小径、中央广场铺装、花坛、三层喷泉
+        palms.js        棕榈树、灌木花丛、礁石
+        stalls.js       帐篷、售货亭
+        props.js        园林灯、灯串、入口拱门、栈桥、灯塔、气球、长椅花箱
+        crowd.js        游客人群与步态
+        wildlife.js     飞鸟/海洋生物等
+        guideBoard.js   入口园区导览板
+      rides/            珊瑚湾游乐设施
+        coaster.js              飞龙过山车
+        ferrisWheel.js          珊瑚之眼摩天轮
+        carouselPendulumShip.js 旋转木马、大摆锤、黑珍珠海盗船
+        sunChase.js             逐晖航线 3D 呈现层
+        sunChaseSim.js          逐晖航线纯逻辑（可 Node 测试）
+        sunChaseHud.js          逐晖航线 HUD 与结算卡
+      races/
+        jetSkiRace.js   环岛摩托艇大奖赛
+      visitor/
+        rides.js        珊瑚湾七套第一人称骑乘控制器
+    emerald/            翡翠原屿（自然风光）
+      meta.js / terrain.js / builder.js（造景） / extreme.js（飞索逻辑） / sport.js（飞索第一人称）
+    cloudveil/          云阙古洲（人文古迹）
+      meta.js / terrain.js / builder.js / extreme.js（走钢丝逻辑） / sport.js（走钢丝第一人称）
+    dream/              星梦浮岛（奇幻想象）
+      meta.js / terrain.js / builder.js / extreme.js（翼行逻辑） / sport.js（翼行第一人称）
+    neon/               霓虹环礁（科幻未来）
+      meta.js / terrain.js / builder.js / extreme.js（磁浮逻辑） / sport.js（磁浮第一人称）
+    themes.js           四岛主题配色与海岸着色器片段聚合
+
+  shared/               五岛共用能力
+    core/               确定性随机、2D 碰撞、材质/贴图、噪声、网格合并、路径采样
+    scene/              大气与时段、HDR 后期
+    game/               点数经济、存档、音效、环境音、点数 HUD
+    ui/                 设置面板
+    player/
+      visitor.js        第一人称步行控制器（地形/碰撞注入，与岛屿解耦）
+    world/
+      origins.js        五岛世界原点与局部/世界坐标换算
+      fields.js         四岛地形高度场聚合入口
+      registry.js       五岛注册表聚合入口（读取各岛 meta.js）
+      worldManager.js   按需构建/挂载/显隐各岛与海底隧道站
+      islandModule.js   单岛独立场景模块（构建/更新/释放）
+      interactables.js  通用交互点注册表与圆牌
+      textures.js       指示牌与提示条 Canvas 贴图
+    island-kit/
+      index.js          四岛共用造景工具（主题地形/海水/天空/步道/发光材质/标签贴图）
+
+  tunnel/               海底隧道（独立主题目录）
+    routes.js           五岛间 10 条直达航线数据与潜行曲线
+    scenery.js          隧道过场场景（玻璃管、鱼群、珊瑚、气泡）与各岛隧道站模型
+    starMap.js          世界星图浮层
+    ride.js             隧道第一人称乘坐控制器
+
+  extreme/              极限运动公共层（各岛具体实现位于 islands/<id>/）
+    simCommon.js        纯逻辑公共工具（无 THREE）
+    sims.js             四项极限运动纯逻辑聚合入口（供测试与控制器）
+    rideBase.js         第一人称控制器公共工具（按键/视角/结算）
+    hud.js              统一极限运动 HUD 与结算卡
 ```
 
 ## 实现要点

@@ -5,8 +5,7 @@ import { islandHeightAt } from './fields.js';
 /* ================================================================== */
 /*  单座主题岛的独立场景模块：区域构建 + 独立加载/卸载 + 交互标记        */
 /*  - createIslandModule(builder) 返回可挂到主场景的 island 对象         */
-/*  - 支持按需加载：built=false → ensureBuilt() 后才有 3D 模型           */
-/*  - 也可在进入时预加载（main 在乘隧道时调用 preloadIsland）            */
+/*  - 启动时构建全部主题岛，跳岛时只切换显隐                              */
 /* ================================================================== */
 
 const heightFns = {
@@ -87,7 +86,7 @@ export function createIslandModule(id, builder) {
       });
       built = null; root = null; inter = null; markers = [];
     },
-    // 删除区域渲染（区域按需释放时调用，不销毁模块数据）
+    // 兼容旧接口：移除区域渲染（岛屿常驻后不再按区域释放）
     removeArea(areaId) {
       const a = areaMap.get(areaId);
       if (a?.obj?.parent) a.obj.parent.remove(a.obj);
@@ -98,7 +97,7 @@ export function createIslandModule(id, builder) {
 // 占位：每个岛的独立区域对象另由 build 时挂在 group.userData.areas 中
 const areaMap = new Map();
 
-/** 四岛构建器映射（按需 import 由 loader 负责） */
+/** 四座主题岛构建器映射（启动时全部传入 worldManager） */
 export function registerIslandBuilders(builders) {
   return builders;
 }

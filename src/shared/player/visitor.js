@@ -82,7 +82,7 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
     return out;
   }
 
-  // 动态追加的碰撞体（棕榈树干、各区域建筑道具由 zoneLoader 在构建后注入）
+  // 动态追加的碰撞体（棕榈树干、建筑道具由 zoneLoader 在区域构建后注入）
   function addObstacles(list) {
     for (const o of normalizeColliders(list)) OBSTACLES.push(o);
   }

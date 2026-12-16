@@ -14,7 +14,7 @@ export function createIslandInteractables(scene, world, onAction, { zone = null,
   const markerUpdaters = [];
 
   function addMarker(cfg, action) {
-    // 区域懒加载：只创建属于本区域的交互圆牌
+    // 按区域创建属于本区域的交互圆牌
     if (zone && zoneIdAt(cfg.x, cfg.z) !== zone) return null;
     const m = createMarker({
       ...cfg,

@@ -207,7 +207,6 @@ export function createTourMap({ getState, getPlayer, getZoneInfo } = {}) {
       const done = isZoneDone(zn, G);
       const isActive = zn.id === activeZoneId;
       const isHere = zn.id === zi.current;
-      const isLoaded = zi.loaded ? zi.loaded.includes(zn.id) : false;
       const px = toX(zn.center.x), py = toY(zn.center.z);
       const rPx = Math.max(16, zn.radius * S);
       ctx.save();
@@ -218,21 +217,14 @@ export function createTourMap({ getState, getPlayer, getZoneInfo } = {}) {
       ctx.beginPath(); ctx.arc(px, py, rPx, 0, Math.PI * 2);
       ctx.fillStyle = isHere ? 'rgba(255,209,102,.30)' : (done ? 'rgba(58,138,86,.18)' : 'rgba(255,255,255,.26)'); ctx.fill();
       ctx.lineWidth = isHere ? 4 : (isActive ? 3 : 2);
-      ctx.strokeStyle = isHere ? '#c6431f' : (done ? 'rgba(47,125,75,.7)' : (isLoaded ? 'rgba(160,108,62,.85)' : 'rgba(160,108,62,.45)'));
-      ctx.setLineDash((done || isHere || isLoaded) ? [] : [5, 4]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = isHere ? '#c6431f' : (done ? 'rgba(47,125,75,.7)' : 'rgba(160,108,62,.85)');
+      ctx.stroke();
       if (isHere) {
         ctx.beginPath(); ctx.arc(px, py, rPx * 0.32, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(198,67,31,.9)'; ctx.fill();
         ctx.fillStyle = '#fffaf0'; ctx.font = 'bold 10px "PingFang SC",sans-serif';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText('当前', px, py + 1);
-      }
-      if (!isLoaded && zi.loaded) {
-        // 尚未加载的区域：淡色虚线，提示「进入时加载」
-        ctx.font = 'bold 9px "PingFang SC",sans-serif';
-        ctx.fillStyle = 'rgba(74,50,32,.55)';
-        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-        ctx.fillText('待探索', px - rPx * 0.4, py - rPx * 0.86);
       }
       ctx.font = 'bold 12px "PingFang SC","Hiragino Sans GB",sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -281,8 +273,7 @@ export function createTourMap({ getState, getPlayer, getZoneInfo } = {}) {
       <span class="tourmap__pill">设施 <b>${sum.ridesDone}</b>/${sum.totalRides}</span>
       <span class="tourmap__pill">区域 <b>${sum.zonesDone}</b>/${sum.totalZones}</span>
       <span class="tourmap__pill">海星 <b>${(G.collected || []).length}</b>/12</span>
-      ${G.ticket ? '<span class="tourmap__pill">🎫 已购票</span>' : '<span class="tourmap__pill">🎫 未购票</span>'}
-      <span class="tourmap__pill">分区加载 <b>${(getZoneInfo ? (getZoneInfo()?.loaded || []).length : 0)}</b>/${ZONES.length}</span>`;
+      ${G.ticket ? '<span class="tourmap__pill">🎫 已购票</span>' : '<span class="tourmap__pill">🎫 未购票</span>'}`;
   }
   function refresh() {
     if (!openState) return;

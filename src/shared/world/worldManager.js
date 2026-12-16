@@ -5,10 +5,15 @@ import { createMarker } from './interactables.js';
 
 /* ================================================================== */
 /*  五岛世界的运行时管理：                                                    */
-/*   - 珊瑚湾沿用主场景；四座新岛按需构建并挂到主场景各自的原点              */
-/*   - 新岛每个区域/项目是独立子组，进入时整岛完成加载                        */
+/*   - 珊瑚湾沿用主场景；四座新岛在启动时一次性全部构建并挂到各自原点        */
+/*   - 非当前岛屿只切换可见性，不再在跳岛时临时构建                          */
 /*   - 每条海底隧道站独立在五岛岸边                                          */
 /* ================================================================== */
+
+const nextFrame = () => new Promise((resolve) => {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+  else setTimeout(resolve, 0);
+});
 
 export function createWorldManager(scene, { builders, onTravelRequest } = {}) {
   const requestTravel = typeof onTravelRequest === 'function' ? onTravelRequest : () => {};
@@ -27,14 +32,14 @@ export function createWorldManager(scene, { builders, onTravelRequest } = {}) {
     scene.add(stations.coral.marker.group);
   }
 
-  // 四座新岛管理器（初始未构建 = 进入时才构建，符合「进入时完成加载」）
+  // 四座新岛管理器（启动时由 buildAll 一次性全部构建）
   for (const id of Object.keys(builders)) {
     islands[id] = createIslandModule(id, builders[id]);
   }
 
   function createStationMarker(islandId, x, y, z, color) {
     const m = createMarker({
-      key: `tunnel-${islandId}`, x, z, y, height: 2.9, radius: 3.2, signScale: 1.05,
+      key: `tunnel-${islandId}`, x, z, y, height: 2.9, radius: 4.3, signScale: 1.05,
       bg: '#0c2540', fg: '#d8f8ff', ring: color, icon: '🚇',
       title: '海底隧道', sub: '按 E 打开星图 · 跳岛',
     });
@@ -63,8 +68,25 @@ export function createWorldManager(scene, { builders, onTravelRequest } = {}) {
       mod.markers.push(marker);
       stations[id] = { ...gate, x: spot.x, y: spot.y, z: spot.z, localX: spot.localX, localZ: spot.localZ, marker };
       mod.data._gate = gate;
+      // 隧道站碰撞体并入岛屿障碍列表（局部坐标）
+      const gateCols = [
+        { t: 'c', x: spot.localX, z: spot.localZ, r: 3.35 },
+      ];
+      mod.data.colliders = [...(mod.data.colliders || []), ...gateCols];
+      mod.data._stationLocal = { x: spot.localX, z: spot.localZ, y: spot.y };
     }
     return mod;
+  }
+
+  /** 启动时一次性构建全部主题岛（非当前岛保持隐藏，跳岛时只切显隐） */
+  async function buildAll(onProgress) {
+    const ids = Object.keys(islands);
+    for (let i = 0; i < ids.length; i++) {
+      const mod = ensureIsland(ids[i]);
+      if (mod?.root) mod.root.visible = false;
+      if (onProgress) onProgress({ id: ids[i], completed: i + 1, total: ids.length });
+      if (i < ids.length - 1) await nextFrame();
+    }
   }
 
   return {
@@ -72,6 +94,7 @@ export function createWorldManager(scene, { builders, onTravelRequest } = {}) {
     stations,
     tunnelScenery,
     ensureIsland,
+    buildAll,
     getIsland(id) { return islands[id] || null; },
     isBuilt(id) { return id === 'coral' || !!islands[id]?.built; },
     update(t, dt, activeIsland, playerPos) {

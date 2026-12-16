@@ -276,6 +276,13 @@ starMap.onVisibilityChange = (open) => { onOverlayVisibilityChange(open); syncZo
   const stMarker = worldManager.stations.coral.marker;
   stMarker.onUse = () => onMarkerAction('tunnel-coral', 'tunnel');
   sharedInter.add(stMarker);
+  // 珊瑚湾隧道站（穹顶+下潜门框+圆牌立杆）加入步行碰撞
+  const cs = worldManager.stations.coral;
+  if (cs) {
+    visitor.addColliders?.([
+      { t: 'c', x: cs.x, z: cs.z, r: 3.35 },
+    ]);
+  }
 }
 // 海星门面：各区域的海星在区域加载时按所属区域创建（总数仍为 12）
 const collectibles = {

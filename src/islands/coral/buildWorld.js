@@ -4,8 +4,8 @@ import { createWater } from './world/water.js';
 
 /**
  * 组装珊瑚湾共享底座（地形 / 天空 / 海面）：
- *  - 具体的小径、植被、建筑、游乐设施、游客、导览与海星由 zoneLoader 按区域
- *    首次进入时懒加载并挂到场景；四座主题岛也各自在远处原点按需构建。
+ *  - 具体的小径、植被、建筑、游乐设施、游客、导览与海星由 zoneLoader 在启动时
+ *    一次性构建并挂到场景；四座主题岛也由 worldManager 在启动时全部构建。
  */
 export function buildWorld(scene) {
   const updatables = [];
