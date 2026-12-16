@@ -70,9 +70,8 @@ function buildPalmGeometry(seed) {
       const px = -sinA, pz = cosA; // 横向
       for (let s = 0; s <= seg; s++) {
         const t = s / seg;
-        // 羽片宽度轮廓：中段最宽，末端收尖；偶数段略收窄形成锯齿叶缘
-        const saw = s % 2 === 0 ? 1.0 : 0.8;
-        const w = (0.66 * Math.sin(Math.PI * Math.pow(t, 0.68)) + 0.025) * (s === 0 || s === seg ? 1 : saw);
+        // 叶片宽度轮廓：中段最宽，首尾收尖；用平滑曲线避免叶缘出现机械锯齿
+        const w = 0.66 * Math.sin(Math.PI * Math.pow(t, 0.68)) + 0.025;
         // 叶脉曲线：向上拱起后明显下垂
         const y = lift * t - droop * t * t * 1.5;
         const r = len * t;

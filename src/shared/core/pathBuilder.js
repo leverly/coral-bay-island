@@ -20,6 +20,13 @@ export function catmullRom2D(points, segments = 24) {
 /** 沿平滑折线构建一条扁平带状网格（小径） */
 export function buildRibbon(points, { halfWidth = 0.95, lift = 0.06, yAt = () => 0, material, edgeMaterial, uScale = 0.25 }) {
   const samples = points.map(([x, z]) => ({ x, z, y: yAt(x, z) }));
+  const widths = [];
+  let arc = 0;
+  for (let i = 0; i < samples.length; i++) {
+    if (i > 0) arc += Math.hypot(samples[i].x - samples[i - 1].x, samples[i].z - samples[i - 1].z);
+    // 宽度按弧长缓慢起伏（不能按采样点索引，否则采样加密时会变成高频锯齿）
+    widths.push(halfWidth * (0.93 + 0.07 * Math.sin(arc * 0.45 + 0.6)));
+  }
   const positions = [], normals = [], uvs = [], indices = [];
 
   for (let i = 0; i < samples.length; i++) {
@@ -30,7 +37,7 @@ export function buildRibbon(points, { halfWidth = 0.95, lift = 0.06, yAt = () =>
     const len = Math.hypot(tx, tz) || 1;
     tx /= len; tz /= len;
     const nx = -tz, nz = tx;
-    const w = halfWidth * (0.9 + 0.1 * Math.sin(i * 0.42 + 0.6));
+    const w = widths[i];
     for (const side of [-1, 1]) {
       const x = p.x + nx * w * side;
       const z = p.z + nz * w * side;
@@ -70,7 +77,7 @@ export function buildRibbon(points, { halfWidth = 0.95, lift = 0.06, yAt = () =>
         const len = Math.hypot(tx, tz) || 1;
         tx /= len; tz /= len;
         const nx = -tz, nz = tx;
-        const w = halfWidth * (0.9 + 0.1 * Math.sin(i * 0.42 + 0.6));
+        const w = widths[i];
         const cx = p.x + nx * (w + 0.02) * side;
         const cz = p.z + nz * (w + 0.02) * side;
         const cy = yAt(cx, cz) + lift;

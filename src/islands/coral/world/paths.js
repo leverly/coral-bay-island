@@ -67,28 +67,33 @@ export function createPaths({ zone = null } = {}) {
   } catch { /* 回退到原贴图 */ }
 
   const rawPaths = [LAYOUT.mainPath, ...Object.values(LAYOUT.paths)];
-  const allPaths = []; // 每项 { pts, isMain, key }
+  const allPaths = []; // 每项 { pts, isMain, key, sampled }
   for (let ri = 0; ri < rawPaths.length; ri++) {
     const raw = rawPaths[ri];
     const isMain = raw === LAYOUT.mainPath;
     const key = isMain ? 'mainPath' : Object.keys(LAYOUT.paths)[ri - 1];
-    if (!zone) { allPaths.push({ pts: raw, isMain, key }); continue; }
+    if (!zone) { allPaths.push({ pts: raw, isMain, key, sampled: false }); continue; }
     // 把一条跨区小径按所属区域切段，每段单独成带（相邻区域各自加载自己的路段）
+    // 注意：samplePath 结果已是平滑采样点，后续不可再采样一次，否则采样点间距过小会让路缘与宽度出现锯齿
     const sampled = samplePath(raw, 22);
     let run = [];
+    const flush = () => {
+      if (run.length >= 2) allPaths.push({ pts: run, isMain, key, sampled: true });
+      run = [];
+    };
     for (const pt of sampled) {
-      const pid = zoneIdAt(pt[0], pt[1]);
-      if (pid === zone) {
+      if (zoneIdAt(pt[0], pt[1]) === zone) {
         run.push(pt);
       } else if (run.length) {
-        if (run.length >= 2) allPaths.push({ pts: run, isMain, key });
-        run = [];
+        flush();
       }
     }
-    if (run.length >= 2) allPaths.push({ pts: run, isMain, key });
+    flush();
   }
   for (const item of allPaths) {
-    const pts = item.pts.length > 2 ? samplePath(item.pts, 22) : item.pts;
+    const pts = item.sampled ? item.pts : samplePath(item.pts, 22);
+    item.pts = pts;
+    item.sampled = true;
     const isMain = item.isMain;
     const ribbon = buildRibbon(pts, {
       halfWidth: isMain ? 1.15 : 0.92,
@@ -108,8 +113,9 @@ export function createPaths({ zone = null } = {}) {
   const dummy = new THREE.Object3D();
   let pi = 0;
   for (const item of allPaths) {
-    const pts = samplePath(item.pts, 12);
-    for (let i = 2; i < pts.length - 2 && pi < 120; i += 3) {
+    const pts = item.pts;
+    const stride = Math.max(1, Math.round(pts.length / 90));
+    for (let i = 2; i < pts.length - 2 && pi < 120; i += stride) {
       const [x, z] = pts[i];
       const [x2, z2] = pts[i + 1];
       const tx = x2 - x, tz = z2 - z;

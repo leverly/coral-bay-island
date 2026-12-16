@@ -180,8 +180,9 @@ export function createMarker({
       if (!on) return;
       ringMat.opacity = 0.3 + 0.4 * p;
       signMat.emissiveIntensity = 0.25 + 0.25 * p;
-      signPivot.position.y = height + 0.32 * signScale + Math.sin(t * 1.8 + phase) * 0.06;
-      signPivot.rotation.z = Math.sin(t * 1.1 + phase) * 0.03;
+      // 圆牌保持固定高度与垂直，不做上下晃动/摇摆（保留呼吸式发光与地面光圈提示）
+      signPivot.position.y = height + 0.32 * signScale;
+      signPivot.rotation.z = 0;
       if (extraUpdater) extraUpdater(t, dt => {});
     },
     /** 平滑转向面对玩家（每帧由 main 调用） */
