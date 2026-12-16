@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TAU } from '../../../config.js';
-import { heightAt, coastEdge } from '../terrain.js';
+import { heightAt, coastEdge, radialT } from '../terrain.js';
 import { createRng } from '../../../shared/core/rng.js';
 import { toon } from '../../../shared/core/materials.js';
 import { LAYOUT } from '../layout.js';
@@ -174,12 +174,12 @@ export function createPalms({ zone = null } = {}) {
   const spots = [];
 
   // 1) 环岛沙滩（避开水上栈桥与灯塔）
-  const beachCount = 56;
+  const beachCount = 74;
   for (let i = 0; i < beachCount; i++) {
     const a = (i / beachCount) * TAU + rng.range(-0.05, 0.05);
     const rt = rng.range(0.82, 0.93);
     // 从原点沿角度 a 向外找到 radialT = rt 的位置
-    let lo = 5, hi = 72;
+    let lo = 5, hi = 92;
     for (let k = 0; k < 22; k++) {
       const mid = (lo + hi) / 2;
       const x = Math.cos(a) * mid, z = Math.sin(a) * mid;
@@ -217,6 +217,13 @@ export function createPalms({ zone = null } = {}) {
     [-22.5, 20.0], [-12.0, 30.0], [-2.5, 33.2],
     // 新增陆地：东北开阔草地
     [17.5, -19.0], [22.5, -14.5], [26.5, -8.0], [12.5, -14.0],
+    // 西南漫游大草坪（外扩新陆地）
+    [-33.4, 18.2], [-28.8, 16.4], [-31.4, 12.6], [-36.0, 8.6], [-39.6, 12.6],
+    [-43.0, 18.0], [-42.0, 24.0], [-37.2, 27.2], [-30.6, 27.4], [-25.2, 24.0],
+    [-24.6, 17.6], [-25.8, 11.0], [-39.4, 5.8], [-44.2, 12.4], [-42.8, 20.4], [-34.6, 4.8],
+    // 东北花海草甸（外扩新陆地）
+    [15.0, -15.4], [19.2, -17.4], [25.6, -21.0], [28.8, -20.6], [23.8, -25.4],
+    [28.2, -25.8], [33.6, 2.6], [30.8, 8.8], [11.4, -14.4], [21.8, -19.6],
   ];
   for (const [x, z] of inner) {
     if (isReservedZone(x, z, 2.0)) continue;
@@ -225,6 +232,9 @@ export function createPalms({ zone = null } = {}) {
     if (distToPolyline(x, z, LAYOUT.pier) < 4.2) continue;
     if (distToPolyline(x, z, LAYOUT.paths.eastBeach) < 3.6) continue;
     if (distToPolyline(x, z, LAYOUT.paths.toLighthouse) < 3.4) continue;
+    if (distToPolyline(x, z, LAYOUT.paths.toWestMeadow) < 3.0) continue;
+    if (distToPolyline(x, z, LAYOUT.paths.westMeadow) < 3.0) continue;
+    if (distToPolyline(x, z, LAYOUT.paths.northMeadow) < 3.0) continue;
     spots.push({ x, z, s: rng.range(0.9, 1.3), v: rng.int(0, 2) });
   }
 
@@ -429,7 +439,18 @@ export function createShrubsAndRocks({ zone = null } = {}) {
     [27.8, -16.0, 1.0], [29.2, -14.6, 0.7],
     [36.8, -7.8, 1.2], [38.4, -6.0, 0.8],
   ];
-  const zoneRocks = zone ? beachRocks.filter(([x, z]) => zoneIdAt(x, z) === zone) : beachRocks;
+  // 外扩后部分原礁石已深入草坪：只保留仍贴水线的礁石，并沿新海岸线补一圈浅水礁石
+  const shorelineRocks = [
+    [-55.5, 37.3, 1.2], [-64.1, 31.9, 0.9], [-68.6, 24.4, 1.3], [-69.4, 15.6, 0.9],
+    [-67.7, 6.9, 1.2], [-65.1, -1.2, 0.8], [-63.0, -8.8, 1.3], [-61.3, -17.5, 0.9],
+    [42.3, -23.1, 1.2], [42.9, -30.6, 0.8], [42.6, -38.9, 1.2], [40.1, -46.5, 0.8],
+    [35.1, -52.3, 1.1], [28.4, -55.8, 0.8],
+  ];
+  const allRocks = [
+    ...beachRocks.filter(([x, z]) => radialT(x, z) > 0.93),
+    ...shorelineRocks,
+  ];
+  const zoneRocks = zone ? allRocks.filter(([x, z]) => zoneIdAt(x, z) === zone) : allRocks;
   const brIM = new THREE.InstancedMesh(
     new THREE.DodecahedronGeometry(1, 1),
     new THREE.MeshStandardMaterial({ color: '#8f959e', roughness: 0.95, flatShading: true }),

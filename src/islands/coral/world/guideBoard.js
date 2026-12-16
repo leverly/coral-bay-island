@@ -26,9 +26,9 @@ function makeMapTexture(completion = null, activeZone = null) {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // 坐标映射：世界 [-55,55] → 画布
-  const S = 8.4; // 像素/米
-  const cx = W / 2, cy = H / 2 + 24;
+  // 坐标映射：外扩后陆地约 x[-69,49] / z[-59,37]，整体居中放进画布
+  const S = 4.9; // 像素/米
+  const cx = W / 2 + 10 * S, cy = H / 2 + 10 * S;
   const toX = (x) => cx + x * S;
   const toY = (z) => cy + z * S;
 
@@ -129,6 +129,8 @@ function makeMapTexture(completion = null, activeZone = null) {
     [8.9, 30.6, '#f0b429', '⚡', '摩托艇'],
     [38.6, 13.0, '#0c6ea8', '🌅', '逐晖航线'],
     [LAYOUT.lighthouse.x, LAYOUT.lighthouse.z, '#e6483d', '🗼', '灯塔'],
+    [-33.8, 18.2, '#4caf6a', '🌿', '漫游草坪'],
+    [21.0, -13.6, '#f0a43a', '🌼', '花海草甸'],
   ];
   // 入口 / 售票
   const [bx, bz] = entranceToWorld(ADMISSION.booth.lx, ADMISSION.booth.lz);
@@ -184,10 +186,10 @@ function makeMapTexture(completion = null, activeZone = null) {
   ctx.fillStyle = '#3a2618';
   ctx.font = 'bold 40px "PingFang SC","Hiragino Sans GB",sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('珊瑚湾 · 园区导览', 38, 62);
+  ctx.fillText('珊瑚湾 · 园区导览', 72, 62);
   ctx.font = 'bold 16px "PingFang SC","Hiragino Sans GB",sans-serif';
   ctx.fillStyle = 'rgba(58,38,24,0.68)';
-  ctx.fillText('CORAL BAY PARK MAP', 40, 88);
+  ctx.fillText('CORAL BAY PARK MAP', 74, 88);
   // 右下角完成度
   ctx.font = 'bold 15px "PingFang SC","Hiragino Sans GB",sans-serif';
   ctx.fillStyle = 'rgba(58,38,24,0.78)';

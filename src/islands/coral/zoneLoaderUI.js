@@ -106,7 +106,7 @@ export function createZoneLoaderUI() {
       <div class="zload__bar"><i data-bar></i></div>
       <div class="zload__foot">
         <span class="zload__badge">珊瑚湾 · 全岛加载</span>
-        <span><b data-pct>0</b>% · <span data-zone-count>1 / 11</span></span>
+        <span><b data-pct>0</b>% · <span data-zone-count>1 / 13</span></span>
       </div>
     </div>
   `;
@@ -136,7 +136,7 @@ export function createZoneLoaderUI() {
   }
 
   /** 开始/更新一次加载动效：zone = ZONE_BY_ID 条目（或整体加载时的展示描述） */
-  function begin(zone, { zoneCount = 1, total = 11, quick = false, steps = null } = {}) {
+  function begin(zone, { zoneCount = 1, total = 13, quick = false, steps = null } = {}) {
     clearTimeout(closeTimer);
     currentId = zone.id;
     ico.textContent = zone.icon || '✦';
@@ -191,7 +191,7 @@ export function createZoneLoaderUI() {
   }
 
   /** 快速掠过：区域切换时的统一短动效（不阻塞行走） */
-  function pulse(zone, { zoneCount = 1, total = 11, holdMs = 620 } = {}) {
+  function pulse(zone, { zoneCount = 1, total = 13, holdMs = 620 } = {}) {
     begin(zone, { zoneCount, total, quick: true });
     setProgress(0.72, 3);
     for (let i = 0; i < stepNodes.length; i++) {
@@ -238,7 +238,7 @@ export function createZoneBadge() {
   let pulseTimer = 0;
   return {
     element: el,
-    set(zone, { index = 1, total = 11, show = true, pulse = true } = {}) {
+    set(zone, { index = 1, total = 13, show = true, pulse = true } = {}) {
       if (!zone) return;
       ico.textContent = zone.icon || '✦';
       ico.style.background = `radial-gradient(circle at 34% 30%, ${zone.accentSoft || '#ffe6a8'}, ${zone.accent || '#ff8a5b'} 72%, #7a3a1c 100%)`;

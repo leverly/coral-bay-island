@@ -15,6 +15,7 @@ import { createSunChase } from './rides/sunChase.js';
 import { createEntranceComplex } from './entranceProps.js';
 import { createGuideSetup } from './world/guideBoard.js';
 import { createWildlife } from './world/wildlife.js';
+import { createMeadowProps } from './world/meadow.js';
 import { createCollectibles } from './collectibles.js';
 import { createIslandInteractables } from './markers.js';
 import { ZONE_BY_ID, ZONE_IDS, zoneOfProject } from './zoneMap.js';
@@ -72,6 +73,7 @@ export function createZoneLoader({ scene, world, sharedInter, onMarkerAction, on
     push(rec.rides?.carousel);
     push(rec.rides?.pendulum);
     push(rec.rides?.ship);
+    push(rec.meadowProps);
     rec.colliders = list;
     return list;
   }
@@ -194,6 +196,12 @@ export function createZoneLoader({ scene, world, sharedInter, onMarkerAction, on
             b.rotation.x = Math.cos(t * 0.7 + d.phase * 0.6) * 0.06;
           }
         });
+      }
+      const meadowProps = createMeadowProps({ zone: zoneId });
+      if (meadowProps.children.length) {
+        track(rec.objects, meadowProps);
+        rec.meadowProps = meadowProps;
+        upd((t, dt) => meadowProps.userData.update(t, dt));
       }
       if (zoneId === 'lighthouse') {
         const lighthouse = createLighthouse({ zone: zoneId });

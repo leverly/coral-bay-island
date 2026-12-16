@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { woodTexture } from '../../../shared/core/materials.js';
 import { TAU } from '../../../config.js';
-import { heightAt } from '../terrain.js';
+import { heightAt, radialT } from '../terrain.js';
 import { createRng } from '../../../shared/core/rng.js';
 import { LAYOUT } from '../layout.js';
 import { catmullRom2D } from '../../../shared/core/pathBuilder.js';
@@ -103,6 +103,12 @@ export function createLamps({ zone = null } = {}) {
   ];
   for (const raw of [LAYOUT.mainPath, ...Object.values(LAYOUT.paths)]) {
     for (const p of pathSidePoints(raw, 5.0, 1.75, skip)) spots.push(p);
+  }
+  // 外扩大草坪的环线灯柱（间距更疏、更自然；落在草地台地内）
+  for (const raw of [LAYOUT.paths.toWestMeadow, LAYOUT.paths.westMeadow, LAYOUT.paths.northMeadow]) {
+    for (const [lx, lz] of pathSidePoints(raw, 7.5, 1.9, skip)) {
+      if (heightAt(lx, lz) > 0.45 && radialT(lx, lz) < 0.84) spots.push([lx, lz]);
+    }
   }
 
   // 摩天轮登乘平台旁
@@ -657,6 +663,8 @@ export function createBalloons({ zone = null } = {}) {
     [-9.6, -1.6], [-13.4, -5.6], [2.8, -8.2],
     // 新增外圈沙滩与海滨长廊的气球点
     [14.2, 29.0], [22.0, 26.6], [29.0, 21.6], [34.6, 16.4],
+    // 外扩大草坪上的气球簇
+    [-33.4, 18.6], [-36.6, 21.8], [-27.4, 18.2], [21.8, -19.6], [25.6, -14.4], [29.0, 4.8],
   ];
   const anchors = zone ? allAnchors.filter(([x, z]) => zoneIdAt(x, z) === zone) : allAnchors;
   const balloonGeo = new THREE.SphereGeometry(0.32, 14, 12);
