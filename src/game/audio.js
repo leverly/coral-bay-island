@@ -5,6 +5,12 @@
 export function createSfx() {
   let ctx = null;
   let master = null;
+  let volume = 1.0;
+  function setVolume(v) {
+    volume = Math.max(0, Math.min(1, v));
+    if (master && ctx) master.gain.value = 0.3 * volume;
+    if (ctx) unlock();
+  }
 
   function ensure() {
     if (ctx) return ctx;
@@ -13,7 +19,7 @@ export function createSfx() {
     try {
       ctx = new AC();
       master = ctx.createGain();
-      master.gain.value = 0.3;
+      master.gain.value = 0.3 * volume;
       master.connect(ctx.destination);
     } catch {
       ctx = null;
@@ -46,9 +52,25 @@ export function createSfx() {
 
   return {
     unlock,
+    setVolume,
     click() {
       unlock();
       tone(640, { dur: 0.07, type: 'triangle', vol: 0.22 });
+    },
+    deny() {
+      unlock();
+      tone(220, { dur: 0.12, type: 'square', vol: 0.18 });
+      tone(165, { dur: 0.18, type: 'square', vol: 0.18, at: 0.11 });
+    },
+    ticket() {
+      unlock();
+      tone(880, { dur: 0.08, type: 'triangle', vol: 0.28 });
+      tone(1174.66, { dur: 0.14, type: 'triangle', vol: 0.28, at: 0.07 });
+      tone(1567.98, { dur: 0.2, type: 'sine', vol: 0.24, at: 0.14 });
+    },
+    gate() {
+      unlock();
+      tone(300, { dur: 0.22, type: 'sawtooth', vol: 0.12, slide: 460 });
     },
     pickup() {
       unlock();

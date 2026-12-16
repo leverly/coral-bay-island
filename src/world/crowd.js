@@ -40,6 +40,13 @@ export function createCrowd() {
   for (const s of [-1, 1]) {
     obstacles.push([ent.x + Math.cos(ent.rot) * 2.6 * s, ent.z - Math.sin(ent.rot) * 2.6 * s, 0.7]);
   }
+  // 入口售票亭与售票牌
+  {
+    const bc = Math.cos(ent.rot), bs = Math.sin(ent.rot);
+    const bx = ent.x + (-3.3) * bc + 2.0 * bs;
+    const bz = ent.z - (-3.3) * bs + 2.0 * bc;
+    obstacles.push([bx, bz, 2.05]);
+  }
   // 交互圆牌（避免挡住玩家触发范围）
   for (const [mx, mz, r] of [[8.9, 30.6, 1.1], [38.6, 13.0, 1.1], [-17.75, 8.96, 1.1], [6.96, -0.77, 1.1], [6.4, 19.0, 1.05], [3.0, 8.5, 1.0]]) {
     obstacles.push([mx, mz, r]);
@@ -403,7 +410,7 @@ export function createCrowd() {
   const BUBBLE_POOL = 20;
   const bubbles = [];
   for (let i = 0; i < BUBBLE_POOL; i++) {
-    const material = new THREE.SpriteMaterial({ map: null, transparent: true, opacity: 0, depthWrite: false });
+    const material = new THREE.SpriteMaterial({ map: null, transparent: true, opacity: 0, depthWrite: false, toneMapped: true, color: 0xd8d2c4 });
     const sprite = new THREE.Sprite(material);
     sprite.visible = false;
     sprite.scale.set(1.55, 0.63, 1);

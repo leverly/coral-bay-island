@@ -14,39 +14,57 @@ export const PARK_Y = 1.05;
 /** 太阳方向（白天） */
 export const SUN_DIR = new THREE.Vector3(-0.46, 0.6, 0.52).normalize();
 
-/** 太阳方向（黄昏模式） */
-export const DUSK_SUN_DIR = new THREE.Vector3(-0.72, 0.24, 0.42).normalize();
+/** 太阳方向（黄金时刻：低太阳） */
+export const GOLDEN_SUN_DIR = new THREE.Vector3(-0.76, 0.255, 0.48).normalize();
+
+/** 太阳方向（黄昏：更低、偏暖紫） */
+export const DUSK_SUN_DIR = new THREE.Vector3(-0.82, 0.13, 0.42).normalize();
 
 export const PALETTE = {
-  // 白天
+  // 白天（晴空）
   day: {
     skyTop: '#1673d9',
     skyMid: '#4fb4f2',
     horizon: '#c4ebff',
-    deep: '#0a6aa6',
-    shallow: '#16c6c2',
-    lagoon: '#5df0d8',
+    deep: '#0a5f9e',
+    shallow: '#12a9c0',
+    lagoon: '#4fe6d2',
     sun: '#fff3d1',
-    sunIntensity: 3.1,
+    sunIntensity: 3.0,
     hemiSky: '#cfeeff',
     hemiGround: '#8fae86',
     hemiIntensity: 1.05,
     fog: '#c4e8ff',
   },
-  // 黄昏
-  dusk: {
-    skyTop: '#2f3a8f',
-    skyMid: '#b65d92',
-    horizon: '#ffc27a',
-    deep: '#244a8a',
-    shallow: '#4a86b8',
-    lagoon: '#8fd0d8',
+  // 黄金时刻（默认：低太阳、暖金天光）
+  golden: {
+    skyTop: '#244a9c',
+    skyMid: '#c96f8c',
+    horizon: '#ffb56e',
+    deep: '#0d4a7e',
+    shallow: '#1fa6b4',
+    lagoon: '#6fe4cf',
     sun: '#ffb066',
-    sunIntensity: 2.6,
-    hemiSky: '#ffc3a8',
-    hemiGround: '#6b6a8f',
-    hemiIntensity: 0.72,
-    fog: '#f7b98e',
+    sunIntensity: 2.9,
+    hemiSky: '#ffd0a8',
+    hemiGround: '#6e6484',
+    hemiIntensity: 0.78,
+    fog: '#f3b489',
+  },
+  // 黄昏（暮色）
+  dusk: {
+    skyTop: '#1d2054',
+    skyMid: '#8f4a86',
+    horizon: '#ff8a5c',
+    deep: '#16386a',
+    shallow: '#2f6f9a',
+    lagoon: '#5fa8bf',
+    sun: '#ff8a4d',
+    sunIntensity: 2.3,
+    hemiSky: '#c99ac8',
+    hemiGround: '#4f4a78',
+    hemiIntensity: 0.62,
+    fog: '#d98774',
   },
 };
 

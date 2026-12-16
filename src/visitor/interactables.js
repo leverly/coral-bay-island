@@ -140,6 +140,16 @@ export function createMarker({
       rim.position.y = sign.position.y;
       if (extraUpdater) extraUpdater(t, dt => {});
     },
+    /** 更新圆牌文字（重新生成贴图） */
+    setSign({ title = marker.title || '', sub = marker.sub || '', icon = marker.icon || '' } = {}) {
+      marker.title = title;
+      marker.sub = sub;
+      marker.icon = icon;
+      const tex = makeSignTexture({ bg, fg, title, sub, icon });
+      signMat.map = tex;
+      signMat.emissiveMap = tex;
+      signMat.needsUpdate = true;
+    },
   };
 
   return marker;

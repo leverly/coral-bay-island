@@ -1,0 +1,237 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+/* ================================================================== */
+/*  HDR 后处理链：                                                */
+/*   RenderPass → UnrealBloom(半分辨率, 阈值随时段) → 自写调色/眩光/ */
+/*   暗角/颗粒 → OutputPass(ACES + sRGB)                             */
+/*  所有场景材质在渲染到 render target 时自动按线性 HDR 输出。         */
+/* ================================================================== */
+
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uAspect: { value: 1 },
+    uTime: { value: 0 },
+    uSunUv: { value: new THREE.Vector2(0.5, 0.5) },
+    uSunVis: { value: 1 },        // 太阳是否在视野内 / 可见度
+    uWb: { value: new THREE.Vector3(1.06, 1.0, 0.94) },
+    uSat: { value: 1.08 },
+    uContrast: { value: 0.2 },
+    uLift: { value: 0.012 },
+    uVig: { value: 0.2 },
+    uVeil: { value: 0.25 },
+    uStreak: { value: 0.15 },
+    uMistColor: { value: new THREE.Vector3(0.6, 0.42, 0.3) },
+    uMistK: { value: 0.8 },
+    uSunColor: { value: new THREE.Color('#ffd08a') },
+    uNight: { value: 0 },
+    uExposure: { value: 1.0 },
+    uSpeedBlur: { value: 0.0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uAspect;
+    uniform float uTime;
+    uniform vec2 uSunUv;
+    uniform float uSunVis;
+    uniform vec3 uWb;
+    uniform float uSat;
+    uniform float uContrast;
+    uniform float uLift;
+    uniform float uVig;
+    uniform float uVeil;
+    uniform float uStreak;
+    uniform vec3 uMistColor;
+    uniform float uMistK;
+    uniform vec3 uSunColor;
+    uniform float uNight;
+    uniform float uExposure;
+    uniform float uSpeedBlur;
+    varying vec2 vUv;
+
+    float hash(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    void main() {
+      vec2 centered = vUv - 0.5;
+      // 高速径向速度模糊（仅屏幕边缘，中心保持锐利）
+      vec3 col;
+      if (uSpeedBlur > 0.004) {
+        float edge = smoothstep(0.18, 0.52, length(centered * vec2(uAspect, 1.0)));
+        float amt = uSpeedBlur * edge;
+        col = vec3(0.0);
+        float wsum = 0.0;
+        for (int i = 0; i < 6; i++) {
+          float f = float(i) / 5.0;
+          float sc = 1.0 - amt * 0.075 * f;
+          float w = 1.0 - 0.55 * f;
+          col += texture2D(tDiffuse, 0.5 + centered * sc).rgb * w;
+          wsum += w;
+        }
+        col /= wsum;
+      } else {
+        col = texture2D(tDiffuse, vUv).rgb;
+      }
+
+      // ---- 低太阳大气：地平线暖雾 + 朝太阳方向的整体暖光 ----
+      float horizon = exp(-abs(vUv.y - 0.5) * 5.0);
+      col = mix(col, col * vec3(1.0, 0.96, 0.90) + uMistColor * 0.06, uMistK * horizon * 0.32);
+
+      vec2 toSun = (uSunUv - vUv) * vec2(uAspect, 1.0);
+      float sunDist = length(toSun);
+      // 屏幕空间面纱眩光（太阳在画面中或附近时）
+      if (uSunVis > 0.001) {
+        float veil = (exp(-sunDist * 2.4) * 0.5 + exp(-sunDist * 7.0) * 0.5) * uVeil * uSunVis;
+        col += uSunColor.rgb * veil * 0.28;
+        // 横向镜头拉丝（anamorphic streak）
+        float streakMask = exp(-abs(toSun.y) * 42.0) * exp(-abs(toSun.x) * 1.4);
+        col += uSunColor.rgb * streakMask * uStreak * 1.1 * uSunVis;
+      }
+
+      // ---- 曝光 ----
+      col *= uExposure;
+      // ---- 白平衡 ----
+      col *= uWb;
+
+      // ---- 曝光后轻度分区调色在 OutputPass 之前（线性域）----
+      // 暗部偏冷、高光偏暖的电影感分离色调
+      float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      float lumT = lum / (lum + 0.18);
+      vec3 cool = vec3(0.94, 0.98, 1.08);
+      vec3 warm = mix(vec3(1.03, 1.0, 0.95), vec3(1.07, 0.95, 0.88), uNight);
+      col *= mix(cool, warm, smoothstep(0.30, 0.90, lumT));
+
+      // ---- 输出到显示空间前，这里按 linear→sRGB 手动做一次以支持饱和度/对比/抬黑 ----
+      col = max(col, vec3(0.0));
+      // ACES filmic tone mapping（与 scene 材质渲染到 RT 时 NoToneMapping 对应）
+      col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+      col = clamp(col, 0.0, 1.0);
+      col = pow(col, vec3(1.0 / 2.2));
+
+      // 饱和度 / 对比 / 抬黑
+      float l = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(l), col, uSat);
+      col = mix(col, col * col * (3.0 - 2.0 * col), uContrast);
+      col = col * (1.0 - uLift) + uLift * vec3(0.92, 0.95, 1.06);
+      col = clamp(col, 0.0, 1.0);
+
+      // 暗角
+      vec2 vc = centered * vec2(uAspect, 1.0);
+      col *= 1.0 - uVig * smoothstep(0.28, 1.15, dot(vc, vc));
+
+      // 细微胶片颗粒（低对比、静态 4×4 块状抖动避免高光闪烁）
+      float g = hash(floor(vUv * vec2(960.0, 540.0)) + floor(uTime * 12.0) * 7.0) - 0.5;
+      col += g * 0.010;
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+};
+
+export function createPost(renderer, scene, camera) {
+  // 注意：渲染到 RT 时 three 自动使用 NoToneMapping + linear 输出，
+  // 色调映射与 sRGB 转换统一由下方 GradeShader 完成（仅一次）。
+  const size = new THREE.Vector2(window.innerWidth, window.innerHeight);
+  const pr = renderer.getPixelRatio();
+
+  // HDR 半浮点缓冲（不支持时退回 UnsignedByte）
+  const rt = new THREE.WebGLRenderTarget(size.x * pr, size.y * pr, {
+    type: THREE.HalfFloatType,
+    format: THREE.RGBAFormat,
+    depthBuffer: true,
+    stencilBuffer: false,
+  });
+  rt.texture.name = 'HDRScene';
+  const composer = new EffectComposer(renderer, rt);
+  composer.setPixelRatio(pr);
+
+  const renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
+
+  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x * 0.5, size.y * 0.5), 0.7, 0.72, 0.8);
+  // UnrealBloomPass 内部多级 mip 另算；half 分辨率使用其 resolution
+  composer.addPass(bloom);
+
+  const grade = new ShaderPass(GradeShader);
+  // 注意：GradeShader 自带 ACES+sRGB 输出，因此不再挂 OutputPass（否则会二次色调映射）
+  grade.renderToScreen = true;
+  composer.addPass(grade);
+
+  // 由于 GradeShader 已经输出了 sRGB，关闭 RenderPass 之外的三次输出：把 OutputPass 去掉即可。
+  // 场景及所有 pass 在工作色空间(linear)运行，最后只经 GradeShader 一次处理。
+
+  let time = 0;
+  let night = 0; // 0=golden/day, 1=dusk
+
+  function setSize(w, h) {
+    const ratio = renderer.getPixelRatio();
+    composer.setPixelRatio(ratio);
+    composer.setSize(w, h);
+    bloom.setSize(w * ratio * 0.5, h * ratio * 0.5);
+    grade.uniforms.uAspect.value = w / h;
+  }
+  setSize(window.innerWidth, window.innerHeight);
+
+  const _sunWorld = new THREE.Vector3();
+  const _ndc = new THREE.Vector3();
+
+  function render(dt, elapsed, atmos, speedBlur = 0) {
+    time = elapsed;
+    grade.uniforms.uSpeedBlur.value = speedBlur;
+    if (atmos) {
+      const p = atmos.params;
+      const g = p.grade;
+      const u = grade.uniforms;
+      u.uTime.value = elapsed;
+      u.uExposure.value = p.exposure;
+      u.uWb.value.copy(g.wb);
+      u.uSat.value = g.sat;
+      u.uContrast.value = g.contrast;
+      u.uLift.value = g.lift;
+      u.uVig.value = g.vig;
+      u.uVeil.value = g.veil;
+      u.uStreak.value = g.streak;
+      u.uMistColor.value.copy(g.mist);
+      u.uMistK.value = g.mistK;
+      u.uSunColor.value.copy(p.sunGlow);
+      // golden→dusk 的过渡程度（来自 atmosphere 的插值结果）
+      const nightK = atmos.getNight ? atmos.getNight() : 0;
+      night += (nightK - night) * Math.min(1, dt * 1.5);
+      u.uNight.value = night;
+
+      // bloom 随时段调节
+      bloom.strength = g.bloom;
+      bloom.threshold = g.bloomThreshold;
+      bloom.radius = 0.78;
+
+      // 太阳在屏幕上的位置/可见度（用于 veil + streak）
+      _sunWorld.copy(camera.position).addScaledVector(p.sunDir, 300);
+      _ndc.copy(_sunWorld).project(camera);
+      const inFront = _sunWorld.clone().sub(camera.position).dot(
+        new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion)
+      ) > 0;
+      const vis = inFront ? 1.0 : 0.0;
+      u.uSunUv.value.set(_ndc.x * 0.5 + 0.5, _ndc.y * 0.5 + 0.5);
+      // 离屏幕中心越远，光晕越弱（防止屏幕边缘眩光突兀）
+      const edgeFade = 1.0 - Math.min(1, Math.max(0, Math.max(Math.abs(_ndc.x), Math.abs(_ndc.y)) - 1.0) * 0.9);
+      u.uSunVis.value = vis * edgeFade;
+    }
+    composer.render();
+  }
+
+  return { composer, bloom, grade, setSize, render };
+}

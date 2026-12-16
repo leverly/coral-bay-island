@@ -6,7 +6,10 @@ const STORAGE_KEY = 'coral-bay-adventure-v1';
 
 function fresh() {
   return {
-    coins: 0,
+    points: 300,      // 点数余额（购票、乘坐设施消耗点数）
+    ticket: false,    // 是否已购买门票（购票并验票后入园）
+    paidRides: 0,     // 已付费体验设施的次数
+    coins: 0,         // 旧版金币存档（保留兼容读取）
     stars: 0,
     rides: {},        // { jetski: true, wheel: true, ... }
     collected: [],    // 已收集金色海星索引
@@ -36,7 +39,13 @@ export function createGameState() {
           collected: Array.isArray(parsed.collected) ? [...new Set(parsed.collected)] : [],
           sunChase: { best: 0, runs: 0, bestCores: 0, ...(parsed.sunChase || {}) },
         };
-        hadSave = !!(data.coins || data.stars || data.collected.length || Object.keys(data.rides).length || data.greets || data.racePlayed);
+        // 旧存档（只有金币、没有点数）：把金币并入点数并保留
+        if (parsed.points === undefined) {
+          data.points = Math.max(0, Number(data.points) || 0) + (Number(parsed.coins) || 0);
+        }
+        data.points = Math.max(0, Math.round(Number(data.points) || 0));
+        data.ticket = !!data.ticket;
+        hadSave = !!(data.coins || data.points !== 300 || data.ticket || data.stars || data.collected.length || Object.keys(data.rides).length || data.greets || data.racePlayed);
       }
     }
   } catch {

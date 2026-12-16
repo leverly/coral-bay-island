@@ -3,6 +3,7 @@ import { heightAt } from '../world/terrain.js';
 import { samplePath } from '../world/pathBuilder.js';
 import { LAYOUT } from '../world/layout.js';
 import { createInteractables, createMarker } from './interactables.js';
+import { ADMISSION, entranceToWorld, getEntranceSpawn } from '../world/entrance.js';
 
 /* ================================================================== */
 /*  游客模式（第一人称步行）：WASD 移动、Shift 奔跑、鼠标环视            */
@@ -29,6 +30,7 @@ export function createVisitor() {
   visitor.pos.y = heightAt(visitor.pos.x, visitor.pos.z);
 
   const keys = new Set();
+  let lookScale = 1.0;
   const analog = { x: 0, y: 0 }; // 触屏摇杆：x 右、y 前
   let jumpVy = 0, jumpY = 0, grounded = true;
   let camRef = null;
@@ -44,13 +46,33 @@ export function createVisitor() {
   OBSTACLES.push([LAYOUT.plaza.x, LAYOUT.plaza.z, 2.65]); // 喷泉水池
   OBSTACLES.push([LAYOUT.wheel.x, LAYOUT.wheel.z, 4.55]); // 摩天轮平台
   OBSTACLES.push([LAYOUT.lighthouse.x, LAYOUT.lighthouse.z, 2.6]);
-  OBSTACLES.push([LAYOUT.entrance.x, LAYOUT.entrance.z, 0.6]);
-  OBSTACLES.push([LAYOUT.entrance.x + 2.2, LAYOUT.entrance.z + 1.6, 0.7]);
-  OBSTACLES.push([LAYOUT.entrance.x - 2.2, LAYOUT.entrance.z - 1.6, 0.7]);
+  // 入口拱门两根立柱（精确放到局部 ±2.6 处，拱门中间留空供通行）
+  for (const s of [-1, 1]) {
+    const [px, pz] = entranceToWorld(2.6 * s, 0);
+    OBSTACLES.push([px, pz, 0.55]);
+  }
   // 北岬新游乐区：旋转木马基座、大摆锤底座、海盗船水池
   OBSTACLES.push([LAYOUT.carousel.x, LAYOUT.carousel.z, 3.6]);
   OBSTACLES.push([LAYOUT.pendulum.x, LAYOUT.pendulum.z, 4.4]);
   OBSTACLES.push([LAYOUT.ship.x, LAYOUT.ship.z, 5.9]);
+  // 入口售票亭
+  {
+    const [bx, bz] = entranceToWorld(ADMISSION.booth.lx, ADMISSION.booth.lz);
+    OBSTACLES.push([bx, bz, ADMISSION.booth.radius]);
+  }
+
+  // 动态追加的障碍（棕榈树干等由 main 在构建世界后注入）
+  function addObstacles(list) {
+    if (!Array.isArray(list)) return;
+    for (const o of list) if (o && o.length >= 3) OBSTACLES.push(o);
+  }
+
+  // 可插拔的移动限制（如验票围栏）；返回 false 时该步不可走
+  let moveRule = null;
+  function setMoveRule(fn) { moveRule = fn; }
+  function stepAllowed(x0, z0, x1, z1) {
+    return !moveRule || moveRule(x0, z0, x1, z1);
+  }
 
   function canStand(x, z) {
     if (Math.hypot(x, z) > 78) return false;
@@ -94,9 +116,23 @@ export function createVisitor() {
     visitor.speed = 0;
   }
 
+  /** 立即把相机对齐当前步行视角（开场镜头接管用，不产生过渡） */
+  function snap(cam) {
+    const c = cam || visitor.camera || camRef;
+    if (!c) return;
+    const ground = heightAt(visitor.pos.x, visitor.pos.z);
+    c.position.set(visitor.pos.x, ground + VISITOR_EYE + jumpY, visitor.pos.z);
+    const cp = Math.cos(visitor.pitch), sp = Math.sin(visitor.pitch);
+    tmp.set(-Math.sin(visitor.yaw) * cp, sp, -Math.cos(visitor.yaw) * cp);
+    c.lookAt(c.position.x + tmp.x, c.position.y + tmp.y, c.position.z + tmp.z);
+  }
+
   function addLook(dx, dy) {
-    visitor.yaw -= dx * 0.0030;
-    visitor.pitch = clamp(visitor.pitch - dy * 0.0026, -1.1, 1.15);
+    visitor.yaw -= dx * 0.0030 * lookScale;
+    visitor.pitch = clamp(visitor.pitch - dy * 0.0026 * lookScale, -1.1, 1.15);
+  }
+  function setLookSensitivity(s) {
+    if (Number.isFinite(s) && s > 0.1) lookScale = Math.max(0.3, Math.min(2.5, s));
   }
 
   function attach(camera) {
@@ -135,12 +171,13 @@ export function createVisitor() {
     if (step > 0.0001) {
       const dx = wish.x * step;
       const dz = wish.z * step;
-      const nx = visitor.pos.x + dx, nz = visitor.pos.z + dz;
-      if (canStand(nx, nz)) {
+      const px = visitor.pos.x, pz = visitor.pos.z;
+      const nx = px + dx, nz = pz + dz;
+      if (canStand(nx, nz) && stepAllowed(px, pz, nx, nz)) {
         visitor.pos.x = nx; visitor.pos.z = nz;
-      } else if (canStand(nx, visitor.pos.z)) {
+      } else if (canStand(nx, pz) && stepAllowed(px, pz, nx, pz)) {
         visitor.pos.x = nx;
-      } else if (canStand(visitor.pos.x, nz)) {
+      } else if (canStand(px, nz) && stepAllowed(px, pz, px, nz)) {
         visitor.pos.z = nz;
       } else {
         visitor.speed *= 0.4;
@@ -167,8 +204,10 @@ export function createVisitor() {
     cam.rotateZ(sway * 0.35);
 
     const targetFov = 62 + (running && moving ? 6 : 0);
-    if (Math.abs(cam.fov - targetFov) > 0.05) {
+    const targetNear = 0.34;
+    if (Math.abs(cam.fov - targetFov) > 0.05 || Math.abs(cam.near - targetNear) > 0.02) {
       cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 6);
+      cam.near += (targetNear - cam.near) * Math.min(1, dt * 6);
       cam.updateProjectionMatrix();
     }
   }
@@ -182,7 +221,7 @@ export function createVisitor() {
   }
   function isJumping() { return !grounded; }
 
-  return { visitor, attach, setActive, update, teleport, canStand, setKey, clearKeys, addLook, setAnalog, jump, isJumping };
+  return { visitor, attach, setActive, update, teleport, snap, canStand, setMoveRule, addObstacles, setKey, clearKeys, addLook, setAnalog, jump, isJumping, setLookSensitivity, getJumpY: () => jumpY };
 }
 
 /* ================================================================== */
@@ -261,12 +300,16 @@ export function createIslandInteractables(scene, world, onAction) {
     title: '黑珍珠海盗船', sub: '按 E 登船出海',
   }, 'ship');
 
-  /* ---- 入口拱门地标 ---- */
-  addMarker({
-    key: 'arch', x: 6.4, z: 19.0, y: heightAt(6.4, 19.0), height: 2.4, radius: 2.4, signScale: 0.9,
-    bg: '#9b6bff', fg: '#fff8ea', ring: '#d4c4ff', icon: '👋',
-    title: '珊瑚湾乐园', sub: '欢迎来到热带海岛',
-  }, 'welcome');
+  /* ---- 入口售票处（拱门外侧沙滩，主小径旁） ---- */
+  {
+    const [tx, tz] = entranceToWorld(ADMISSION.ticketMarker.lx, ADMISSION.ticketMarker.lz);
+    const tm = addMarker({
+      key: 'ticket', x: tx, z: tz, y: heightAt(tx, tz), height: 2.4, radius: ADMISSION.ticketMarker.radius, signScale: 0.95,
+      bg: '#1c8f86', fg: '#fff8ea', ring: '#ffd166', icon: '🎫',
+      title: '售票处', sub: '100 点 · 按 E 购票',
+    }, 'ticket');
+    tm.dynamicSub = true;
+  }
 
   /* ---- 广场喷泉旁（氛围互动） ---- */
   addMarker({
@@ -308,7 +351,7 @@ export function computeCoasterEntry() {
   };
 }
 
-/** 步行初始位置（入口拱门外侧沙滩，面向岛内） */
+/** 步行初始位置（入口拱门外侧沙滩，面向拱门） */
 export function getVisitorSpawn() {
-  return { x: 18.6, z: 32.4, yaw: 0.42 };
+  return getEntranceSpawn();
 }

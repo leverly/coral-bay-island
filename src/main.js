@@ -8,6 +8,16 @@ import { createSunChaseHud } from './rides/sunChaseHud.js';
 import { createGameState } from './game/state.js';
 import { createCollectibles } from './game/collectibles.js';
 import { createSfx } from './game/audio.js';
+import { createPointsHud } from './game/pointsHud.js';
+import {
+  TICKET_PRICE, STARTING_POINTS, GIFT_MIN_POINTS, RIDE_COSTS,
+  STAR_POINTS, STAR_BONUS_ALL, GREET_POINTS,
+} from './game/economy.js';
+import { makeAdmissionRule } from './world/entrance.js';
+import { createOpeningShot } from './scene/openingShot.js';
+import { createPost } from './scene/post.js';
+import { createSettingsUI } from './ui/settingsUI.js';
+import { createCarpetFx } from './game/ambientAudio.js';
 
 /* ================================================================== */
 /*  渲染器                                                             */
@@ -37,7 +47,8 @@ camera.position.set(0, 40, 60);
 const world = buildWorld(scene);
 world.crowd.userData.camera = camera;
 const race = world.race;
-const atmosphere = createAtmosphere(scene, world.sky, world.water);
+const atmosphere = createAtmosphere(scene, world.sky, world.water, renderer);
+const post = createPost(renderer, scene, camera);
 
 scene.traverse((obj) => {
   if (obj.isPointLight) atmosphere.registerNightLight(obj, obj.intensity, 'light');
@@ -57,6 +68,9 @@ scene.traverse((obj) => {
 /* ================================================================== */
 const visitor = createVisitor();
 visitor.attach(camera);
+if (world.palms?.userData?.palmSpots) {
+  visitor.addObstacles?.(world.palms.userData.palmSpots.map((p) => [p.x, p.z, 0.34]));
+}
 const speedFx = createSpeedFx(scene);
 const jetRide = createJetSkiRide(race);
 const wheelRide = createWheelRide(world.wheel);
@@ -65,12 +79,14 @@ const carouselRide = createCarouselRide(world.carousel);
 const pendulumRide = createPendulumRide(world.pendulum);
 const shipRide = createShipRide(world.pirateShip);
 const sunChase = world.sunChase;
+sunChase.setDisplay(false);
 const sunRide = createSunChaseRide(sunChase);
 let sunBest = 0;
 let sunResultShown = false;
 const sunHud = createSunChaseHud({
   onRetry: () => {
     if (mode !== 'sunwake') return;
+    if (!chargeRide('sunwake')) return;
     sunResultShown = false;
     sunRide.retry();
     sunHud.hideCard();
@@ -82,14 +98,48 @@ sunHud.setCourseLen(sunChase.length);
 const interact = createIslandInteractables(scene, world, onMarkerAction);
 
 const sfx = createSfx();
+const ambient = createCarpetFx();
+const settingsUI = createSettingsUI({
+  atmosphere,
+  onVolume: (v) => sfx.setVolume?.(v),
+  onSensitivity: (v) => visitor.setLookSensitivity?.(v),
+  onQuality: (q) => { qualityLevel = q; applyQuality(); },
+});
 const gameState = createGameState();
 const G = gameState.data;
 const collectibles = createCollectibles(scene, G.collected, onStarPickup);
+const pointsHud = createPointsHud();
+const entranceComplex = world.entranceComplex;
+const openingShot = createOpeningShot();
+
+// 点数初始化：首次进入 300 点；若余额不足以买票，园方补足到 GIFT_MIN_POINTS，避免卡关
+if (!G.ticket) {
+  if (!(G.points > 0)) G.points = STARTING_POINTS;
+  if (G.points < GIFT_MIN_POINTS) G.points = GIFT_MIN_POINTS;
+}
+G.points = Math.max(0, Math.round(Number(G.points) || 0));
+gameState.save();
+pointsHud.set(G.points, G.ticket);
+
+// 验票围栏：未购票或不在闸口开口处不能穿入围栏线
+visitor.setMoveRule(makeAdmissionRule(() => !!G.ticket));
+
+function refreshEntryState(instant = true) {
+  pointsHud.set(G.points, G.ticket);
+  entranceComplex.setOpen(!!G.ticket, instant);
+  const ticketMarker = interact.inter.findByKey('ticket');
+  if (ticketMarker) {
+    if (G.ticket) ticketMarker.setSign({ title: '售票处', sub: '已购票 · 入园畅玩', icon: '🎫' });
+    else ticketMarker.setSign({ title: '售票处', sub: `${TICKET_PRICE} 点 · 按 E 购票`, icon: '🎫' });
+  }
+}
+refreshEntryState();
 
 /* ================================================================== */
 /*  模式：进入即第一人称步行                                            */
 /* ================================================================== */
-let mode = 'walk'; // walk | jetski | wheel | coaster | carousel | pendulum | ship
+let qualityLevel = 'high';
+let mode = 'opening'; // opening | walk | jetski | wheel | coaster | carousel | pendulum | ship | sunwake
 let enterBlend = null;
 let exitBlend = null;
 let coasterNotified = false;
@@ -110,17 +160,26 @@ function enterWalk(spawn = null) {
   if (isRideMode(mode)) endAnyRide(false);
   rideGoalDone.clear();
   coasterNotified = false;
+  const fromOpening = mode === 'opening' || mode === 'none';
   mode = 'walk';
   document.body.classList.add('mode-walk');
   document.body.classList.remove('mode-riding');
   visitor.setActive(true);
   const sp = spawn || getVisitorSpawn();
-  visitor.teleport(sp.x, sp.z, sp.yaw, 0);
+  visitor.teleport(sp.x, sp.z, sp.yaw, sp.pitch || 0);
   interact.setVisible(true);
   interact.inter.update(visitor.visitor.pos);
   camera.fov = 62;
   camera.updateProjectionMatrix();
-  beginBlend(0.6);
+  refreshEntryState();
+  pointsHud.show(true);
+  if (fromOpening) {
+    // 开场镜头最后一帧已与步行视角重合，直接接管，不做混合
+    visitor.snap(camera);
+    enterBlend = null;
+  } else {
+    beginBlend(0.6);
+  }
 }
 
 function endAnyRide(resetRace = true) {
@@ -137,8 +196,46 @@ function endAnyRide(resetRace = true) {
   speedFx.setState(0, false);
 }
 
+function buyTicket() {
+  if (G.ticket) {
+    sfx.click();
+    return true;
+  }
+  if (mode !== 'walk') return false;
+  if (G.points < TICKET_PRICE) {
+    sfx.deny();
+    pointsHud.flashFail();
+    return false;
+  }
+  G.points -= TICKET_PRICE;
+  G.ticket = true;
+  gameState.save();
+  sfx.ticket();
+  sfx.gate();
+  refreshEntryState(false);
+  pointsHud.pulseGain();
+  return true;
+}
+
+function chargeRide(kind) {
+  const cost = RIDE_COSTS[kind] || 0;
+  if (cost <= 0) return true;
+  if (G.points < cost) {
+    // 点数不足：拒绝登乘，角标抖动提示
+    sfx.deny();
+    pointsHud.flashFail();
+    return false;
+  }
+  G.points -= cost;
+  G.paidRides = (G.paidRides || 0) + 1;
+  gameState.save();
+  pointsHud.set(G.points, G.ticket);
+  return true;
+}
+
 function startRide(kind) {
   if (mode !== 'walk') return;
+  if (!chargeRide(kind)) return;
   rideGoalDone.delete(kind);
   coasterNotified = false;
   sfx.click();
@@ -206,7 +303,7 @@ function exitRideToWalk() {
   beginExitBlend(0.55);
 }
 
-/** 一轮设施体验完成：自动返回步行 + 结算金币 */
+/** 一轮设施体验完成：自动返回步行 */
 function finishRide(rideId) {
   if (rideGoalDone.has(rideId)) return;
   rideGoalDone.add(rideId);
@@ -216,7 +313,9 @@ function finishRide(rideId) {
 
 function onMarkerAction(key, action) {
   if (mode !== 'walk') return;
-  if (key === 'jetski' || key === 'wheel' || key === 'coaster' || key === 'carousel' || key === 'pendulum' || key === 'ship' || key === 'sunwake') {
+  if (key === 'ticket') {
+    buyTicket();
+  } else if (key === 'jetski' || key === 'wheel' || key === 'coaster' || key === 'carousel' || key === 'pendulum' || key === 'ship' || key === 'sunwake') {
     startRide(key);
   } else if (action === 'wish') {
     sfx.pickup();
@@ -226,29 +325,25 @@ function onMarkerAction(key, action) {
 /* ================================================================== */
 /*  游戏结算                                                            */
 /* ================================================================== */
-const RIDE_COINS = { coaster: 80, wheel: 60, carousel: 50, pendulum: 60, ship: 70, jetski: 120, sunwake: 150 };
-
 function completeRide(rideId) {
   sfx.reward();
-  if (!G.rides[rideId]) {
-    G.rides[rideId] = true;
-    G.coins += RIDE_COINS[rideId] || 50;
-  } else {
-    G.coins += 20;
-  }
+  if (!G.rides[rideId]) G.rides[rideId] = true;
   gameState.save();
+  pointsHud.set(G.points, G.ticket);
 }
 
 function onStarPickup(index) {
   if (G.collected.includes(index)) return;
   G.collected.push(index);
-  G.coins += 10;
+  G.points += STAR_POINTS;
   sfx.pickup();
   if (G.collected.length >= collectibles.total) {
-    G.coins += 150;
+    G.points += STAR_BONUS_ALL;
     sfx.collectAll();
   }
   gameState.save();
+  pointsHud.set(G.points, G.ticket);
+  pointsHud.pulseGain();
 }
 
 const greetedPeople = new WeakSet();
@@ -256,9 +351,10 @@ world.crowd.userData.onPlayerGreet = (person) => {
   if (person && greetedPeople.has(person)) return;
   if (person) greetedPeople.add(person);
   G.greets += 1;
-  G.coins += 5;
+  G.points += GREET_POINTS;
   sfx.click();
   gameState.save();
+  pointsHud.set(G.points, G.ticket);
 };
 
 /* ================================================================== */
@@ -267,6 +363,20 @@ world.crowd.userData.onPlayerGreet = (person) => {
 const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyP') {
+    settingsUI.toggle();
+    return;
+  }
+  if (e.code === 'KeyT' && mode !== 'opening') {
+    const name = atmosphere.cycleTime();
+    settingsUI.syncTime();
+    settingsUI.showToast(`时段：${atmosphere.getTimeLabel()}`);
+    return;
+  }
+  if (mode === 'opening') {
+    openingShot.skip();
+    return;
+  }
   if (e.code === 'KeyR') {
     if (isRideMode(mode)) exitRideToWalk();
     return;
@@ -323,6 +433,7 @@ function applyLook(dx, dy) {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (mode === 'opening') { openingShot.skip(); return; }
   if (!firstPersonActive()) return;
   if (e.pointerType === 'mouse' && e.button === 0 && document.pointerLockElement !== canvas) {
     // 桌面端：点击画面锁定鼠标，之后移动鼠标直接环视
@@ -410,7 +521,9 @@ function setupTouchUI() {
   joy.addEventListener('pointercancel', endJoy);
 
   document.getElementById('touch-act')?.addEventListener('click', () => {
-    if (mode === 'walk') {
+    if (mode === 'opening') {
+      openingShot.skip();
+    } else if (mode === 'walk') {
       if (interact.inter.getActive()) interact.inter.activate();
       else visitor.jump();
     } else if (isRideMode(mode)) {
@@ -431,6 +544,7 @@ function onResize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
+  post.setSize(w, h);
 }
 window.addEventListener('resize', onResize);
 
@@ -442,10 +556,12 @@ let lastTime = performance.now();
 const LEN = race.length;
 
 let lastTick = performance.now();
+let lastRawDt = 1 / 60;
 function animate() {
   requestAnimationFrame(animate);
   lastTick = performance.now();
   const now = performance.now();
+  lastRawDt = Math.min((now - lastTime) / 1000, 0.25);
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
   frame(dt);
@@ -454,6 +570,7 @@ function animate() {
 setInterval(() => {
   if (performance.now() - lastTick > 140) {
     const now = performance.now();
+    lastRawDt = Math.min((now - lastTime) / 1000, 0.25);
     const dt = Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
     frame(dt);
@@ -462,6 +579,17 @@ setInterval(() => {
 
 function frame(dt) {
   elapsed += dt;
+
+  if (mode === 'opening') {
+    for (const fn of world.updatables) fn(elapsed, dt);
+    // 开场全景推近镜头；加载遮罩消失后开始走时间（帧间隔用未截断的真实值，低帧率下也按真实时长完成）
+    const finished = openingShot.update(Math.max(dt, lastRawDt), camera);
+    atmosphere.update(dt, elapsed);
+    ambient.update(dt, elapsed, { mode: 'opening' });
+    post.render(dt, elapsed, atmosphere, 0);
+    if (finished) enterWalk();
+    return;
+  }
 
   if (mode !== 'walk') world.crowd.userData.playerActive = false;
   for (const fn of world.updatables) fn(elapsed, dt);
@@ -490,8 +618,8 @@ function frame(dt) {
         rideGoalDone.add('jetski');
         exitRideToWalk();
         completeRide('jetski');
-        if (G.bestPlace !== null && race.state.playerPlace < (prevPlace ?? 99)) { G.coins += 40; gameState.save(); }
-        else if (prevBest !== null && race.state.playerTime < prevBest) { G.coins += 30; gameState.save(); }
+        if (G.bestPlace !== null && race.state.playerPlace < (prevPlace ?? 99)) { G.points += 40; gameState.save(); pointsHud.set(G.points, G.ticket); }
+        else if (prevBest !== null && race.state.playerTime < prevBest) { G.points += 30; gameState.save(); pointsHud.set(G.points, G.ticket); }
       }
     }
   } else if (mode === 'wheel') {
@@ -605,7 +733,61 @@ function frame(dt) {
   _fxCamPos.copy(camera.position);
   speedFx.update(dt, elapsed, camera, (mode === 'jetski' && jetRide.state.phase === 'riding') || (mode === 'sunwake' && sunRide.state.phase === 'riding'));
 
-  renderer.render(scene, camera);
+  // 音效环境层 + 镜头体感
+  let speedBlur = 0;
+  if (mode === 'jetski' && jetRide.state.phase === 'riding') {
+    const sn = Math.min(1, jetRide.state.speedU / 0.33);
+    speedBlur = 0.25 + sn * 0.75 + (jetRide.state.nitroActive ? 0.35 : 0);
+    applyShake(dt, Math.min(1.2, 0.25 + sn * 0.9 + (jetRide.state.nitroActive ? 0.4 : 0)), 0);
+    ambient.update(dt, elapsed, { mode, speed: sn, nitro: jetRide.state.nitroActive });
+  } else if (mode === 'coaster' && coasterRide.state.phase === 'riding') {
+    const sn = Math.min(1, (coasterRide.state.speedKmh || 0) / 170);
+    speedBlur = 0.18 + sn * 0.72;
+    applyShake(dt, sn * 0.75, Math.sin(elapsed * 5.2) * 0.012 * sn);
+    ambient.update(dt, elapsed, { mode, speed: sn });
+  } else if (mode === 'sunwake' && sunRide.state.phase === 'riding') {
+    const sim = sunRide.sim();
+    const sn = sim ? Math.min(1, (sim.speed - 18) / 26) : 0;
+    speedBlur = 0.15 + sn * 0.7 + (sim && sim.boosting ? 0.35 : 0);
+    applyShake(dt, (sunRide.state.crashT || 0) * 1.6 + sn * 0.35, (sunRide.state.steerSmooth || 0) * 0.012);
+    ambient.update(dt, elapsed, { mode, speed: sn, boost: sim && (sim.boosting || sim.freeBoost > 0) });
+  } else if (mode === 'pendulum' || mode === 'ship') {
+    const excite = (mode === 'pendulum' ? pendulumRide.state.excite : shipRide.state.excite) || 0;
+    speedBlur = excite * 0.22;
+    applyShake(dt, excite * 0.5, 0);
+    ambient.update(dt, elapsed, { mode, speed: excite });
+  } else if (mode === 'walk') {
+    const sp = Math.min(1, visitor.visitor.speed / 11.5);
+    speedBlur = sp > 0.75 ? (sp - 0.75) * 0.35 : 0;
+    applyShake(dt, sp * 0.14 + Math.abs(visitor.getJumpY?.() || 0) * 0.05, 0);
+    ambient.update(dt, elapsed, { mode: 'walk', speed: sp, running: visitor.running });
+  } else if (mode === 'wheel' || mode === 'carousel') {
+    applyShake(dt, 0.04, 0);
+    ambient.update(dt, elapsed, { mode, speed: 0.2 });
+  } else {
+    ambient.update(dt, elapsed, { mode });
+  }
+
+  post.render(dt, elapsed, atmosphere, speedBlur);
+}
+
+/* 镜头震动：每帧叠加在原相机位置上（相机位置已由各模式重算，不会累积） */
+let shakeTime = 0;
+let shakeRoll = 0;
+function applyShake(dt, amp, rollTarget) {
+  shakeTime += dt;
+  const a = Math.max(0, Math.min(1.4, amp));
+  if (a > 0.001) {
+    const sx = (Math.sin(shakeTime * 31.7) + Math.sin(shakeTime * 47.3 + 1.7)) * 0.5;
+    const sy = (Math.sin(shakeTime * 39.1 + 0.6) + Math.sin(shakeTime * 53.9)) * 0.5;
+    camera.position.x += sx * 0.006 * a;
+    camera.position.y += sy * 0.005 * a;
+    camera.rotateZ(Math.sin(shakeTime * 23.0) * 0.0022 * a);
+  }
+  if (rollTarget) {
+    shakeRoll += (rollTarget - shakeRoll) * Math.min(1, dt * 5);
+    camera.rotateZ(shakeRoll);
+  }
 }
 
 const _fxPos = new THREE.Vector3();
@@ -617,7 +799,9 @@ const _fxCamPos = new THREE.Vector3();
 /*  启动                                                               */
 /* ================================================================== */
 setupTouchUI();
-enterWalk();
+interact.setVisible(false);
+world.crowd.userData.playerActive = false;
+openingShot.poseInitial(camera);
 animate();
 
 // 首帧渲染后移除加载圈；用定时器兜底，避免后台标签页 rAF 暂停时遮罩一直停留
@@ -631,16 +815,28 @@ function finishLoading() {
     setTimeout(() => loading.remove(), 800);
   }
   window.__PARK_READY__ = true;
+  // 加载遮罩淡出后再启动开场全景镜头，避免推近前半段被遮住
+  setTimeout(() => {
+    if (mode === 'opening' && !openingShot.done) openingShot.begin();
+  }, 420);
 }
 requestAnimationFrame(() => requestAnimationFrame(finishLoading));
 setTimeout(finishLoading, 1400);
 
+// 画质档：低档关闭泛光与高 DPR
+function applyQuality() {
+  const low = qualityLevel === 'low';
+  renderer.setPixelRatio(low ? Math.min(window.devicePixelRatio, 1) : Math.min(window.devicePixelRatio, 2));
+  post.bloom.enabled = !low;
+  onResize();
+}
+
 window.__park = {
-  scene, camera, renderer, world, race, atmosphere, THREE,
+  scene, camera, renderer, world, race, atmosphere, post, ambient, settingsUI, THREE,
   visitor, jetRide, wheelRide, coasterRide, carouselRide, pendulumRide, shipRide, interact, speedFx,
   sunChase, sunRide, sunHud,
-  enterWalk, exitRideToWalk, startRide,
-  game: { G, collectibles, completeRide, getState: () => gameState },
+  enterWalk, exitRideToWalk, startRide, buyTicket, openingShot,
+  game: { G, collectibles, completeRide, getState: () => gameState, pointsHud, RIDE_COSTS, TICKET_PRICE },
   getMode: () => mode,
   stepFrames: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) frame(dt); },
 };

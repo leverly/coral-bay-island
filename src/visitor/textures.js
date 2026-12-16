@@ -48,7 +48,14 @@ export function makeSignTexture({ bg = '#ff6b5e', fg = '#fff8ea', border = '#fff
   ctx.fillStyle = fg;
   ctx.fillText(title, w / 2, icon ? h * 0.66 : sub ? h * 0.44 : h * 0.52);
   if (sub) {
-    ctx.font = `600 ${Math.round(h * 0.09)}px "PingFang SC", "Hiragino Sans GB", sans-serif`;
+    let fs = Math.round(h * 0.09);
+    ctx.font = `600 ${fs}px "PingFang SC", "Hiragino Sans GB", sans-serif`;
+    // 文字过长时自动缩小，保证在圆牌内完整显示
+    const maxW = w * 0.78;
+    while (fs > 11 && ctx.measureText(sub).width > maxW) {
+      fs -= 1;
+      ctx.font = `600 ${fs}px "PingFang SC", "Hiragino Sans GB", sans-serif`;
+    }
     ctx.fillStyle = fg;
     ctx.globalAlpha = 0.88;
     ctx.fillText(sub, w / 2, icon ? h * 0.82 : h * 0.68);

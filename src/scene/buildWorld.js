@@ -20,6 +20,7 @@ import { createCoaster } from '../rides/coaster.js';
 import { createJetSkiRace } from '../races/jetSkiRace.js';
 import { createCarousel, createPendulum, createPirateShip } from '../rides/carouselPendulumShip.js';
 import { createSunChase } from '../rides/sunChase.js';
+import { createEntranceComplex } from '../world/entranceProps.js';
 
 /**
  * 组装整个海岛场景，返回所有可更新对象的集合。
@@ -52,6 +53,7 @@ export function buildWorld(scene) {
   // ---- 植被 ----
   const palms = createPalms();
   add(palms);
+  if (palms.userData.updateWind) updatables.push((t) => palms.userData.updateWind(t));
   const shrubs = createShrubsAndRocks();
   add(shrubs);
 
@@ -75,6 +77,11 @@ export function buildWorld(scene) {
 
   const arch = createEntranceArch();
   add(arch);
+
+  // ---- 入口建筑群：售票亭 + 验票围栏 + 闸机 ----
+  const entranceComplex = createEntranceComplex();
+  add(entranceComplex.group);
+  updatables.push((t, dt) => entranceComplex.update(t, dt));
 
   const pier = createPier();
   add(pier);
@@ -143,8 +150,10 @@ export function buildWorld(scene) {
 
   return {
     updatables,
+    entranceComplex,
     sunChase,
     terrain,
+    palms,
     sky,
     water,
     coaster,

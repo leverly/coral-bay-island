@@ -237,6 +237,8 @@ export function createSunChase() {
   let layout = buildLayout(LEN, seed);
   let state = null;
   let running = false;
+  // 非游玩状态下隐藏航线环/礁，避免俯瞰与日常漫步时外海出现散落彩点
+  let display = false;
 
   function readSeed() {
     try {
@@ -264,7 +266,7 @@ export function createSunChase() {
       curve.getTangentAt(u, tan).normalize();
       const right = new THREE.Vector3().crossVectors(tan, UP).normalize();
       vis.pos.copy(p).addScaledVector(right, g.lane);
-      vis.group.visible = true;
+      vis.group.visible = display;
       vis.group.position.copy(vis.pos);
       vis.group.lookAt(vis.pos.clone().add(tan));
       vis.group.scale.setScalar(1);
@@ -283,7 +285,7 @@ export function createSunChase() {
       const vis = reefVis[i];
       if (!h) { vis.group.visible = false; continue; }
       pointAt(h.at, h.lane, vis.pos);
-      vis.group.visible = true;
+      vis.group.visible = display;
       vis.group.position.copy(vis.pos);
       vis.group.position.y = vis.pos.y + 0.1;
       vis.group.scale.setScalar(1);
@@ -292,7 +294,14 @@ export function createSunChase() {
     }
   }
 
+  function setDisplay(v) {
+    display = !!v;
+    arch.group.visible = display;
+    applyLayout();
+  }
+
   function beginRun() {
+    display = true;
     layout = buildLayout(LEN, nextSeed());
     applyLayout();
     state = createRun(layout);
@@ -302,6 +311,7 @@ export function createSunChase() {
 
   function endRun() {
     running = false;
+    display = false;
     resetLayout(layout);
     applyLayout();
   }
@@ -312,6 +322,7 @@ export function createSunChase() {
     // 起终点环呼吸
     arch.ringMat.emissiveIntensity = 0.95 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.2));
     arch.ring.rotation.z = t * 0.25;
+    if (!display) return;
 
     for (let i = 0; i < gateVis.length; i++) {
       const vis = gateVis[i];
@@ -391,6 +402,7 @@ export function createSunChase() {
     get running() { return running; },
     beginRun,
     endRun,
+    setDisplay,
     update,
     pointAt,
     poseAt,

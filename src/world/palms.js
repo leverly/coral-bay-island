@@ -125,17 +125,47 @@ export function createPalms() {
 
   const trunkMat = toon('#a9784f', { roughness: 0.9 });
   const trunkTopMat = toon('#8f623d', { roughness: 0.92 });
+  // 棕榈叶：带一点透光感（低强度暖色 emissive）与高光，逆光下不再是一整块死绿
   const leafMat = new THREE.MeshStandardMaterial({
-    color: '#3fae56',
-    roughness: 0.78,
+    color: '#48b45c',
+    roughness: 0.62,
+    metalness: 0.0,
+    emissive: '#2f6a1e',
+    emissiveIntensity: 0.35,
     side: THREE.DoubleSide,
     flatShading: false,
   });
   const leafMat2 = new THREE.MeshStandardMaterial({
-    color: '#59c463',
-    roughness: 0.8,
+    color: '#6ccb6a',
+    roughness: 0.66,
+    metalness: 0.0,
+    emissive: '#3d7a24',
+    emissiveIntensity: 0.32,
     side: THREE.DoubleSide,
   });
+  // 叶片轻摆（共享时间 uniform，顶点级风动）
+  const windUniform = { value: 0 };
+  const coatLeaf = (mat) => {
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uLeafWind = windUniform;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <common>',
+        '#include <common>\nuniform float uLeafWind;'
+      ).replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         #ifdef USE_INSTANCING
+           float leafH = clamp((position.y - 3.4) * 0.38, 0.0, 1.0);
+           float ph = instanceMatrix[3].x * 0.35 + instanceMatrix[3].z * 0.27;
+           transformed.x += sin(uLeafWind * 1.4 + ph + leafH * 5.0) * 0.09 * leafH;
+           transformed.z += cos(uLeafWind * 1.1 + ph * 1.3 + leafH * 4.0) * 0.07 * leafH;
+         #endif`
+      );
+    };
+    mat.customProgramCacheKey = () => 'palm-leaf-wind';
+  };
+  coatLeaf(leafMat);
+  coatLeaf(leafMat2);
   const nutMat = toon('#6d4a2f', { roughness: 0.8 });
   const heartMat = toon('#7aa63f', { roughness: 0.85 });
 
@@ -237,6 +267,7 @@ export function createPalms() {
   // 记录树的位置用于其他物体避让
   group.userData.palmSpots = spots;
   group.userData.palmHeight = 5.2;
+  group.userData.updateWind = (t) => { windUniform.value = t; };
   return group;
 }
 

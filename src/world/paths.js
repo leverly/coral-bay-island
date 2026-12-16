@@ -14,13 +14,55 @@ export function createPaths() {
 
   const edgeMat = new THREE.MeshStandardMaterial({ color: '#cb9f66', roughness: 0.92 });
   const stoneMat = new THREE.MeshStandardMaterial({
-    color: '#f2d9a6',
-    roughness: 0.88,
+    color: '#e2c9a0',
+    roughness: 0.82,
   });
   // 细碎的石板缝纹理
   const stoneTex = makePavingTexture();
-  stoneMat.map = stoneTex;
-  stoneMat.color.set('#ffffff');
+  stoneTex.colorSpace = THREE.SRGBColorSpace;
+  stoneTex.wrapS = stoneTex.wrapT = THREE.RepeatWrapping;
+  stoneTex.anisotropy = 8;
+  // 程序化暗礁斑驳：在原有铺装贴图上叠加明暗/色相变化与路缘污渍，避免大片死米色
+  try {
+    const srcCanvas = stoneTex.image;
+    const c = document.createElement('canvas');
+    c.width = srcCanvas.width; c.height = srcCanvas.height;
+    const g = c.getContext('2d');
+    g.drawImage(srcCanvas, 0, 0);
+    const W = c.width, H = c.height;
+    // 大尺度色斑
+    for (let i = 0; i < 70; i++) {
+      const x = Math.random() * W, y = Math.random() * H, r = 20 + Math.random() * 90;
+      const grd = g.createRadialGradient(x, y, 0, x, y, r);
+      const warm = Math.random() > 0.5;
+      grd.addColorStop(0, warm ? 'rgba(150,112,70,0.16)' : 'rgba(255,236,200,0.20)');
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grd;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    // 细碎砂粒/磨损点
+    for (let i = 0; i < 2600; i++) {
+      const x = Math.random() * W, y = Math.random() * H;
+      const a = 0.05 + Math.random() * 0.10;
+      g.fillStyle = Math.random() > 0.45 ? `rgba(96,72,44,${a})` : `rgba(255,245,220,${a})`;
+      const s = 1 + Math.random() * 2.4;
+      g.fillRect(x, y, s, s);
+    }
+    // 砖缝淡噪
+    g.globalAlpha = 0.07;
+    for (let i = 0; i < W; i += 3) {
+      g.fillStyle = Math.random() > 0.5 ? '#5b4128' : '#fff4d8';
+      g.fillRect(0, i, W, 1);
+    }
+    g.globalAlpha = 1;
+    const better = new THREE.CanvasTexture(c);
+    better.colorSpace = THREE.SRGBColorSpace;
+    better.wrapS = better.wrapT = THREE.RepeatWrapping;
+    better.anisotropy = 8;
+    better.needsUpdate = true;
+    stoneTex.dispose();
+    stoneMat.map = better;
+  } catch { /* 回退到原贴图 */ }
 
   const allPaths = [LAYOUT.mainPath, ...Object.values(LAYOUT.paths)];
   for (const raw of allPaths) {
