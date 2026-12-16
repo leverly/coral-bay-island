@@ -2,13 +2,12 @@ import * as THREE from 'three';
 import { TAU } from '../config.js';
 import { heightAt } from './terrain.js';
 import { LAYOUT } from './layout.js';
-import { zoneIdAt } from './zoneMap.js';
 
 /* ================================================================== */
 /*  轻量环境动态：盘旋海鸥 + 花丛/广场蝴蝶（纯几何，无贴图，低成本）       */
 /* ================================================================== */
 
-export function createWildlife({ zone = null } = {}) {
+export function createWildlife() {
   const group = new THREE.Group();
   group.name = 'wildlife';
 
@@ -21,9 +20,7 @@ export function createWildlife({ zone = null } = {}) {
   const bodyGeo = new THREE.SphereGeometry(0.09, 8, 6);
   bodyGeo.scale(0.7, 0.6, 1.6);
   const bodyMat = new THREE.MeshStandardMaterial({ color: '#ded8c8', roughness: 0.9 });
-  const gullZones = new Set(['arrival', 'lighthouse', 'east', 'harbor', 'wheel']);
-  const buildGulls = !zone || gullZones.has(zone);
-  for (let i = 0; i < (buildGulls ? 8 : 0); i++) {
+  for (let i = 0; i < 8; i++) {
     const g = new THREE.Group();
     const body = new THREE.Mesh(bodyGeo, bodyMat);
     g.add(body);
@@ -62,7 +59,6 @@ export function createWildlife({ zone = null } = {}) {
   wingGeoB2.rotateX(Math.PI * 0.5);
   for (let i = 0; i < spots.length; i++) {
     const [x, z] = spots[i];
-    if (zone && zoneIdAt(x, z) !== zone) continue;
     const gy = heightAt(x, z);
     const col = bfColors[i % bfColors.length];
     const mat = new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.95 });
