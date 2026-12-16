@@ -1,0 +1,347 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { TAU } from '../config.js';
+import { heightAt, coastEdge } from './terrain.js';
+import { createRng } from '../core/rng.js';
+import { toon } from '../core/materials.js';
+import { LAYOUT } from './layout.js';
+import { samplePath } from './pathBuilder.js';
+
+/* ------------------------------------------------------------------ */
+/*  棕榈树：弯曲树干（带环纹）+ 棕榈叶，支持共享几何的 InstancedMesh   */
+/* ------------------------------------------------------------------ */
+
+function buildPalmGeometry(seed) {
+  const rng = createRng(seed);
+  const trunkParts = [];
+  const leafParts = [];
+  const nutParts = [];
+
+  // 树干：由多个略微错位的圆柱段组成（先朝 +y）
+  const segs = 7;
+  const totalH = 5.2;
+  const lean = rng.range(0.35, 0.9);
+  const leanAng = rng() * TAU;
+  for (let i = 0; i < segs; i++) {
+    const t = i / segs;
+    const r0 = 0.3 - 0.19 * t;
+    const r1 = 0.3 - 0.19 * (t + 1 / segs);
+    const h = totalH / segs;
+    const g = new THREE.CylinderGeometry(r1, r0, h + 0.04, 8, 1);
+    g.translate(0, t * totalH + h / 2, 0);
+    // 弯曲：越往上偏移越多
+    const bend = Math.pow(t + 0.5 / segs, 1.8) * lean;
+    g.translate(Math.cos(leanAng) * bend, 0, Math.sin(leanAng) * bend);
+    trunkParts.push(g);
+  }
+  const trunk = mergeGeometries(trunkParts, false);
+
+  // 树冠中心（弯曲顶端）
+  const crown = new THREE.Group();
+  const crownX = Math.cos(leanAng) * lean;
+  const crownZ = Math.sin(leanAng) * lean;
+
+  // 棕榈叶：每片由 5-6 段折线构成的下垂羽叶
+  const fronds = 9;
+  for (let f = 0; f < fronds; f++) {
+    const a = (f / fronds) * TAU + rng.range(-0.2, 0.2);
+    const len = rng.range(2.6, 3.4);
+    const lift = rng.range(0.75, 1.25);
+    const droop = rng.range(1.5, 2.3);
+    const seg = 7;
+    const verts = [];
+    const idx = [];
+    const cosA = Math.cos(a), sinA = Math.sin(a);
+    const px = -sinA, pz = cosA; // 横向
+    for (let s = 0; s <= seg; s++) {
+      const t = s / seg;
+      const w = 0.62 * Math.sin(Math.PI * Math.pow(t, 0.72)) + 0.03;
+      // 叶脉曲线：向上后下垂
+      const y = lift * t - droop * t * t * 1.35;
+      const r = len * t;
+      const cx = cosA * r, cz = sinA * r;
+      verts.push(cx + px * w, y - w * 0.22, cz + pz * w);
+      verts.push(cx, y, cz);
+      verts.push(cx - px * w, y - w * 0.22, cz - pz * w);
+      if (s < seg) {
+        const o = s * 3;
+        // 右半叶 + 左半叶
+        idx.push(o, o + 3, o + 1, o + 1, o + 3, o + 4);
+        idx.push(o + 1, o + 4, o + 2, o + 2, o + 4, o + 5);
+      }
+    }
+    const fg = new THREE.BufferGeometry();
+    fg.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    fg.setIndex(idx);
+    fg.computeVertexNormals();
+    fg.translate(crownX, totalH - 0.15, crownZ);
+    leafParts.push(fg);
+  }
+  const leaves = mergeGeometries(leafParts, false);
+
+  // 椰子
+  const nutGeoBase = new THREE.SphereGeometry(0.17, 8, 6);
+  for (let n = 0; n < 4; n++) {
+    const a = (n / 4) * TAU + 0.4;
+    const g = nutGeoBase.clone();
+    g.translate(crownX + Math.cos(a) * 0.32, totalH - 0.38, crownZ + Math.sin(a) * 0.32);
+    nutParts.push(g);
+  }
+  const nuts = mergeGeometries(nutParts, false);
+
+  return { trunk, leaves, nuts, height: totalH, crownX, crownZ };
+}
+
+export function createPalms() {
+  const group = new THREE.Group();
+  group.name = 'palms';
+  const rng = createRng(2024);
+
+  // 3 种树形变体
+  const variants = [
+    buildPalmGeometry(11),
+    buildPalmGeometry(29),
+    buildPalmGeometry(47),
+  ];
+
+  const trunkMat = toon('#a9784f', { roughness: 0.9 });
+  const trunkTopMat = toon('#8f623d', { roughness: 0.92 });
+  const leafMat = new THREE.MeshStandardMaterial({
+    color: '#3fae56',
+    roughness: 0.78,
+    side: THREE.DoubleSide,
+    flatShading: false,
+  });
+  const leafMat2 = new THREE.MeshStandardMaterial({
+    color: '#59c463',
+    roughness: 0.8,
+    side: THREE.DoubleSide,
+  });
+  const nutMat = toon('#6d4a2f', { roughness: 0.8 });
+
+  // 布置：沿着海滩内缘 + 园区内点缀 + 广场装饰
+  const spots = [];
+
+  // 1) 环岛沙滩（避开水上栈桥与灯塔）
+  const beachCount = 34;
+  for (let i = 0; i < beachCount; i++) {
+    const a = (i / beachCount) * TAU + rng.range(-0.05, 0.05);
+    const rt = rng.range(0.82, 0.93);
+    // 从原点沿角度 a 向外找到 radialT = rt 的位置
+    let lo = 5, hi = 40;
+    for (let k = 0; k < 22; k++) {
+      const mid = (lo + hi) / 2;
+      const x = Math.cos(a) * mid, z = Math.sin(a) * mid;
+      const edge = islandEdgeAt(x, z);
+      if (mid / edge < rt) lo = mid; else hi = mid;
+    }
+    const r = (lo + hi) / 2;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (isReservedZone(x, z, 2.2)) continue;
+    if (inPlazaSightCorridor(x, z)) continue;
+    // 避开主路径和栈桥入口
+    if (distToPolyline(x, z, LAYOUT.mainPath) < 3.2) continue;
+    if (distToPolyline(x, z, LAYOUT.pier) < 4.2) continue;
+    spots.push({ x, z, s: rng.range(0.85, 1.25), v: rng.int(0, 2) });
+  }
+
+  // 2) 园区内部点缀（草坪边缘、小径旁）
+  const inner = [
+    [-16.5, 9.0], [-17.2, 11.8], [-9.6, 17.6], [-6.4, 19.6],
+    [10.8, 21.6], [12.5, 16.6], [16.8, 12.0], [17.2, 8.2], [14.0, -0.5],
+    [11.0, -3.6], [6.2, -12.2], [3.0, -13.2], [-1.5, -15.2], [-10.5, -13.2],
+    [-16.5, -5.6], [-18.5, 2.0], [-12.8, 5.2], [12.2, 2.2],
+  ];
+  for (const [x, z] of inner) {
+    if (isReservedZone(x, z, 2.0)) continue;
+    if (inPlazaSightCorridor(x, z)) continue;
+    spots.push({ x, z, s: rng.range(0.9, 1.3), v: rng.int(0, 2) });
+  }
+
+  // 用 InstancedMesh 渲染三种变体
+  for (let v = 0; v < variants.length; v++) {
+    const varSpots = spots.filter((s) => s.v === v);
+    if (!varSpots.length) continue;
+    const { trunk, leaves, nuts, height } = variants[v];
+
+    const trunkIM = new THREE.InstancedMesh(trunk, trunkMat, varSpots.length);
+    const leafIM = new THREE.InstancedMesh(leaves, v % 2 === 0 ? leafMat : leafMat2, varSpots.length);
+    const nutIM = new THREE.InstancedMesh(nuts, nutMat, varSpots.length);
+    trunkIM.castShadow = leafIM.castShadow = nutIM.castShadow = true;
+    trunkIM.receiveShadow = true;
+    leafIM.receiveShadow = false;
+    const dummy = new THREE.Object3D();
+
+    varSpots.forEach((s, i) => {
+      const y = heightAt(s.x, s.z);
+      dummy.position.set(s.x, y - 0.1, s.z);
+      dummy.rotation.set(0, rng() * TAU, 0);
+      dummy.scale.setScalar(s.s);
+      dummy.updateMatrix();
+      trunkIM.setMatrixAt(i, dummy.matrix);
+      leafIM.setMatrixAt(i, dummy.matrix);
+      nutIM.setMatrixAt(i, dummy.matrix);
+    });
+    trunkIM.instanceMatrix.needsUpdate = true;
+    leafIM.instanceMatrix.needsUpdate = true;
+    nutIM.instanceMatrix.needsUpdate = true;
+    trunkIM.frustumCulled = false;
+    leafIM.frustumCulled = false;
+    nutIM.frustumCulled = false;
+    group.add(trunkIM, leafIM, nutIM);
+  }
+
+  // 记录树的位置用于其他物体避让
+  group.userData.palmSpots = spots;
+  group.userData.palmHeight = 5.2;
+  return group;
+}
+
+/* ---------------- 布置辅助 ---------------- */
+
+function islandEdgeAt(x, z) {
+  return coastEdge(x, z);
+}
+
+export function distToPolyline(x, z, pts) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
+    const dx = x2 - x1, dz = z2 - z1;
+    const l2 = dx * dx + dz * dz;
+    let t = l2 ? ((x - x1) * dx + (z - z1) * dz) / l2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const px = x1 + dx * t, pz = z1 + dz * t;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/** 广场南侧中轴视线走廊：让从沙滩/广场方向看向喷泉的视野不被棕榈叶遮挡 */
+export function inPlazaSightCorridor(x, z) {
+  return z > 12.0 && z < 27.0 && x > -2.6 && x < 7.8;
+}
+
+/** 保留区域：广场、栈桥、灯塔、建筑与轨道 */
+export function isReservedZone(x, z, margin = 1.5) {
+  const { plaza } = LAYOUT;
+  if (Math.hypot(x - plaza.x, z - plaza.z) < plaza.r + 1.6 + margin) return true;
+  if (Math.hypot(x - LAYOUT.wheel.x, z - LAYOUT.wheel.z) < 7.5 + margin) return true;
+  if (Math.hypot(x - LAYOUT.lighthouse.x, z - LAYOUT.lighthouse.z) < 3.4 + margin) return true;
+  for (const s of LAYOUT.stalls) {
+    if (Math.hypot(x - s.x, z - s.z) < (s.type === 'tent' ? 2.7 : 2.3) + margin) return true;
+  }
+  for (const [px, pz] of LAYOUT.coaster.points) {
+    if (Math.hypot(x - px, z - pz) < 2.6 + margin) return true;
+  }
+  for (const raw of Object.values(LAYOUT.paths)) {
+    if (distToPolyline(x, z, raw) < 1.3 + margin * 0.5) return true;
+  }
+  return false;
+}
+
+/* ------------------------------------------------------------------ */
+/*  灌木、花丛、岩石等低矮植被（InstancedMesh）                          */
+/* ------------------------------------------------------------------ */
+
+export function createShrubsAndRocks() {
+  const group = new THREE.Group();
+  group.name = 'shrubbery';
+  const rng = createRng(404);
+  const dummy = new THREE.Object3D();
+
+  // 灌木
+  const bushGeo = new THREE.IcosahedronGeometry(1, 1);
+  const bushIM = new THREE.InstancedMesh(bushGeo, new THREE.MeshStandardMaterial({ color: '#4caf50', roughness: 0.95, flatShading: true }), 200);
+  // 花丛
+  const flowerGeo = new THREE.SphereGeometry(0.12, 8, 6);
+  const flowerColors = ['#ff6b8b', '#ffd166', '#ff8a5b', '#ffffff', '#c58bff', '#ff5e5e', '#ffb3d1'];
+  const flowerIMs = flowerColors.map((c) => ({
+    im: new THREE.InstancedMesh(flowerGeo, new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, emissive: c, emissiveIntensity: 0.15 }), 60),
+    n: 0,
+  }));
+  // 岩石
+  const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+  const rockIM = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: '#98999e', roughness: 0.95, flatShading: true }), 90);
+
+  let bushN = 0, rockN = 0;
+  const tryPlace = (minT, maxT, count) => {
+    for (let i = 0; i < count; i++) {
+      const a = rng() * TAU;
+      const r = rng.range(4, 27);
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      const h = heightAt(x, z);
+      if (h < 0.7) continue;
+      if (isReservedZone(x, z, 1.4)) continue;
+      if (distToPolyline(x, z, LAYOUT.mainPath) < 4.2) continue;
+      const which = rng.int(0, 2);
+      if (which === 0 && bushN < 200) {
+        const s = rng.range(0.42, 0.85);
+        dummy.position.set(x, h + s * 0.35, z);
+        dummy.rotation.set(rng.range(-0.2, 0.2), rng() * TAU, rng.range(-0.2, 0.2));
+        dummy.scale.set(s * rng.range(0.9, 1.3), s * rng.range(0.6, 0.85), s * rng.range(0.9, 1.3));
+        dummy.updateMatrix();
+        bushIM.setMatrixAt(bushN++, dummy.matrix);
+      } else if (which === 1) {
+        // 花丛：3-5 朵一簇
+        const k = rng.int(3, 5);
+        for (let f = 0; f < k; f++) {
+          const fi = flowerIMs[rng.int(0, flowerIMs.length - 1)];
+          if (fi.n >= 60) continue;
+          const fx = x + rng.range(-0.3, 0.3), fz = z + rng.range(-0.3, 0.3);
+          dummy.position.set(fx, heightAt(fx, fz) + rng.range(0.1, 0.3), fz);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.setScalar(rng.range(0.8, 1.4));
+          dummy.updateMatrix();
+          fi.im.setMatrixAt(fi.n++, dummy.matrix);
+        }
+      }
+      if (rockN < 90 && rng() < 0.28) {
+        const s = rng.range(0.35, 0.85);
+        dummy.position.set(x + rng.range(-1, 1), h + s * 0.25, z + rng.range(-1, 1));
+        dummy.rotation.set(rng() * TAU, rng() * TAU, rng() * TAU);
+        dummy.scale.set(s * rng.range(0.9, 1.5), s * rng.range(0.6, 0.95), s * rng.range(0.9, 1.4));
+        dummy.updateMatrix();
+        rockIM.setMatrixAt(rockN++, dummy.matrix);
+      }
+    }
+  };
+  tryPlace(0, 0, 900);
+
+  bushIM.count = bushN;
+  rockIM.count = rockN;
+  bushIM.castShadow = rockIM.castShadow = true;
+  bushIM.receiveShadow = rockIM.receiveShadow = true;
+  for (const f of flowerIMs) { f.im.count = f.n; f.im.frustumCulled = false; }
+  bushIM.frustumCulled = rockIM.frustumCulled = false;
+  group.add(bushIM, rockIM);
+  for (const f of flowerIMs) if (f.n) group.add(f.im);
+
+  // 海滩边的礁石群（浅水处）
+  const beachRocks = [
+    [-19.5, -14.0, 1.5], [-21.0, -12.5, 1.0], [-18.2, -15.6, 0.9],
+    [22.8, 6.2, 1.3], [24.0, 8.0, 0.9], [21.6, 5.4, 0.8],
+    [-8.5, -25.2, 1.4], [-6.5, -26.0, 0.9], [-10.8, -23.8, 0.8],
+    [22.5, 27.0, 1.2], [24.2, 25.8, 0.8],
+    [4.5, 26.5, 1.3], [2.6, 27.6, 0.8], [6.4, 25.4, 0.7],
+  ];
+  const brIM = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(1, 1),
+    new THREE.MeshStandardMaterial({ color: '#8f959e', roughness: 0.95, flatShading: true }),
+    beachRocks.length
+  );
+  beachRocks.forEach(([x, z, s], i) => {
+    dummy.position.set(x, heightAt(x, z) + s * 0.3, z);
+    dummy.rotation.set(rng() * TAU, rng() * TAU, rng() * TAU);
+    dummy.scale.set(s * 1.3, s * 0.7, s * 1.1);
+    dummy.updateMatrix();
+    brIM.setMatrixAt(i, dummy.matrix);
+  });
+  brIM.castShadow = true;
+  brIM.receiveShadow = true;
+  brIM.frustumCulled = false;
+  group.add(brIM);
+
+  return group;
+}

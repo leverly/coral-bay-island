@@ -1,0 +1,314 @@
+import * as THREE from 'three';
+import { heightAt } from '../world/terrain.js';
+import { samplePath } from '../world/pathBuilder.js';
+import { LAYOUT } from '../world/layout.js';
+import { createInteractables, createMarker } from './interactables.js';
+
+/* ================================================================== */
+/*  游客模式（第一人称步行）：WASD 移动、Shift 奔跑、鼠标环视            */
+/*  - 在岛上自由逛，海岸线阻挡不落水                                   */
+/* ================================================================== */
+
+export const VISITOR_EYE = 1.68;
+export const WALK_SPEED = 5.6;
+export const RUN_SPEED = 11.5;
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+export function createVisitor() {
+  const visitor = {
+    active: false,
+    pos: new THREE.Vector3(9.6, 0, 20.3),
+    yaw: 0.42, // yaw=0 朝 -z（岛内）；前向 = (-sin(yaw), 0, -cos(yaw))
+    pitch: 0,
+    speed: 0,
+    running: false,
+    bobT: 0,
+    camera: null,
+  };
+  visitor.pos.y = heightAt(visitor.pos.x, visitor.pos.z);
+
+  const keys = new Set();
+  const analog = { x: 0, y: 0 }; // 触屏摇杆：x 右、y 前
+  let jumpVy = 0, jumpY = 0, grounded = true;
+  let camRef = null;
+
+  const fwd = new THREE.Vector3();
+  const right = new THREE.Vector3();
+  const wish = new THREE.Vector3();
+  const tmp = new THREE.Vector3();
+
+  // 需要绕开的实体（圆形障碍）：帐篷、售货亭、喷泉、摩天轮平台、灯塔、拱门柱
+  const OBSTACLES = [];
+  for (const st of LAYOUT.stalls) OBSTACLES.push([st.x, st.z, st.type === 'tent' ? 2.25 : 1.85]);
+  OBSTACLES.push([LAYOUT.plaza.x, LAYOUT.plaza.z, 2.65]); // 喷泉水池
+  OBSTACLES.push([LAYOUT.wheel.x, LAYOUT.wheel.z, 4.55]); // 摩天轮平台
+  OBSTACLES.push([LAYOUT.lighthouse.x, LAYOUT.lighthouse.z, 2.6]);
+  OBSTACLES.push([LAYOUT.entrance.x, LAYOUT.entrance.z, 0.6]);
+  OBSTACLES.push([LAYOUT.entrance.x + 2.2, LAYOUT.entrance.z + 1.6, 0.7]);
+  OBSTACLES.push([LAYOUT.entrance.x - 2.2, LAYOUT.entrance.z - 1.6, 0.7]);
+  // 北岬新游乐区：旋转木马基座、大摆锤底座、海盗船水池
+  OBSTACLES.push([LAYOUT.carousel.x, LAYOUT.carousel.z, 3.6]);
+  OBSTACLES.push([LAYOUT.pendulum.x, LAYOUT.pendulum.z, 4.4]);
+  OBSTACLES.push([LAYOUT.ship.x, LAYOUT.ship.z, 5.9]);
+
+  function canStand(x, z) {
+    if (Math.hypot(x, z) > 62) return false;
+    const h = heightAt(x, z);
+    if (h < -0.1) return false;
+    for (let i = 0; i < OBSTACLES.length; i++) {
+      const o = OBSTACLES[i];
+      const dx = x - o[0], dz = z - o[1];
+      if (dx * dx + dz * dz < o[2] * o[2]) return false;
+    }
+    return true;
+  }
+
+  const KEYMAP = {
+    KeyW: 'up', ArrowUp: 'up',
+    KeyS: 'down', ArrowDown: 'down',
+    KeyA: 'left', ArrowLeft: 'left',
+    KeyD: 'right', ArrowRight: 'right',
+    ShiftLeft: 'run', ShiftRight: 'run',
+  };
+
+  /** 返回 true 表示该键被移动系统消费 */
+  function setKey(code, down) {
+    const k = KEYMAP[code];
+    if (!k) return false;
+    if (down) keys.add(k); else keys.delete(k);
+    return true;
+  }
+
+  function clearKeys() { keys.clear(); }
+
+  function setActive(on) {
+    visitor.active = on;
+    if (!on) clearKeys();
+  }
+
+  function teleport(x, z, yaw, pitch = 0) {
+    visitor.pos.set(x, heightAt(x, z), z);
+    visitor.yaw = yaw;
+    visitor.pitch = pitch;
+    visitor.speed = 0;
+  }
+
+  function addLook(dx, dy) {
+    visitor.yaw -= dx * 0.0030;
+    visitor.pitch = clamp(visitor.pitch - dy * 0.0026, -1.1, 1.15);
+  }
+
+  function attach(camera) {
+    visitor.camera = camera;
+    camRef = camera;
+  }
+
+  let bob = 0;
+
+  function update(dt, t) {
+    const cam = visitor.camera || camRef;
+    if (!visitor.active || !cam) return;
+    fwd.set(-Math.sin(visitor.yaw), 0, -Math.cos(visitor.yaw));
+    right.set(Math.cos(visitor.yaw), 0, -Math.sin(visitor.yaw));
+    wish.set(0, 0, 0);
+    if (keys.has('up')) wish.add(fwd);
+    if (keys.has('down')) wish.sub(fwd);
+    if (keys.has('right')) wish.add(right);
+    if (keys.has('left')) wish.sub(right);
+    if (analog.x !== 0 || analog.y !== 0) {
+      wish.addScaledVector(right, analog.x);
+      wish.addScaledVector(fwd, analog.y);
+    }
+
+    const running = keys.has('run');
+    visitor.running = running;
+    const maxSpeed = running ? RUN_SPEED : WALK_SPEED;
+    const moving = wish.lengthSq() > 0.0001;
+    if (moving) wish.normalize();
+
+    const targetSpeed = moving ? maxSpeed : 0;
+    visitor.speed += (targetSpeed - visitor.speed) * Math.min(1, dt * 10);
+    if (visitor.speed < 0.02) visitor.speed = 0;
+
+    const step = visitor.speed * dt;
+    if (step > 0.0001) {
+      const dx = wish.x * step;
+      const dz = wish.z * step;
+      const nx = visitor.pos.x + dx, nz = visitor.pos.z + dz;
+      if (canStand(nx, nz)) {
+        visitor.pos.x = nx; visitor.pos.z = nz;
+      } else if (canStand(nx, visitor.pos.z)) {
+        visitor.pos.x = nx;
+      } else if (canStand(visitor.pos.x, nz)) {
+        visitor.pos.z = nz;
+      } else {
+        visitor.speed *= 0.4;
+      }
+    }
+
+    const ground = heightAt(visitor.pos.x, visitor.pos.z);
+    visitor.pos.y = ground;
+    // 跳跃（空格欢呼）
+    if (!grounded) {
+      jumpVy -= 22 * dt;
+      jumpY += jumpVy * dt;
+      if (jumpY <= 0) { jumpY = 0; jumpVy = 0; grounded = true; }
+    }
+    const bobAmp = Math.min(1, visitor.speed / WALK_SPEED);
+    visitor.bobT += dt * (running ? 13.5 : 9.4) * (0.25 + 0.75 * bobAmp);
+    bob = Math.sin(visitor.bobT) * 0.055 * bobAmp;
+    const sway = Math.cos(visitor.bobT * 0.5) * 0.035 * bobAmp;
+
+    cam.position.set(visitor.pos.x, ground + VISITOR_EYE + bob + jumpY, visitor.pos.z);
+    const cp = Math.cos(visitor.pitch), sp = Math.sin(visitor.pitch);
+    tmp.set(-Math.sin(visitor.yaw) * cp, sp, -Math.cos(visitor.yaw) * cp);
+    cam.lookAt(cam.position.x + tmp.x, cam.position.y + tmp.y, cam.position.z + tmp.z);
+    cam.rotateZ(sway * 0.35);
+
+    const targetFov = 62 + (running && moving ? 6 : 0);
+    if (Math.abs(cam.fov - targetFov) > 0.05) {
+      cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 6);
+      cam.updateProjectionMatrix();
+    }
+  }
+
+  function setAnalog(x, y) { analog.x = x; analog.y = y; }
+  function jump() {
+    if (!grounded || !visitor.active) return false;
+    grounded = false;
+    jumpVy = 7.6;
+    return true;
+  }
+  function isJumping() { return !grounded; }
+
+  return { visitor, attach, setActive, update, teleport, canStand, setKey, clearKeys, addLook, setAnalog, jump, isJumping };
+}
+
+/* ================================================================== */
+/*  岛屿交互点：指示牌 + 触发回调                                       */
+/* ================================================================== */
+
+export function createIslandInteractables(scene, world, onAction) {
+  const inter = createInteractables();
+  const markers = [];
+  const markerUpdaters = [];
+
+  function addMarker(cfg, action) {
+    const m = createMarker({
+      ...cfg,
+      onUse: () => onAction(cfg.key, action, cfg),
+    });
+    // 传给 marker 用于提示文案
+    m.title = cfg.title;
+    m.sub = cfg.sub;
+    m.icon = cfg.icon;
+    scene.add(m.group);
+    inter.add(m);
+    markers.push(m);
+    markerUpdaters.push((t) => m.update(t));
+    return m;
+  }
+
+  /* ---- 摩托艇码头（南侧海滩，起点拱门内侧） ---- */
+  addMarker({
+    key: 'jetski', x: 4.6, z: 21.8, y: heightAt(4.6, 21.8), height: 2.6, radius: 3.0, signScale: 1.05,
+    bg: '#ffd166', fg: '#7a2c14', ring: '#ffd166', icon: '⚡',
+    title: '摩托艇大赛', sub: '按 E 登艇出发',
+  }, 'jetski');
+
+  /* ---- 逐晖航线起飞点（东侧海滩，面向外海航线） ---- */
+  addMarker({
+    key: 'sunwake', x: 13.4, z: 18.2, y: heightAt(13.4, 18.2), height: 2.8, radius: 3.0, signScale: 1.0,
+    bg: '#0c6ea8', fg: '#fff3c4', ring: '#7ff6ff', icon: '🌅',
+    title: '逐晖航线', sub: '按 E 起飞穿环',
+  }, 'sunwake');
+
+  /* ---- 摩天轮登乘口（台阶外侧，朝广场一侧） ---- */
+  const wheelEntry = computeWheelEntry();
+  addMarker({
+    key: 'wheel', x: wheelEntry.x, z: wheelEntry.z, y: heightAt(wheelEntry.x, wheelEntry.z), height: 2.7, radius: 2.9,
+    bg: '#2ec4b6', fg: '#f4fffd', ring: '#6fe6d8', icon: '🎡',
+    title: '珊瑚之眼', sub: '按 E 乘摩天轮',
+  }, 'wheel');
+
+  /* ---- 过山车站台入口 ---- */
+  const coasterEntry = computeCoasterEntry();
+  addMarker({
+    key: 'coaster', x: coasterEntry.x, z: coasterEntry.z, y: heightAt(coasterEntry.x, coasterEntry.z), height: 2.8, radius: 3.0,
+    bg: '#ff6b5e', fg: '#fff8ea', ring: '#ffb3a8', icon: '🎢',
+    title: '飞龙过山车', sub: '按 E 上车 · 第一人称',
+  }, 'coaster');
+
+  /* ---- 旋转木马登乘口 ---- */
+  addMarker({
+    key: 'carousel', x: -8.6, z: -12.4, y: heightAt(-8.6, -12.4), height: 2.7, radius: 2.6,
+    bg: '#ff8a5b', fg: '#fff8ea', ring: '#ffd0a8', icon: '🎠',
+    title: '梦幻旋转木马', sub: '按 E 骑上木马',
+  }, 'carousel');
+
+  /* ---- 大摆锤入口 ---- */
+  addMarker({
+    key: 'pendulum', x: 1.05, z: -14.75, y: heightAt(1.05, -14.75), height: 2.8, radius: 2.7,
+    bg: '#7d5cf5', fg: '#fff8ea', ring: '#c9b8ff', icon: '⚡',
+    title: '疯狂大摆锤', sub: '按 E 挑战极速摆荡',
+  }, 'pendulum');
+
+  /* ---- 海盗船入口 ---- */
+  addMarker({
+    key: 'ship', x: 4.9, z: -19.0, y: heightAt(4.9, -19.0), height: 2.7, radius: 2.8,
+    bg: '#c0392b', fg: '#ffe9b0', ring: '#ffb3a0', icon: '🏴‍☠️',
+    title: '黑珍珠海盗船', sub: '按 E 登船出海',
+  }, 'ship');
+
+  /* ---- 入口拱门地标 ---- */
+  addMarker({
+    key: 'arch', x: 6.4, z: 19.0, y: heightAt(6.4, 19.0), height: 2.4, radius: 2.4, signScale: 0.9,
+    bg: '#9b6bff', fg: '#fff8ea', ring: '#d4c4ff', icon: '👋',
+    title: '珊瑚湾乐园', sub: '欢迎来到热带海岛',
+  }, 'welcome');
+
+  /* ---- 广场喷泉旁（氛围互动） ---- */
+  addMarker({
+    key: 'fountain', x: LAYOUT.plaza.x + 3.0, z: LAYOUT.plaza.z, y: 1.05, height: 2.2, radius: 2.1, signScale: 0.85,
+    bg: '#3da5ff', fg: '#f2fbff', ring: '#9fd8ff', icon: '⛲',
+    title: '许愿喷泉', sub: '按 E 投币许愿',
+  }, 'wish');
+
+  const update = (t) => {
+    for (const u of markerUpdaters) u(t);
+  };
+
+  const setVisible = (v) => {
+    for (const m of markers) m.group.visible = v && m.enabled;
+  };
+
+  return { inter, markers, update, setVisible };
+}
+
+export function computeWheelEntry() {
+  const { x, z } = LAYOUT.wheel;
+  const rotY = 0.74;
+  const entryAngle = Math.atan2(LAYOUT.plaza.z - z, LAYOUT.plaza.x - x) - rotY;
+  const lx = Math.cos(entryAngle) * 7.3;
+  const lz = Math.sin(entryAngle) * 7.3;
+  const wx = x + lx * Math.cos(rotY) + lz * Math.sin(rotY);
+  const wz = z - lx * Math.sin(rotY) + lz * Math.cos(rotY);
+  return { x: wx, z: wz };
+}
+
+export function computeCoasterEntry() {
+  // 轨道 u=0 处 p0=(4.4,?,1.6), yaw≈-2.87；站台在轨道局部 -x 方向 2.9m
+  const p0 = { x: 4.4, z: 1.6 };
+  const yaw = -2.87;
+  const lx = -3.1, lz = 1.6;
+  return {
+    x: p0.x + Math.cos(yaw) * lx + Math.sin(yaw) * lz,
+    z: p0.z - Math.sin(yaw) * lx + Math.cos(yaw) * lz,
+  };
+}
+
+/** 步行初始位置（入口拱门外侧沙滩，面向岛内） */
+export function getVisitorSpawn() {
+  return { x: 9.6, z: 20.3, yaw: 0.42 };
+}
