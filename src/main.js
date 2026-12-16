@@ -304,7 +304,7 @@ function refreshMarkerRecords() {
 }
 // 圆牌副标题：票价 + 状态（未购买门票时提示先购票）
 const RIDE_SUB = {
-  jetski: { title: '摩托艇大赛', sub: '按 E 登艇出发', icon: '⚡', bg: '#ffd166', fg: '#7a2c14', ring: '#ffd166' },
+  jetski: { title: '摩托艇大赛', sub: '按 E 登艇 · 手动驾驶', icon: '⚡', bg: '#ffd166', fg: '#7a2c14', ring: '#ffd166' },
   wheel: { title: '珊瑚之眼', sub: '按 E 乘摩天轮', icon: '🎡', bg: '#2ec4b6', fg: '#f4fffd', ring: '#6fe6d8' },
   coaster: { title: '飞龙过山车', sub: '按 E 上车 · 第一人称', icon: '🎢', bg: '#ff6b5e', fg: '#fff8ea', ring: '#ffb3a8' },
   carousel: { title: '梦幻旋转木马', sub: '按 E 骑上木马', icon: '🎠', bg: '#ff8a5b', fg: '#fff8ea', ring: '#ffd0a8' },
@@ -1473,19 +1473,37 @@ function frame(dt) {
   for (const fn of world.updatables) fn(elapsed, dt);
 
   if (mode === 'jetski') {
+    if (touchJoy.active) {
+      const steer = touchJoy.x < -0.25 ? -1 : touchJoy.x > 0.25 ? 1 : 0;
+      const drive = touchJoy.y > 0.3 ? 1 : touchJoy.y < -0.3 ? -1 : 0;
+      jetRide.keys.left = steer < 0;
+      jetRide.keys.right = steer > 0;
+      jetRide.keys.up = drive > 0;
+      jetRide.keys.down = drive < 0;
+      jetRide.keys.nitro = touchJoy.running;
+      touchJoy.wasActive = true;
+    } else if (touchJoy.wasActive) {
+      jetRide.clearKeys();
+      touchJoy.wasActive = false;
+    }
     jetRide.update(dt, elapsed, camera);
     if (jetRide.state.phase === 'riding') {
-      race.update(elapsed, dt, null);
+      race.startRace();
+      race.update(elapsed, dt);
       const rs = jetRide.state;
-      const kmh = Math.round(rs.speedU * LEN * 2.9);
-      const info = race.syncPlayerRide(rs.u, rs.lane, rs.speedU, kmh, rs.lapsDone);
-      const speedNorm = Math.min(1, rs.speedU / 0.33);
+      const speedAbs = Math.abs(rs.speed);
+      // 表速换算（36 m/s ≈ 160 km/h 表速，氮气 48 m/s ≈ 215 km/h）
+      const kmh = Math.round(speedAbs * 3.6 * 1.25);
+      const info = race.syncPlayerRide(
+        rs.u, rs.lane, speedAbs / 36, kmh, rs.lapsDone,
+      );
+      const speedNorm = Math.min(1.2, speedAbs / 48);
       speedFx.setState(speedNorm, rs.nitroActive);
       _fxBack.set(0, 0, -1).applyQuaternion(camera.quaternion);
       _fxRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
       _fxPos.copy(camera.position).addScaledVector(_fxBack, -2.4);
       _fxPos.y = 0.35;
-      speedFx.emitSpray(_fxPos, _fxRight, _fxBack, 1 + Math.round(speedNorm * 2) + (rs.nitroActive ? 2 : 0));
+      speedFx.emitSpray(_fxPos, _fxRight, _fxBack, rs.scrape ? 6 : 1 + Math.round(speedNorm * 2) + (rs.nitroActive ? 2 : 0));
       if (info.finished) {
         const prevBest = G.bestRace;
         const prevPlace = G.bestPlace;
@@ -1502,26 +1520,26 @@ function frame(dt) {
     }
   } else if (mode === 'wheel') {
     wheelRide.update(dt, elapsed, camera);
-    race.update(elapsed, dt, null);
+    race.update(elapsed, dt);
     if (wheelRide.state.phase === 'riding' && wheelRide.state.finished) finishRide('wheel');
   } else if (mode === 'coaster') {
     coasterRide.update(dt, elapsed, camera);
-    race.update(elapsed, dt, null);
+    race.update(elapsed, dt);
     if (coasterRide.state.phase === 'riding' && coasterRide.state.finished && !coasterNotified) {
       coasterNotified = true;
       finishRide('coaster');
     }
   } else if (mode === 'carousel') {
     carouselRide.update(dt, elapsed, camera);
-    race.update(elapsed, dt, null);
+    race.update(elapsed, dt);
     if (carouselRide.state.phase === 'riding' && carouselRide.state.finished) finishRide('carousel');
   } else if (mode === 'pendulum') {
     pendulumRide.update(dt, elapsed, camera);
-    race.update(elapsed, dt, null);
+    race.update(elapsed, dt);
     if (pendulumRide.state.phase === 'riding' && pendulumRide.state.finished) finishRide('pendulum');
   } else if (mode === 'ship') {
     shipRide.update(dt, elapsed, camera);
-    race.update(elapsed, dt, null);
+    race.update(elapsed, dt);
     if (shipRide.state.phase === 'riding' && shipRide.state.finished) finishRide('ship');
   } else if (isExtremeMode(mode)) {
     const key = mode;
@@ -1571,7 +1589,7 @@ function frame(dt) {
         if (zid !== currentZoneId) enterZone(zid);
       }
     }
-    race.update(elapsed, dt, null);
+    race.update(elapsed, dt);
     if (starMap.isOpen() || zoneNav.loading) {
       visitor.setAnalog(0, 0);
     } else if (touchJoy.active) {
@@ -1657,7 +1675,7 @@ function frame(dt) {
   // 音效环境层 + 镜头体感
   let speedBlur = 0;
   if (mode === 'jetski' && jetRide.state.phase === 'riding') {
-    const sn = Math.min(1, jetRide.state.speedU / 0.33);
+    const sn = Math.min(1, Math.abs(jetRide.state.speed) / 48);
     speedBlur = 0.25 + sn * 0.75 + (jetRide.state.nitroActive ? 0.35 : 0);
     applyShake(dt, Math.min(1.2, 0.25 + sn * 0.9 + (jetRide.state.nitroActive ? 0.4 : 0)), 0);
     ambient.update(dt, elapsed, { mode, speed: sn, nitro: jetRide.state.nitroActive });

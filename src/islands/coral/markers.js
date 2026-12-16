@@ -35,7 +35,7 @@ export function createIslandInteractables(scene, world, onAction, { zone = null,
   addMarker({
     key: 'jetski', x: 8.9, z: 30.6, y: heightAt(8.9, 30.6), height: 2.6, radius: 3.0, signScale: 1.05,
     bg: '#ffd166', fg: '#7a2c14', ring: '#ffd166', icon: '⚡',
-    title: '摩托艇大赛', sub: '按 E 登艇出发',
+    title: '摩托艇大赛', sub: '按 E 登艇 · 手动驾驶',
   }, 'jetski');
 
   /* ---- 摩天轮登乘口（台阶外侧，朝广场一侧） ---- */

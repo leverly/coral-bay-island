@@ -10,8 +10,8 @@ import { coastEdge } from '../terrain.js';
 export const RACE = {
   laps: 3,
   racerCount: 6,
-  /** 玩家基准速度（圈/秒）——调快后更刺激（约 110 km/h 巡航，加速 ~150 km/h） */
-  playerSpeedU: 0.168,
+  /** 手动驾驶基准速度（圈/秒 ≈ 36 m/s，仅用于 AI 换算与表速基准） */
+  playerSpeedU: 0.09,
 };
 
 const RACER_DEFS = [
@@ -545,8 +545,7 @@ export function createJetSkiRace() {
 
   /* ---- 比赛状态 ---- */
   const state = {
-    phase: 'countdown', // countdown | racing | finished
-    countdown: 3.2,
+    phase: 'idle', // idle（未登艇，停在发车格）| racing | finished
     raceTime: 0,
     laps: RACE.laps,
     lapLength: LEN,
@@ -563,9 +562,6 @@ export function createJetSkiRace() {
     bestLap: null,
     standings: [],
   };
-
-  // 第一人称驾驶的基准速度（与 rides.js 的 NITRO_U 对齐即可，仅用于换算表速）
-  const NITRO_REF = RACE.playerSpeedU;
 
   /* ---- 采样工具 ---- */
   const _p = new THREE.Vector3();
@@ -591,8 +587,7 @@ export function createJetSkiRace() {
   }
 
   function reset() {
-    state.phase = 'countdown';
-    state.countdown = 3.2;
+    state.phase = 'idle';
     state.raceTime = 0;
     state.winner = null;
     state.winnerTime = 0;
@@ -600,6 +595,8 @@ export function createJetSkiRace() {
     state.playerDone = false;
     state.playerPlace = 1;
     state.playerLap = 1;
+    state.playerKmh = 0;
+    state.playerSpeed = 0;
     state.playerTime = null;
     state.playerDoneAt = null;
     state.lastLapTime = 0;
@@ -622,35 +619,11 @@ export function createJetSkiRace() {
   }
 
   /* ---- 每帧更新 ---- */
-  function update(t, dt, input) {
-    // --- 阶段流转 ---
-    if (state.phase === 'countdown') {
-      state.countdown -= dt;
-      if (state.countdown <= 0) {
-        state.countdown = 0;
-        state.phase = 'racing';
-        state.raceTime = 0;
-      }
-    } else if (state.phase === 'racing') {
-      state.raceTime += dt;
-    }
-    if (racers[0].riding) {
-      // 玩家驾驶中：AI 也在跑（racing 阶段由 beginPlayerRide 设为 racing）
-    }
+  function update(t, dt) {
+    // --- 阶段流转：只有玩家登艇后才进入 racing；步行/其它骑乘时停在发车格 ---
+    if (state.phase === 'racing') state.raceTime += dt;
     const racing = state.phase === 'racing';
     const player = racers[0];
-    const speedU = RACE.playerSpeedU * LEN; // 玩家基准线速度（米/秒）
-
-    // --- 玩家输入 ---
-    let pBoost = 1;
-    let pSteer = 0;
-    if (racing && !player.done && input) {
-      pSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-      pBoost = input.up ? 1.24 : input.down ? 0.66 : 1;
-      if (input.up) player.boostEnergy = Math.max(0, (player.boostEnergy ?? 1) - dt * 0.0); // 保留：无限加速
-      const targetLane = THREE.MathUtils.clamp(player.lane + pSteer * 5.2 * dt, -2.5, 2.25);
-      player.lane += (targetLane - player.lane) * Math.min(1, dt * 9);
-    }
 
     // --- 推进 ---
     for (let i = 0; i < racers.length; i++) {
@@ -658,59 +631,40 @@ export function createJetSkiRace() {
       const cfg = r.cfg;
       let adv = 0; // 本帧前进的圈数
 
-      // 玩家在第一人称驾驶中：其位置/进度由 syncPlayerRide 写入，这里只跳过物理
+      // 玩家位置/进度/速度由第一人称手动驾驶控制器 syncPlayerRide 写入，这里只跳过物理
       if (r.riding) continue;
 
       if (racing && !r.done) {
         if (cfg.isPlayer) {
-          const auto = !input || (!input.up && !input.down && !input.left && !input.right);
-          // 弯道略微减速
-          const uNow = ((r.u % 1) + 1) % 1;
-          const turn = curve.getTangentAt(uNow).angleTo(curve.getTangentAt((uNow + 0.012) % 1));
-          const corner = 1 - THREE.MathUtils.clamp((turn - 0.03) / 0.5, 0, 0.1);
-          // 自动巡航时使用 98% 基准速度（略慢于手动全油门，但能稳定领先多数 AI）
-          const factor = (auto ? 0.985 : 0.935) * pBoost * corner;
-          adv = RACE.playerSpeedU * factor * dt;
-          r.steer = pSteer;
-        } else {
-          // AI：基准速度围绕玩家巡航，并通过「追赶系数」保持集团缠斗
-          const gap = player.prog - r.prog; // 正：玩家领先
-          let f = cfg.base + 0.035 * Math.sin(t * 0.7 + cfg.phase) + 0.02 * Math.sin(t * 1.9 + cfg.phase * 2.1);
-          f += THREE.MathUtils.clamp(gap * 0.55, -0.075, 0.13);
-          f = THREE.MathUtils.clamp(f, 0.74, 1.12);
-          adv = RACE.playerSpeedU * f * dt;
-
-          // 横向：在自身车道附近漂移，并避让前方的艇
-          let laneTarget = r.gridLane + Math.sin(t * 0.55 + cfg.phase) * 0.35;
-          for (let j = 0; j < racers.length; j++) {
-            if (j === i) continue;
-            const o = racers[j];
-            let du = o.u - r.u;
-            if (du < -0.5) du += 1;
-            if (du > 0 && du < 0.04 && Math.abs(o.lane - laneTarget) < 1.15) {
-              laneTarget = o.lane + (o.lane >= laneTarget ? -1.3 : 1.3);
-            }
-          }
-          laneTarget = THREE.MathUtils.clamp(laneTarget, -2.5, 2.25);
-          r.lane += (laneTarget - r.lane) * Math.min(1, dt * 2.4);
+          // 未在驾驶的玩家艇不自动巡航；登艇后才有位置同步
+          r.speedNow = 0;
+          continue;
         }
+        // AI：基准速度围绕玩家巡航，并通过「追赶系数」保持集团缠斗
+        const gap = player.prog - r.prog; // 正：玩家领先
+        let f = cfg.base + 0.035 * Math.sin(t * 0.7 + cfg.phase) + 0.02 * Math.sin(t * 1.9 + cfg.phase * 2.1);
+        f += THREE.MathUtils.clamp(gap * 0.55, -0.075, 0.13);
+        f = THREE.MathUtils.clamp(f, 0.74, 1.12);
+        adv = RACE.playerSpeedU * f * dt;
+
+        // 横向：在自身车道附近漂移，并避让前方的艇
+        let laneTarget = r.gridLane + Math.sin(t * 0.55 + cfg.phase) * 0.35;
+        for (let j = 0; j < racers.length; j++) {
+          if (j === i) continue;
+          const o = racers[j];
+          let du = o.u - r.u;
+          if (du < -0.5) du += 1;
+          if (du > 0 && du < 0.04 && Math.abs(o.lane - laneTarget) < 1.15) {
+            laneTarget = o.lane + (o.lane >= laneTarget ? -1.3 : 1.3);
+          }
+        }
+        laneTarget = THREE.MathUtils.clamp(laneTarget, -2.5, 2.25);
+        r.lane += (laneTarget - r.lane) * Math.min(1, dt * 2.4);
+
         r.prog += adv;
         r.u = (r.u + adv) % 1;
         if (r.u < 0) r.u += 1;
         r.speedNow = adv / Math.max(dt, 1e-4) * LEN;
-
-        // 圈数记录
-        const lapNow = Math.min(RACE.laps, Math.floor(r.prog) + 1);
-        if (lapNow > r.lapShown) {
-          r.lapShown = lapNow;
-          if (cfg.isPlayer) {
-            state.lastLapTime = state.raceTime - (state.playerLapStart ?? 0);
-            state.playerLapStart = state.raceTime;
-            if (state.bestLap === null || state.lastLapTime < state.bestLap) state.bestLap = state.lastLapTime;
-          }
-        }
-        // 玩家首圈开始计时
-        if (cfg.isPlayer && state.playerLapStart === undefined) state.playerLapStart = 0;
 
         // 完赛判定
         if (r.prog >= RACE.laps) {
@@ -722,24 +676,10 @@ export function createJetSkiRace() {
             state.winner = r;
             state.winnerTime = state.raceTime;
           }
-          if (cfg.isPlayer) {
-            state.playerDone = true;
-            state.playerTime = r.finishTime;
-            state.playerPlace = r.finishPlace;
-            state.playerLap = RACE.laps;
-            state.playerDoneAt = state.raceTime;
-          }
         }
-      } else if (r.riding) {
-        // 玩家正在第一人称驾驶：位置由 rides.js 同步，这里跳过物理
-        continue;
       } else {
-        // 倒计时 / 已完赛：减速滑行
-        r.speedNow *= Math.max(0, 1 - dt * 1.6);
-        const adv2 = (r.speedNow / LEN) * dt;
-        r.prog += adv2;
-        r.u = (r.u + adv2) % 1;
-        if (r.u < 0) r.u += 1;
+        // 等待登艇 / 倒计时 / 已完赛：停在原地（或已完赛缓慢滑行后停住）
+        r.speedNow = 0;
       }
     }
 
@@ -920,33 +860,37 @@ export function createJetSkiRace() {
     waveHeightAt,
     startPoint: decor.start,
     startRight: decor.startRight,
-    /** 游客登艇：AI 赛艇记得让位；玩家艇模型隐藏，第一人称相机接管 */
+    /** 游客登艇：玩家艇模型隐藏，第一人称手动驾驶接管；等登艇过渡结束再 startRace() */
     beginPlayerRide() {
       const r = racers[0];
+      reset();
       r.riding = true;
       r.u = 0.012;
       r.lane = 0;
-      r.prog = 0;
+      r.prog = 0.012;
       r.done = false;
       r.trail.length = 0;
       r.model.visible = false;
-      state.phase = 'racing';
-      state.raceTime = 0;
-      state.playerDone = false;
-      state.playerTime = null;
-      state.finishOrder = [];
-      state.winner = null;
+      state.phase = 'idle';
       state.standings = racers.map((x) => ({ id: x.cfg.id, name: x.cfg.name, color: x.cfg.color, isPlayer: x.cfg.isPlayer, rank: 1, lap: 1, done: false, gap: 0 }));
       return r;
     },
-    /** 与第一人称控制器同步玩家艇状态；lapsDone 由骑乘控制器维护 */
+    /** 登艇过渡结束、玩家已就位：进入 racing，此后玩家给油才前进，AI 同时起跑 */
+    startRace() {
+      if (state.phase !== 'idle' || !racers[0].riding) return;
+      state.phase = 'racing';
+      state.raceTime = 0;
+    },
+    /** 与第一人称手动驾驶控制器同步玩家艇位置/进度；lapsDone 由骑乘控制器维护 */
     syncPlayerRide(u, lane, speedNorm, kmh, lapsDone = 0) {
       const r = racers[0];
       r.u = ((u % 1) + 1) % 1;
       r.lane = lane;
-      r.speedNow = speedNorm * NITRO_REF * LEN;
-      r.prog = Math.max(r.prog, lapsDone + Math.max(0, u - 0.012));
-      state.playerLap = Math.min(RACE.laps, Math.floor(r.prog) + 1);
+      r.manualSpeed = speedNorm * RACE.playerSpeedU; // 圈/秒
+      r.speedNow = speedNorm * RACE.playerSpeedU * LEN; // 米/秒
+      // 真正的累计进度：已完成圈数 + 当前圈比例；允许倒艇回退
+      r.prog = Math.max(0, lapsDone + r.u);
+      state.playerLap = Math.min(RACE.laps, Math.floor(Math.min(r.prog, RACE.laps - 1e-6)) + 1);
       state.playerKmh = kmh;
       state.playerSpeed = r.speedNow;
       if (r.prog >= RACE.laps && !r.done) {
@@ -966,10 +910,11 @@ export function createJetSkiRace() {
     endPlayerRide() {
       const r = racers[0];
       r.riding = false;
+      r.manualSpeed = 0;
       r.model.visible = true;
-      state.phase = 'countdown';
-      state.countdown = 3.2;
       reset();
+      // 立即刷新一次模型摆位，避免上一帧的骑乘隐藏状态残留
+      update(0, 0.016);
     },
   };
   return api;

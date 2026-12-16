@@ -14,66 +14,113 @@ import { waveHeightAt } from '../races/jetSkiRace.js';
 const up = new THREE.Vector3(0, 1, 0);
 
 /* ------------------------------------------------------------------ */
-/*  1) 摩托艇：高速、急转、压浪、氮气加速、水花扑面                       */
+/*  1) 摩托艇：手动驾驶 —— W 油门、S 刹车/倒艇、A/D 转向、Shift 氮气     */
+/*     不再沿赛道自动巡航或自动转向；松开油门艇自然减速，可自由掉头/倒艇  */
 /* ------------------------------------------------------------------ */
 export function createJetSkiRide(race) {
-  const BASE_U = 0.21;   // 巡航 ≈ 54 m/s（视觉换算 ~160 km/h 表速）
-  const NITRO_U = 0.33;  // 氮气全开
+  const MAX_SPEED = 36;       // W 全油门（m/s，表速约 130 km/h）
+  const NITRO_SPEED = 48;     // Shift 氮气
+  const REVERSE_SPEED = -9;   // S 倒艇
+  const ACCEL = 16;           // 加速
+  const BRAKE = 26;           // 刹车
+  const COAST = 6.5;          // 松开油门后的自然减速（不会自动前进）
+  const REV_ACCEL = 10;       // 倒艇加速
+  const TURN_RATE = 2.6;      // 满速转向角速度（rad/s）
+  const TURN_AUTH = 12;       // 低于此速度转向权重递减
+  const LANE_MIN = -2.5;      // 浮标线内侧可行驶范围
+  const LANE_MAX = 2.25;
+  const START_U = 0.012;
+  const NS = 480;
+
+  /* 预采样赛道中心线：自由行驶时投影到赛道，得到横向偏移与圈进度 */
+  const samples = [];
+  for (let i = 0; i < NS; i++) {
+    const u = i / NS;
+    const p = race.curve.getPointAt(u);
+    const tn = race.curve.getTangentAt(u).normalize();
+    samples.push({ u, x: p.x, z: p.z, tx: tn.x, tz: tn.z });
+  }
+  const startP = race.curve.getPointAt(START_U);
+  const startT = race.curve.getTangentAt(START_U).normalize();
+
+  function projectToCourse(x, z) {
+    let bi = 0, bd = Infinity;
+    for (let i = 0; i < NS; i++) {
+      const s = samples[i];
+      const dx = x - s.x, dz = z - s.z;
+      const d = dx * dx + dz * dz;
+      if (d < bd) { bd = d; bi = i; }
+    }
+    let best = null;
+    for (const off of [-1, 0]) {
+      const a = samples[(bi + off + NS) % NS];
+      const b = samples[(bi + off + 1) % NS];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const len2 = dx * dx + dz * dz || 1e-9;
+      const tt = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / len2, 0, 1);
+      const qx = a.x + dx * tt, qz = a.z + dz * tt;
+      const ex = x - qx, ez = z - qz;
+      const d2 = ex * ex + ez * ez;
+      if (!best || d2 < best.d2) {
+        const inv = 1 / Math.sqrt(len2);
+        const tx = dx * inv, tz = dz * inv;
+        const rx = -tz, rz = tx; // cross(tangent, up)
+        let u = a.u + tt / NS;
+        if (u >= 1) u -= 1;
+        best = { d2, x: qx, z: qz, tx, tz, rx, rz, lateral: ex * rx + ez * rz, u };
+      }
+    }
+    return best;
+  }
 
   const state = {
     active: false,
     phase: 'ready', // ready | entering | riding
     entering: 0,
-    u: 0.014,
+    x: startP.x,
+    z: startP.z,
+    yaw: Math.atan2(startT.x, startT.z),
+    u: START_U,
+    prevU: START_U,
     lane: 0,
+    speed: 0,
     yawLook: 0,
     pitchLook: 0,
-    speedU: 0,
     nitro: 1,
     nitroActive: false,
     bank: 0,
     steerSmooth: 0,
+    scrape: 0,
     timeRiding: 0,
-    hitFlash: 0,
     lapsDone: 0,
-    prevU: 0,
   };
   const keys = { left: false, right: false, up: false, down: false, nitro: false };
   let enterCb = null;
 
   const look = { dx: 0, dy: 0 };
-  const pPos = new THREE.Vector3();
-  const pTan = new THREE.Vector3();
-  const pRight = new THREE.Vector3();
   const camPos = new THREE.Vector3();
   const lookAt = new THREE.Vector3();
-
-  function poseAt(u, lane, t, outPos, outTan, outRight) {
-    u = ((u % 1) + 1) % 1;
-    race.curve.getPointAt(u, outPos);
-    race.curve.getTangentAt(u, outTan).normalize();
-    outRight.crossVectors(outTan, up).normalize();
-    outPos.addScaledVector(outRight, lane);
-    return outPos;
-  }
 
   function start(cb) {
     state.active = true;
     state.phase = 'entering';
     state.entering = 0.85;
-    state.u = 0.012;
+    state.x = startP.x;
+    state.z = startP.z;
+    state.yaw = Math.atan2(startT.x, startT.z);
+    state.u = START_U;
+    state.prevU = START_U;
     state.lane = 0;
+    state.speed = 0;
     state.yawLook = 0;
     state.pitchLook = 0;
-    state.speedU = 0;
     state.nitro = 1;
     state.nitroActive = false;
     state.bank = 0;
     state.steerSmooth = 0;
+    state.scrape = 0;
     state.timeRiding = 0;
-    state.hitFlash = 0;
     state.lapsDone = 0;
-    state.prevU = state.u;
     enterCb = cb;
     clearKeys();
   }
@@ -81,7 +128,7 @@ export function createJetSkiRide(race) {
   function stop() {
     state.active = false;
     state.phase = 'ready';
-    state.speedU = 0;
+    state.speed = 0;
     clearKeys();
   }
 
@@ -122,29 +169,74 @@ export function createJetSkiRide(race) {
 
     state.timeRiding += dt;
     const steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
-    state.steerSmooth += (steer - state.steerSmooth) * Math.min(1, dt * 9);
+    state.steerSmooth += (steer - state.steerSmooth) * Math.min(1, dt * 8);
 
-    // 氮气
-    const wantNitro = keys.nitro && state.nitro > 0.04;
+    const canDrive = !race?.state || race.state.phase === 'racing';
+    const wantNitro = canDrive && keys.nitro && keys.up && state.nitro > 0.04;
     state.nitroActive = wantNitro;
-    if (wantNitro) state.nitro = Math.max(0, state.nitro - dt * 0.36);
-    else state.nitro = Math.min(1, state.nitro + dt * 0.14);
+    if (wantNitro) state.nitro = Math.max(0, state.nitro - dt * 0.34);
+    else state.nitro = Math.min(1, state.nitro + dt * 0.13);
 
-    // 速度
-    const throttle = keys.up ? 1.24 : keys.down ? 0.62 : 1.0;
-    const targetSpeed = BASE_U * throttle * (wantNitro ? 1.45 : 1);
-    state.speedU += (targetSpeed - state.speedU) * Math.min(1, dt * (wantNitro ? 4.2 : 2.2));
-
-    // 转向（高速下更敏捷），限制在浮标之间
-    const laneRate = 5.2 + state.speedU * 5.0;
-    state.lane = THREE.MathUtils.clamp(state.lane + steer * laneRate * dt, -2.15, 1.95);
-
-    // 前进（跨过起点线即完成一圈）
-    const prevU = state.u;
-    state.u = (((state.u + state.speedU * dt) % 1) + 1) % 1;
-    if (state.phase === 'riding' && state.u < prevU && prevU > 0.7 && state.u < 0.3) {
-      state.lapsDone += 1;
+    // 油门 / 刹车 / 松开自然减速：不按 W 就不会自动前进
+    if (canDrive && keys.up) {
+      const target = wantNitro ? NITRO_SPEED : MAX_SPEED;
+      if (state.speed < target) {
+        const a = wantNitro ? ACCEL * 1.5 : (state.speed < MAX_SPEED * 0.7 ? ACCEL : ACCEL * 0.55);
+        state.speed = Math.min(target, state.speed + a * dt);
+      } else {
+        state.speed = Math.max(target, state.speed - COAST * dt);
+      }
+    } else if (canDrive && keys.down) {
+      if (state.speed > 0.15) state.speed = Math.max(0, state.speed - BRAKE * dt);
+      else state.speed = Math.max(REVERSE_SPEED, state.speed - REV_ACCEL * dt);
+    } else if (state.speed > 0) {
+      state.speed = Math.max(0, state.speed - COAST * dt);
+    } else if (state.speed < 0) {
+      state.speed = Math.min(0, state.speed + COAST * dt);
     }
+
+    // 转向：低速转向权重降低，倒艇时方向相反
+    const absSpeed = Math.abs(state.speed);
+    if (steer !== 0 && absSpeed > 0.2) {
+      const auth = THREE.MathUtils.clamp(absSpeed / TURN_AUTH, 0, 1);
+      state.yaw += steer * TURN_RATE * auth * (state.speed >= 0 ? 1 : -1) * dt;
+    }
+
+    // 按艇身实际朝向自由前进
+    const fx = Math.sin(state.yaw), fz = Math.cos(state.yaw);
+    state.x += fx * state.speed * dt;
+    state.z += fz * state.speed * dt;
+
+    // 投影回赛道：限制在浮标线内，擦到边界减速并顺墙滑行
+    let pr = projectToCourse(state.x, state.z);
+    state.scrape = 0;
+    const over = pr.lateral < LANE_MIN ? -1 : pr.lateral > LANE_MAX ? 1 : 0;
+    if (over) {
+      state.scrape = 1;
+      const limit = over > 0 ? LANE_MAX : LANE_MIN;
+      state.x = pr.x + pr.rx * limit;
+      state.z = pr.z + pr.rz * limit;
+      const vx = fx * state.speed, vz = fz * state.speed;
+      const outX = pr.rx * over, outZ = pr.rz * over;
+      const vn = vx * outX + vz * outZ;
+      if (vn > 0 && absSpeed > 0.1) {
+        state.speed *= Math.max(0, 1 - dt * (1.6 + 2.4 * Math.abs(vn) / absSpeed));
+      }
+      const fwdDot = fx * pr.tx + fz * pr.tz;
+      const sgn = fwdDot >= 0 ? 1 : -1;
+      const targetYaw = Math.atan2(pr.tx * sgn, pr.tz * sgn);
+      const dY = Math.atan2(Math.sin(targetYaw - state.yaw), Math.cos(targetYaw - state.yaw));
+      state.yaw += dY * Math.min(1, dt * 6);
+      pr = projectToCourse(state.x, state.z);
+    }
+    state.u = pr.u;
+    state.lane = pr.lateral;
+
+    // 圈数：沿赛道正向越过起跑线才算一圈，倒车越线则回退（允许为负，避免起点倒艇刷进度）
+    const trackV = (Math.sin(state.yaw) * pr.tx + Math.cos(state.yaw) * pr.tz) * state.speed;
+    if (state.prevU > 0.75 && state.u < 0.25 && trackV > 0) state.lapsDone += 1;
+    else if (state.prevU < 0.25 && state.u > 0.75 && trackV < 0) state.lapsDone -= 1;
+    state.prevU = state.u;
 
     // 鼠标环视（带自动回中）
     state.yawLook += look.dx * 0.0024;
@@ -153,29 +245,28 @@ export function createJetSkiRide(race) {
     state.yawLook *= Math.exp(-dt * 0.9);
     state.pitchLook *= Math.exp(-dt * 1.1);
 
-    // 位置与姿态
-    poseAt(state.u, state.lane, t, pPos, pTan, pRight);
-    const wave = waveHeightAt(pPos.x, pPos.z, t);
-    const speedNorm = Math.min(1.3, state.speedU / NITRO_U);
+    // 位置与姿态：第一人称相机跟随实际艇身朝向
+    const wave = waveHeightAt(state.x, state.z, t);
+    const speedNorm = Math.min(1.25, absSpeed / MAX_SPEED);
     const bob = wave + 1.46 + Math.sin(t * 3.4) * 0.035 * speedNorm;
-    camPos.set(pPos.x, bob, pPos.z).addScaledVector(pTan, 0.16);
+    const cx = state.x + fx * 0.16;
+    const cz = state.z + fz * 0.16;
+    camPos.set(cx, bob, cz);
 
-    state.bank += (-state.steerSmooth * 0.30 - state.bank) * Math.min(1, dt * 6);
-
+    state.bank += (-state.steerSmooth * 0.30 * Math.min(1, absSpeed / 16) - state.bank) * Math.min(1, dt * 6);
+    const lookYaw = state.yaw - state.yawLook + state.steerSmooth * 0.10;
+    lookAt.set(
+      cx + Math.sin(lookYaw) * 10,
+      bob + state.pitchLook * 6 - 0.12,
+      cz + Math.cos(lookYaw) * 10
+    );
     camera.position.copy(camPos);
-    // 看向前方，加上转向侧倾与鼠标环视
-    const yawTurn = -state.steerSmooth * 0.10;
-    lookAt.copy(camPos).addScaledVector(pTan, 10);
-    lookAt.y += state.pitchLook * 6 - 0.12;
-    // 偏航 += 环视 + 转向
-    const side = pRight.clone().multiplyScalar(Math.sin(state.yawLook + yawTurn) * 10);
-    lookAt.add(side);
     camera.up.copy(up);
     camera.lookAt(lookAt);
     camera.rotateZ(state.bank + Math.sin(t * 1.7) * 0.02);
 
     // FOV：速度感（氮气更广）
-    const fov = 68 + state.speedU * 58 + (state.nitroActive ? 10 : 0);
+    const fov = 67 + Math.min(1.25, absSpeed / MAX_SPEED) * 16 + (state.nitroActive ? 9 : 0);
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
   }
