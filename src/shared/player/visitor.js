@@ -94,7 +94,7 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
   function setIsland(id) { activeIsland = id || 'coral'; }
   function localXY(x, z) {
     const o = ORIGIN[activeIsland] || ORIGIN.coral;
-    return [x - o[0], z - o[1]];
+    return [x - o.x, z - o.z];
   }
   function groundAt(x, z) {
     if (activeIsland === 'coral') {
@@ -111,7 +111,7 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
   const worldObstacles = {};
   function setWorldObstacles(id, list) {
     const o = ORIGIN[id] || ORIGIN.coral;
-    worldObstacles[id] = normalizeColliders(list).map((c) => ({ ...c, x: c.x + o[0], z: c.z + o[1] }));
+    worldObstacles[id] = normalizeColliders(list).map((c) => ({ ...c, x: c.x + o.x, z: c.z + o.z }));
   }
 
   // 可插拔的移动限制（如验票围栏）；返回 false 时该步不可走
