@@ -100,19 +100,26 @@ export function buildEmerald() {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.0), new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.6, side: THREE.DoubleSide }));
     sign.position.set(0, 2.9, 1.72);
     g.add(sign);
-    // 冷泉池
+    // 冷泉池（按池心实测地形落地，避免边缘悬空）
+    const px = 4.6, pz = 0.4;
+    const poolBase = Math.max(h(x + px, z + pz) - y, -2.2);
     const pool = new THREE.Mesh(new THREE.CircleGeometry(2.4, 36), new THREE.MeshStandardMaterial({ color: '#3fd0c8', roughness: 0.15, metalness: 0.2, emissive: '#1b8f96', emissiveIntensity: 0.25 }));
-    pool.rotation.x = -Math.PI / 2; pool.position.set(4.6, 0.16, 0.4);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.24, 8, 36), new THREE.MeshStandardMaterial({ color: '#7d7f7a', roughness: 0.95 }));
-    rim.rotation.x = Math.PI / 2; rim.position.set(4.6, 0.22, 0.4);
-    g.add(pool, rim);
+    pool.rotation.x = -Math.PI / 2; pool.position.set(px, poolBase + 0.1, pz);
+    // 池壁：一圈石质矮沿，顺着地面高差下沉
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.22, 8, 36), new THREE.MeshStandardMaterial({ color: '#7d7f7a', roughness: 0.95 }));
+    rim.rotation.x = Math.PI / 2; rim.position.set(px, poolBase + 0.16, pz);
+    // 池底托座，遮住池面与坡地间的缝隙
+    const poolBed = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.75, 1.4, 28), new THREE.MeshStandardMaterial({ color: '#4a6b5a', roughness: 0.95 }));
+    poolBed.position.set(px, poolBase - 0.62, pz);
+    g.add(pool, rim, poolBed);
     // 飞瀑：上游岩石 + 垂直水带
     const rockMat = new THREE.MeshStandardMaterial({ color: '#6f7772', roughness: 0.95 });
-    const cliff = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 3.2, 3.6, 7), rockMat);
-    cliff.position.set(7.4, 1.8, -2.6); cliff.castShadow = true;
+    const cliffBase = h(x + 7.4, z - 2.6) - y;
+    const cliff = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 3.2, 4.2, 7), rockMat);
+    cliff.position.set(7.4, cliffBase + 1.6, -2.6); cliff.castShadow = true;
     const fallMat = new THREE.MeshStandardMaterial({ color: '#dff8ff', emissive: '#9fe8ff', emissiveIntensity: 0.6, transparent: true, opacity: 0.8 });
-    const fall = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 3.8), fallMat);
-    fall.position.set(6.0, 2.2, -1.2); fall.rotation.y = -0.7;
+    const fall = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 4.0), fallMat);
+    fall.position.set(6.0, cliffBase + 1.8, -1.2); fall.rotation.y = -0.7;
     g.add(cliff, fall);
     updatables.push((t) => {
       fallMat.emissiveIntensity = 0.45 + 0.35 * Math.sin(t * 3.1);

@@ -114,11 +114,11 @@ export function createZiplineRide(worldData) {
     pRight.crossVectors(pTan, up).normalize();
     const bob = Math.sin(t * 2.2 + run.s * 0.16) * 0.06;
     camPos.copy(pPos).addScaledVector(pRight, run.lane * 0.9);
-    camPos.y += 0.9 + bob;
+    camPos.y += 0.62 + bob;
     camera.position.copy(camPos);
     updateLook(state, look, dt, 0.0022, 0.0019, 1.2);
     lookAt.copy(camPos).addScaledVector(pTan, 10);
-    lookAt.y += state.pitchLook * 6 - 0.2;
+    lookAt.y += state.pitchLook * 6 - 0.75;
     lookAt.addScaledVector(pRight, Math.sin(state.yawLook) * 9);
     camera.up.copy(up);
     camera.lookAt(lookAt);

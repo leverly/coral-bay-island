@@ -24,7 +24,7 @@ const CSS = `
 .xhud__bar.is-cool i{background:linear-gradient(90deg,#7ff4ff,#36d8f0)}
 .xhud__hint{position:absolute;bottom:26px;left:50%;transform:translateX(-50%);font-size:11.5px;letter-spacing:.1em;
   padding:7px 16px;border-radius:999px;background:rgba(24,18,12,.65);border:1px solid rgba(255,214,140,.3);white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
-.xhud__toast{position:absolute;top:36%;left:50%;transform:translate(-50%,-50%);font-size:22px;font-weight:900;letter-spacing:.16em;
+.xhud__toast{position:absolute;top:34%;left:50%;transform:translate(-50%,-50%);font-size:15px;font-weight:800;letter-spacing:.12em;
   color:#fff8e6;text-shadow:0 2px 18px rgba(0,0,0,.7);opacity:0;transition:opacity .2s,transform .2s}
 .xhud__toast.is-show{opacity:1;transform:translate(-50%,-50%) scale(1.06)}
 .xhud__float{position:absolute;pointer-events:none;font-size:20px;font-weight:900;color:#ffe6a8;text-shadow:0 2px 10px rgba(0,0,0,.75);
