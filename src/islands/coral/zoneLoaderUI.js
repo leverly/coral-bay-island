@@ -82,8 +82,9 @@ export function createZoneLoaderUI() {
     clearTimeout(closeTimer);
     clearTimeout(minTimer);
     currentId = zone?.id || 'world';
-    labelEl.textContent = label || '';
-    labelEl.style.display = label ? '' : 'none';
+    const labelText = label || zone?.label || '';
+    labelEl.textContent = labelText;
+    labelEl.style.display = labelText ? '' : 'none';
     const secs = Array.isArray(sections) ? sections : [];
     sectionsEl.innerHTML = secs.map((t) => `<span class="zload__sec">${t}</span>`).join('');
     sectionsEl.style.display = secs.length ? '' : 'none';
