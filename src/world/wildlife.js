@@ -2,44 +2,47 @@ import * as THREE from 'three';
 import { TAU } from '../config.js';
 import { heightAt } from './terrain.js';
 import { LAYOUT } from './layout.js';
+import { zoneIdAt } from './zoneMap.js';
 
 /* ================================================================== */
 /*  轻量环境动态：盘旋海鸥 + 花丛/广场蝴蝶（纯几何，无贴图，低成本）       */
 /* ================================================================== */
 
-export function createWildlife() {
+export function createWildlife({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'wildlife';
 
-  /* ---------------- 海鸥：8 只绕岛中空盘旋 ---------------- */
+  /* ---------------- 海鸥：8 只绕岛中空盘旋（小型 V 形海鸟） ---------------- */
   const gulls = [];
-  const wingMat = new THREE.MeshBasicMaterial({ color: '#fffdf6', side: THREE.DoubleSide });
-  const tipMat = new THREE.MeshBasicMaterial({ color: '#c9cfd8', side: THREE.DoubleSide });
-  const wingGeo = new THREE.PlaneGeometry(0.95, 0.32);
-  wingGeo.translate(0.475, 0, 0);
-  const bodyGeo = new THREE.SphereGeometry(0.11, 8, 6);
+  const wingMat = new THREE.MeshStandardMaterial({ color: '#e9e3d4', roughness: 0.9, side: THREE.DoubleSide });
+  const tipMat = new THREE.MeshStandardMaterial({ color: '#8d939c', roughness: 0.9, side: THREE.DoubleSide });
+  const wingGeo = new THREE.PlaneGeometry(0.62, 0.2);
+  wingGeo.translate(0.31, 0, 0);
+  const bodyGeo = new THREE.SphereGeometry(0.09, 8, 6);
   bodyGeo.scale(0.7, 0.6, 1.6);
-  const bodyMat = new THREE.MeshBasicMaterial({ color: '#f5f2e8' });
-  for (let i = 0; i < 8; i++) {
+  const bodyMat = new THREE.MeshStandardMaterial({ color: '#ded8c8', roughness: 0.9 });
+  const gullZones = new Set(['arrival', 'lighthouse', 'east', 'harbor', 'wheel']);
+  const buildGulls = !zone || gullZones.has(zone);
+  for (let i = 0; i < (buildGulls ? 8 : 0); i++) {
     const g = new THREE.Group();
     const body = new THREE.Mesh(bodyGeo, bodyMat);
     g.add(body);
     const lw = new THREE.Mesh(wingGeo, wingMat);
-    lw.rotation.z = 0.12; g.add(lw);
+    lw.rotation.z = 0.26; g.add(lw);
     const rw = new THREE.Mesh(wingGeo, wingMat);
-    rw.rotation.y = Math.PI; rw.rotation.z = -0.12; g.add(rw);
+    rw.rotation.y = Math.PI; rw.rotation.z = -0.26; g.add(rw);
     // 翼尖深色
-    const tipL = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.26), tipMat);
-    tipL.position.set(0.88, 0, 0); g.add(tipL);
-    const tipR = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.26), tipMat);
-    tipR.position.set(-0.88, 0, 0); g.add(tipR);
+    const tipL = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.16), tipMat);
+    tipL.position.set(0.57, 0, 0); g.add(tipL);
+    const tipR = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.16), tipMat);
+    tipR.position.set(-0.57, 0, 0); g.add(tipR);
     const r = 18 + (i % 4) * 8;
     const a0 = (i / 8) * TAU + (i % 3) * 0.4;
     const h = 13 + (i % 5) * 2.2;
     const speed = 0.055 + (i % 3) * 0.012;
     const dir = i % 2 ? 1 : -1;
     g.position.set(Math.cos(a0) * r, h, Math.sin(a0) * r);
-    g.scale.setScalar(1.05 + (i % 3) * 0.18);
+    g.scale.setScalar(0.78 + (i % 3) * 0.12);
     group.add(g);
     gulls.push({ g, r, a0, h, speed, dir, phase: i * 1.7, lw, rw });
   }
@@ -59,6 +62,7 @@ export function createWildlife() {
   wingGeoB2.rotateX(Math.PI * 0.5);
   for (let i = 0; i < spots.length; i++) {
     const [x, z] = spots[i];
+    if (zone && zoneIdAt(x, z) !== zone) continue;
     const gy = heightAt(x, z);
     const col = bfColors[i % bfColors.length];
     const mat = new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.95 });
@@ -96,8 +100,8 @@ export function createWildlife() {
       q.g.rotateZ(-q.dir * 0.16);
       // 拍翅
       const flap = Math.sin(t * 6.5 + q.phase) * 0.55;
-      q.lw.rotation.z = 0.12 + flap;
-      q.rw.rotation.z = -(0.12 + flap);
+      q.lw.rotation.z = 0.26 + flap;
+      q.rw.rotation.z = -(0.26 + flap);
     }
     for (const b of butterflies) {
       const ph = t * b.speed + b.phase;

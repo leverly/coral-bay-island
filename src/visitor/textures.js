@@ -44,21 +44,35 @@ export function makeSignTexture({ bg = '#ff6b5e', fg = '#fff8ea', border = '#fff
     ctx.fillStyle = fg;
     ctx.fillText(icon, w / 2, h * 0.34);
   }
-  ctx.font = `bold ${Math.round(h * 0.17)}px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif`;
+  // 圆牌内可用弦宽：距圆心纵向偏移 dy 处的水平弦长（留出安全边距）
+  const innerR = w / 2 - 22;
+  const chordW = (y) => {
+    const dy = Math.abs(y - h / 2);
+    if (dy >= innerR) return 0;
+    return 2 * Math.sqrt(innerR * innerR - dy * dy) - 14;
+  };
+  let titleFs = Math.round(h * 0.17);
+  const titleY = icon ? h * 0.66 : sub ? h * 0.44 : h * 0.52;
+  ctx.font = `bold ${titleFs}px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif`;
+  while (titleFs > 14 && ctx.measureText(title).width > chordW(titleY)) {
+    titleFs -= 1;
+    ctx.font = `bold ${titleFs}px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif`;
+  }
   ctx.fillStyle = fg;
-  ctx.fillText(title, w / 2, icon ? h * 0.66 : sub ? h * 0.44 : h * 0.52);
+  ctx.fillText(title, w / 2, titleY);
   if (sub) {
+    const subY = icon ? h * 0.805 : h * 0.68;
     let fs = Math.round(h * 0.09);
+    let maxW = chordW(subY);
     ctx.font = `600 ${fs}px "PingFang SC", "Hiragino Sans GB", sans-serif`;
-    // 文字过长时自动缩小，保证在圆牌内完整显示
-    const maxW = w * 0.78;
-    while (fs > 11 && ctx.measureText(sub).width > maxW) {
+    // 文字过长时自动缩小，保证在圆牌内完整显示（受该高度处的圆内弦宽限制）
+    while (fs > 10 && ctx.measureText(sub).width > maxW) {
       fs -= 1;
       ctx.font = `600 ${fs}px "PingFang SC", "Hiragino Sans GB", sans-serif`;
     }
     ctx.fillStyle = fg;
-    ctx.globalAlpha = 0.88;
-    ctx.fillText(sub, w / 2, icon ? h * 0.82 : h * 0.68);
+    ctx.globalAlpha = 0.9;
+    ctx.fillText(sub, w / 2, subY);
     ctx.globalAlpha = 1;
   }
   const tex = new THREE.CanvasTexture(c);

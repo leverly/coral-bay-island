@@ -3,6 +3,7 @@ import { heightAt } from './terrain.js';
 import { LAYOUT } from './layout.js';
 import { ADMISSION, entranceToWorld, fenceExtent, groundAtLocal, worldToEntrance } from './entrance.js';
 import { TICKET_PRICE } from '../game/economy.js';
+import { zoneIdAt } from './zoneMap.js';
 
 const std = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0, ...opts });
 
@@ -419,7 +420,7 @@ function buildFenceAndGates() {
   function update(dt) {
     for (const g of gates) {
       if (Math.abs(g.open - g.target) < 0.001) continue;
-      const k = Math.min(1, dt * 6.0);
+      const k = Math.min(1, dt * 9.0);
       g.open += (g.target - g.open) * k;
       if (Math.abs(g.open - g.target) < 0.002) g.open = g.target;
       // 从外侧看，拦杆抬起向内摆动
@@ -434,9 +435,12 @@ function buildFenceAndGates() {
 /*  入口建筑群：售票亭 + 验票围栏 + 闸机                                 */
 /* ------------------------------------------------------------------ */
 
-export function createEntranceComplex() {
+export function createEntranceComplex({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'entranceComplex';
+  if (zone && zone !== 'arrival') {
+    return { group, booth: null, fence: { gates: [], setOpen() {}, update() {} }, setOpen() {}, open() {}, update() {}, gateCount: 0 };
+  }
   const [bx, bz] = entranceToWorld(ADMISSION.booth.lx, ADMISSION.booth.lz);
   const booth = buildTicketBooth(bx, bz);
   group.add(booth.group);
