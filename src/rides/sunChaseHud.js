@@ -5,62 +5,66 @@ import { SUN } from './sunChaseSim.js';
 /* ================================================================== */
 
 const CSS = `
-.sun-hud{position:fixed;top:18px;left:18px;z-index:18;width:250px;padding:12px 14px 10px;border-radius:18px;
-  background:rgba(6,26,44,.62);border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(14px) saturate(1.3);
-  -webkit-backdrop-filter:blur(14px) saturate(1.3);box-shadow:0 12px 36px rgba(2,18,36,.42);color:#f6fbff;
+/* 逐晖航线 HUD：与设置面板 / 圆牌一致的复古票券风（奶油纸底 + 珊瑚红 + 墨棕） */
+.sun-hud{position:fixed;top:16px;left:16px;z-index:18;width:250px;padding:13px 15px 11px;border-radius:5px;
+  background:linear-gradient(180deg,rgba(255,246,223,.94),rgba(250,232,198,.94));border:1.5px solid rgba(150,96,52,.6);
+  box-shadow:0 10px 26px rgba(28,14,4,.32),inset 0 0 0 1px rgba(255,255,255,.55);color:#3a2618;
   font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;font-size:12px;
-  opacity:0;transform:translateY(-8px);pointer-events:none;transition:opacity .25s,transform .25s;user-select:none}
-.sun-hud.is-show{opacity:1;transform:none}
+  transform:rotate(-0.6deg) translateY(-8px);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;user-select:none}
+.sun-hud.is-show{opacity:1;transform:rotate(-0.6deg)}
 .sun-hud__row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-.sun-hud__title{font-size:11px;letter-spacing:.16em;opacity:.78}
-.sun-hud__score{font-size:26px;font-weight:800;color:#ffe27a;font-variant-numeric:tabular-nums;line-height:1.1}
-.sun-hud__combo{font-size:12px;font-weight:700;color:#8ff7ff}
-.sun-hud__combo.is-hot{color:#ffd166}
+.sun-hud__title{font-size:11px;font-weight:800;letter-spacing:.14em;color:#a2411f}
+.sun-hud__score{font-size:27px;font-weight:900;color:#c6431f;font-variant-numeric:tabular-nums;line-height:1.1;letter-spacing:-.01em}
+.sun-hud__combo{font-size:11.5px;font-weight:800;color:#0f7f78;padding:1px 7px;border-radius:999px;border:1px solid rgba(15,127,120,.4);background:rgba(46,196,182,.14)}
+.sun-hud__combo.is-hot{color:#b04410;border-color:rgba(200,90,30,.45);background:rgba(255,190,90,.3)}
 .sun-hud__grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
-.sun-hud__cell{padding:5px 6px;border-radius:10px;background:rgba(255,255,255,.08);text-align:center;line-height:1.3}
-.sun-hud__cell b{display:block;font-size:14px;font-variant-numeric:tabular-nums;color:#fff}
-.sun-hud__cell span{font-size:9.5px;opacity:.7;letter-spacing:.06em}
+.sun-hud__cell{padding:5px 6px;border-radius:4px;background:rgba(120,78,42,.09);border:1px dashed rgba(140,90,50,.35);text-align:center;line-height:1.3}
+.sun-hud__cell b{display:block;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums;color:#3a2618}
+.sun-hud__cell span{font-size:9.5px;opacity:.66;letter-spacing:.06em}
 .sun-hud__bars{display:grid;gap:6px;margin-top:9px}
-.sun-hud__bar{height:7px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden}
+.sun-hud__bar{height:8px;border-radius:999px;background:rgba(120,78,42,.18);overflow:hidden}
 .sun-hud__bar i{display:block;height:100%;width:0;border-radius:999px;transition:width .1s linear}
-.sun-hud__bar--energy i{background:linear-gradient(90deg,#4fb4f2,#7ff6ff)}
-.sun-hud__bar--energy.is-boost i{background:linear-gradient(90deg,#7ff6ff,#fff3b0)}
+.sun-hud__bar--energy i{background:linear-gradient(90deg,#22a6b0,#62dcd2)}
+.sun-hud__bar--energy.is-boost i{background:linear-gradient(90deg,#f0a63c,#ffe27a)}
 .sun-hud__bar--energy.is-lock i{background:linear-gradient(90deg,#8a5a4a,#c98a6a)}
 .sun-hud__hull{display:flex;gap:5px;margin-top:7px;align-items:center}
-.sun-hud__hull b{width:18px;height:8px;border-radius:4px;background:#7ff6ff;box-shadow:0 0 8px rgba(127,246,255,.6)}
-.sun-hud__hull b.is-off{background:rgba(255,255,255,.16);box-shadow:none}
-.sun-hud__hull span{margin-left:auto;font-size:10px;opacity:.7;letter-spacing:.06em}
-.sun-hud__keys{margin:9px 0 0;font-size:10px;line-height:1.5;opacity:.72;letter-spacing:.02em}
+.sun-hud__hull b{width:18px;height:8px;border-radius:3px;background:#1c8f86;box-shadow:0 0 0 1px rgba(255,255,255,.4) inset}
+.sun-hud__hull b.is-off{background:rgba(120,78,42,.2);box-shadow:none}
+.sun-hud__hull span{margin-left:auto;font-size:10px;opacity:.62;letter-spacing:.06em}
+.sun-hud__keys{margin:9px 0 0;font-size:10px;line-height:1.55;opacity:.7;letter-spacing:.02em}
 .sun-float{position:fixed;left:50%;top:34%;transform:translate(-50%,0);z-index:17;pointer-events:none;
-  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;font-weight:800;font-size:24px;
-  letter-spacing:.06em;text-shadow:0 2px 12px rgba(4,20,40,.65);opacity:0;transition:opacity .14s;white-space:nowrap}
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;font-weight:900;font-size:24px;
+  letter-spacing:.06em;color:#fff3da;text-shadow:0 2px 0 rgba(90,40,10,.7),0 4px 14px rgba(20,8,0,.45);opacity:0;transition:opacity .14s;white-space:nowrap}
 .sun-float.is-show{opacity:1}
 .sun-flash{position:fixed;inset:0;z-index:15;pointer-events:none;opacity:0;transition:opacity .12s;
-  background:radial-gradient(circle at 50% 50%,transparent 42%,rgba(255,90,70,.42) 100%)}
-.sun-card{position:fixed;inset:0;z-index:26;display:grid;place-items:center;background:rgba(4,20,36,.38);
+  background:radial-gradient(circle at 50% 50%,transparent 42%,rgba(230,90,60,.42) 100%)}
+.sun-card{position:fixed;inset:0;z-index:26;display:grid;place-items:center;background:rgba(24,14,6,.44);
   backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);opacity:0;pointer-events:none;transition:opacity .35s;
   font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
 .sun-card.is-show{opacity:1;pointer-events:auto}
-.sun-card__box{width:min(380px,calc(100vw - 40px));padding:22px 22px 18px;border-radius:22px;text-align:center;
-  background:rgba(8,32,56,.84);border:1px solid rgba(255,255,255,.3);box-shadow:0 22px 60px rgba(2,16,34,.55);color:#f6fbff;
-  transform:translateY(14px) scale(.96);transition:transform .35s}
-.sun-card.is-show .sun-card__box{transform:none}
-.sun-card__box h3{margin:0;font-size:28px;letter-spacing:.1em;color:#ffe27a}
-.sun-card__box p{margin:8px 0 14px;font-size:12.5px;letter-spacing:.06em;opacity:.86}
+.sun-card__box{position:relative;width:min(392px,calc(100vw - 40px));padding:24px 24px 20px;border-radius:6px;text-align:center;
+  background:linear-gradient(180deg,#fff6df,#ffeccd);border:2px solid rgba(160,104,58,.55);
+  box-shadow:0 24px 60px rgba(20,10,2,.5),inset 0 0 0 2px rgba(255,255,255,.5);color:#3a2618;
+  transform:translateY(14px) rotate(-0.5deg) scale(.96);transition:transform .35s}
+.sun-card__box::before,.sun-card__box::after{content:"";position:absolute;top:50%;width:20px;height:20px;margin-top:-10px;border-radius:50%;background:rgba(30,16,6,.82);box-shadow:inset 0 0 0 2px rgba(180,120,70,.4)}
+.sun-card__box::before{left:-11px}.sun-card__box::after{right:-11px}
+.sun-card.is-show .sun-card__box{transform:translateY(0) rotate(-0.5deg)}
+.sun-card__box h3{margin:0;font-size:27px;font-weight:900;letter-spacing:.1em;color:#c6431f}
+.sun-card__box p{margin:8px 0 14px;font-size:12.5px;letter-spacing:.05em;opacity:.82}
 .sun-card__grid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin-bottom:16px}
-.sun-card__grid div{padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.08);font-size:12px;text-align:left;
-  display:flex;justify-content:space-between;align-items:baseline}
-.sun-card__grid b{font-size:16px;color:#fff;font-variant-numeric:tabular-nums}
+.sun-card__grid div{padding:8px 10px;border-radius:4px;background:rgba(120,78,42,.09);border:1px dashed rgba(140,90,50,.34);font-size:12px;text-align:left;
+  display:flex;justify-content:space-between;align-items:baseline;color:#5a3d26}
+.sun-card__grid b{font-size:16px;font-weight:800;color:#3a2618;font-variant-numeric:tabular-nums}
 .sun-card__actions{display:flex;justify-content:center;gap:10px}
-.sun-card__actions button{appearance:none;border:1px solid rgba(255,255,255,.4);background:rgba(255,255,255,.12);
-  color:#f6fbff;font:inherit;font-size:13px;font-weight:600;padding:9px 18px;border-radius:999px;cursor:pointer}
-.sun-card__actions button.primary{background:linear-gradient(135deg,#ffd166,#ff9f2e);color:#3a1a00;border-color:transparent}
+.sun-card__actions button{appearance:none;border:1.5px solid rgba(120,76,42,.5);background:rgba(255,255,255,.55);
+  color:#4a3020;font:inherit;font-size:13px;font-weight:800;padding:9px 18px;border-radius:999px;cursor:pointer;letter-spacing:.04em}
+.sun-card__actions button.primary{background:linear-gradient(135deg,#ff8a5b,#ef5a3c);color:#fff8e7;border-color:transparent;box-shadow:0 6px 16px rgba(239,90,60,.4)}
 .sun-toast{position:fixed;left:50%;top:74px;transform:translate(-50%,-10px);z-index:27;max-width:min(660px,calc(100vw - 40px));
-  padding:10px 18px;border-radius:999px;background:rgba(6,28,48,.86);border:1px solid rgba(255,255,255,.3);
-  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;font-size:12.5px;letter-spacing:.03em;text-align:center;
-  color:#f6fbff;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s}
+  padding:10px 20px;border-radius:999px;background:rgba(40,24,12,.88);border:1px solid rgba(255,214,140,.55);
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;font-size:12.5px;font-weight:700;letter-spacing:.05em;text-align:center;
+  color:#ffe9bd;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s}
 .sun-toast.is-show{opacity:1;transform:translate(-50%,0)}
-@media(max-width:820px){.sun-hud{left:10px;top:10px;width:206px;padding:9px 10px 8px}.sun-hud__score{font-size:20px}.sun-float{font-size:19px}}
+@media(max-width:820px){.sun-hud{left:10px;top:10px;width:210px;padding:9px 11px 8px}.sun-hud__score{font-size:21px}.sun-float{font-size:19px}}
 `;
 
 export function createSunChaseHud({ onRetry, onExit } = {}) {

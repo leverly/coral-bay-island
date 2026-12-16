@@ -3,7 +3,7 @@ import { TAU } from '../config.js';
 import { heightAt } from './terrain.js';
 import { createRng } from '../core/rng.js';
 import { LAYOUT } from './layout.js';
-import { coneTexture } from '../core/materials.js';
+import { coneTexture, woodTexture, weatheredTexture } from '../core/materials.js';
 
 const PALETTE_MAP = {
   coral: '#ff6b5e',
@@ -29,6 +29,18 @@ const WOOD_DARK = '#7a4d2c';
 
 function std(color, opts = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0, ...opts });
+}
+
+/** 带木纹的木材材质（缓存贴图，重复使用） */
+let _woodMatCache = null;
+function woodMat(hex, darkHex = '#6f4526') {
+  if (!_woodMatCache) _woodMatCache = new Map();
+  const key = hex + darkHex;
+  if (_woodMatCache.has(key)) return _woodMatCache.get(key);
+  const tex = woodTexture(hex, darkHex);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, color: '#ffffff', roughness: 0.82, metalness: 0 });
+  _woodMatCache.set(key, mat);
+  return mat;
 }
 
 /* ------------------------------------------------------------------ */
@@ -167,6 +179,27 @@ function makeStripeWallTexture(mainColor, cream) {
   grad.addColorStop(1, 'rgba(0,0,0,0.1)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, c.width, c.height);
+  // 布面褶皱/织纹/做旧
+  ctx.save();
+  for (let x = 0; x < c.width; x += 2) {
+    ctx.fillStyle = `rgba(0,0,0,${0.02 + 0.012 * Math.sin(x * 0.31)})`;
+    ctx.fillRect(x, 0, 1, c.height);
+  }
+  for (let i = 0; i < 1400; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,248,232,0.05)' : 'rgba(70,42,20,0.06)';
+    ctx.fillRect(Math.random() * c.width, Math.random() * c.height, 1.2, 1.2);
+  }
+  // 竖向褶皱阴影
+  for (let i = 0; i < 5; i++) {
+    const x = Math.random() * c.width, bw = 10 + Math.random() * 30;
+    const g = ctx.createLinearGradient(x, 0, x + bw, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.5, 'rgba(50,28,12,0.12)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, bw, c.height);
+  }
+  ctx.restore();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
@@ -221,19 +254,20 @@ function buildKiosk(cfg) {
   g.add(items);
 
   // 木台面
-  const counter = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.36, 0.1, 0.5), std(WOOD, { roughness: 0.7 }));
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.36, 0.1, 0.5), woodMat(WOOD));
   counter.position.set(0, 1.14, bodyD / 2 + 0.24);
   counter.castShadow = true;
   counter.receiveShadow = true;
   g.add(counter);
   // 柜台前支板
-  const counterSkirt = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.3, 0.14, 0.08), std(WOOD_DARK, { roughness: 0.8 }));
+  const counterSkirt = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.3, 0.14, 0.08), woodMat(WOOD_DARK, '#57331b'));
   counterSkirt.position.set(0, 1.02, bodyD / 2 + 0.44);
   g.add(counterSkirt);
 
   // 遮阳篷（条纹 + 波浪下沿 + 支撑杆）
   const awningW = bodyW + 0.7, awningD = 1.25, awningH = 0.52;
-  const awnTex = makeStripeTexture(color, cream, 12);
+  let awnTex = makeStripeTexture(color, cream, 12);
+  awnTex = weatheredTexture(awnTex, { warm: 0.07, dark: 0.06 });
   awnTex.repeat.set(1, 1);
   const awningMat = new THREE.MeshStandardMaterial({ map: awnTex, roughness: 0.72, side: THREE.DoubleSide });
   const awning = new THREE.Mesh(new THREE.BoxGeometry(awningW, 0.1, awningD), awningMat);
@@ -253,7 +287,7 @@ function buildKiosk(cfg) {
   }
   // 斜撑杆
   for (const s of [-1, 1]) {
-    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.3, 8), std(WOOD_DARK));
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.3, 8), woodMat(WOOD_DARK, '#57331b'));
     strut.position.set(s * (awningW / 2 - 0.16), bodyH - 0.22, bodyD / 2 + awningD * 0.42);
     strut.rotation.x = 0.62;
     g.add(strut);
@@ -267,7 +301,7 @@ function buildKiosk(cfg) {
   sign.rotation.x = -0.1;
   g.add(sign);
   // 招牌背板
-  const signBack = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.6, 0.08), std(WOOD));
+  const signBack = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.6, 0.08), woodMat(WOOD));
   signBack.position.set(0, bodyH + 0.72, bodyD / 2 - 0.02);
   signBack.rotation.x = -0.1;
   signBack.castShadow = true;

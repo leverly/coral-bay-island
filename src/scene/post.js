@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 /* ================================================================== */
@@ -162,6 +163,15 @@ export function createPost(renderer, scene, camera) {
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
+  // 屏幕空间地面遮蔽（GTAO）：只处理近景，半分辨率；输出写回 HDR 缓冲
+  const gtao = new GTAOPass(scene, camera, size.x * 0.5, size.y * 0.5);
+  gtao.updateGtaoMaterial({ radius: 0.85, distanceExponent: 1.6, thickness: 1.4, scale: 1.05, samples: 12, distanceFallOff: 1.0, screenSpaceRadius: false });
+  gtao.updatePdMaterial({ lumaPhi: 8, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
+  gtao.blendIntensity = 0.65;
+  gtao.output = GTAOPass.OUTPUT.Default;
+  gtao.enabled = true;
+  composer.addPass(gtao);
+
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x * 0.5, size.y * 0.5), 0.7, 0.72, 0.8);
   // UnrealBloomPass 内部多级 mip 另算；half 分辨率使用其 resolution
   composer.addPass(bloom);
@@ -181,6 +191,7 @@ export function createPost(renderer, scene, camera) {
     const ratio = renderer.getPixelRatio();
     composer.setPixelRatio(ratio);
     composer.setSize(w, h);
+    gtao.setSize(Math.max(2, Math.round(w * ratio * 0.5)), Math.max(2, Math.round(h * ratio * 0.5)));
     bloom.setSize(w * ratio * 0.5, h * ratio * 0.5);
     grade.uniforms.uAspect.value = w / h;
   }
@@ -233,5 +244,5 @@ export function createPost(renderer, scene, camera) {
     composer.render();
   }
 
-  return { composer, bloom, grade, setSize, render };
+  return { composer, bloom, gtao, grade, setSize, render, setGtaoEnabled: (v) => { gtao.enabled = !!v; } };
 }

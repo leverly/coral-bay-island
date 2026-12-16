@@ -318,8 +318,13 @@ export function createIslandInteractables(scene, world, onAction) {
     title: '许愿喷泉', sub: '按 E 投币许愿',
   }, 'wish');
 
-  const update = (t) => {
+  const update = (t, dt = 1 / 60, playerPos = null) => {
     for (const u of markerUpdaters) u(t);
+    if (playerPos) {
+      for (const m of markers) {
+        if (m.group.visible && m.trackPlayer) m.trackPlayer(playerPos.x, playerPos.z, dt);
+      }
+    }
   };
 
   const setVisible = (v) => {

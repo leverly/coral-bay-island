@@ -17,7 +17,7 @@ export const ADMISSION = {
   // 售票亭（拱门外侧左手边沙滩上）
   booth: { lx: -3.3, lz: 2.0, radius: 2.05 },
   // 售票处交互圆牌（靠近主小径，玩家在外侧即可触发）
-  ticketMarker: { lx: 2.05, lz: 2.45, radius: 2.4 },
+  ticketMarker: { lx: 1.35, lz: 2.05, radius: 4.3 },
   // 玩家步行初始点（拱门外侧沙滩，面向拱门）
   spawn: { lx: 0.55, lz: 4.8, pitch: 0.04 },
   // 入口主小径在局部坐标中的横坐标

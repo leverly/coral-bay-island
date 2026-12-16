@@ -21,6 +21,8 @@ import { createJetSkiRace } from '../races/jetSkiRace.js';
 import { createCarousel, createPendulum, createPirateShip } from '../rides/carouselPendulumShip.js';
 import { createSunChase } from '../rides/sunChase.js';
 import { createEntranceComplex } from '../world/entranceProps.js';
+import { createGuideSetup } from '../world/guideBoard.js';
+import { createWildlife } from '../world/wildlife.js';
 
 /**
  * 组装整个海岛场景，返回所有可更新对象的集合。
@@ -85,6 +87,15 @@ export function buildWorld(scene) {
 
   const pier = createPier();
   add(pier);
+
+  // 世界内导览：入口地图板 + 岔路方向指示牌（无 DOM 弹窗）
+  const guides = createGuideSetup();
+  add(guides);
+
+  // 环境动态：海鸥 + 蝴蝶
+  const wildlife = createWildlife();
+  add(wildlife.group);
+  updatables.push((t, dt) => wildlife.update(t, dt));
 
   const lighthouse = createLighthouse();
   add(lighthouse);
@@ -154,6 +165,8 @@ export function buildWorld(scene) {
     sunChase,
     terrain,
     palms,
+    guides,
+    wildlife,
     sky,
     water,
     coaster,

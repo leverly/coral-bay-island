@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "golden": "node scripts/golden.mjs",
+    "test": "node tests/sunChaseSim.test.mjs && node tests/systems.test.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

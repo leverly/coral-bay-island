@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { woodTexture } from '../core/materials.js';
 import { TAU } from '../config.js';
 import { heightAt } from './terrain.js';
 import { createRng } from '../core/rng.js';
@@ -329,8 +330,12 @@ export function createPier() {
   const deckY = 0.62;
   const halfW = 1.35;
 
-  const plankMats = [std('#b07a4e', { roughness: 0.85 }), std('#9c6a42', { roughness: 0.88 }), std('#bd8757', { roughness: 0.82 })];
-  const postMat = std('#7c5334', { roughness: 0.9 });
+  const plankMats = [
+    new THREE.MeshStandardMaterial({ map: woodTexture('#b07a4e', '#7a4d2c', { grain: 2.2 }), roughness: 0.86 }),
+    new THREE.MeshStandardMaterial({ map: woodTexture('#9c6a42', '#5f3c20', { grain: 1.8 }), roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({ map: woodTexture('#bd8757', '#8a5a34', { grain: 2.5 }), roughness: 0.84 }),
+  ];
+  const postMat = new THREE.MeshStandardMaterial({ map: woodTexture('#7c5334', '#4c2f1a', { grain: 3 }), roughness: 0.9 });
   const ropeMat = std('#e8d8b8', { roughness: 0.9 });
 
   const total = pts.length;
@@ -411,7 +416,7 @@ export function createPier() {
   roof.position.y = 3.2;
   roof.castShadow = true;
   hut.add(roof);
-  const hutFloor = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 2.6), std('#a8744c', { roughness: 0.85 }));
+  const hutFloor = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 2.6), new THREE.MeshStandardMaterial({ map: woodTexture('#a8744c', '#6b4528'), roughness: 0.85 }));
   hutFloor.position.y = -0.02;
   hutFloor.receiveShadow = true;
   hut.add(hutFloor);
@@ -662,10 +667,11 @@ export function createBalloons() {
 
       const ox = rng.range(-0.7, 0.7), oz = rng.range(-0.7, 0.7);
       const h = rng.range(1.5, 2.7);
-      // 细线
+      // 细线（相对气球组的局部坐标：系结处向下垂一小段；
+      // 注意不能用世界坐标 ax/az，否则线会横跨整座岛形成长白线）
       const lineGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(ax + ox * 0.2, 0.1, az + oz * 0.2),
         new THREE.Vector3(0, -0.45, 0),
+        new THREE.Vector3(ox * 0.06, -1.35, oz * 0.06),
       ]);
       const line = new THREE.Line(lineGeo, stringMat);
       b.add(line);
@@ -689,7 +695,7 @@ export function createBenchesAndPlanters() {
   const group = new THREE.Group();
   group.name = 'benches';
   const { plaza } = LAYOUT;
-  const wood = std('#b07a4e', { roughness: 0.8 });
+  const wood = new THREE.MeshStandardMaterial({ map: woodTexture('#b07a4e', '#7a4d2c'), roughness: 0.82 });
   const iron = std('#2f3a45', { roughness: 0.5, metalness: 0.4 });
   const leaf = std('#46a758', { roughness: 0.85 });
   const flowerCols = ['#ff6b8b', '#ffd166', '#ff8a5b', '#ffffff', '#c58bff'];
@@ -766,7 +772,7 @@ export function createWheelQueue() {
   const group = new THREE.Group();
   group.name = 'wheelQueue';
   const { x, z } = LAYOUT.wheel;
-  const wood = std('#c7a06c', { roughness: 0.85 });
+  const wood = new THREE.MeshStandardMaterial({ map: woodTexture('#c7a06c', '#8a6238'), roughness: 0.85 });
   const post = std('#e9dcc0', { roughness: 0.6 });
   const y = heightAt(x, z);
   // 一个圆形木平台（摩天轮基座周围）

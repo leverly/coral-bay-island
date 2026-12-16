@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { buildWorld } from './scene/buildWorld.js';
 import { createAtmosphere } from './scene/atmosphere.js';
 import { createVisitor, createIslandInteractables, getVisitorSpawn } from './visitor/visitor.js';
-import { createJetSkiRide, createWheelRide, createCoasterRide, createCarouselRide, createPendulumRide, createShipRide, createSpeedFx, createSunChaseRide } from './visitor/rides.js';
+import { createJetSkiRide, createWheelRide, createCoasterRide, createCarouselRide, createPendulumRide, createShipRide, createSpeedFx, createSunChaseRide, createSunwakeFx } from './visitor/rides.js';
 import { SUN } from './rides/sunChaseSim.js';
 import { createSunChaseHud } from './rides/sunChaseHud.js';
 import { createGameState } from './game/state.js';
@@ -18,6 +18,7 @@ import { createOpeningShot } from './scene/openingShot.js';
 import { createPost } from './scene/post.js';
 import { createSettingsUI } from './ui/settingsUI.js';
 import { createCarpetFx } from './game/ambientAudio.js';
+import { surfaceAt } from './game/surface.js';
 
 /* ================================================================== */
 /*  渲染器                                                             */
@@ -28,9 +29,25 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true; // 每 2 帧更新一次阴影（静态场景节省开销）
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+/* ================================================================== */
+/*  WebGL 上下文丢失保护                                               */
+/* ================================================================== */
+let contextLost = false;
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  contextLost = true;
+  console.warn('[park] WebGL context lost');
+}, false);
+canvas.addEventListener('webglcontextrestored', () => {
+  contextLost = false;
+  location.reload();
+}, false);
 
 /* ================================================================== */
 /*  场景与相机                                                         */
@@ -72,6 +89,7 @@ if (world.palms?.userData?.palmSpots) {
   visitor.addObstacles?.(world.palms.userData.palmSpots.map((p) => [p.x, p.z, 0.34]));
 }
 const speedFx = createSpeedFx(scene);
+const sunwakeFx = createSunwakeFx(scene);
 const jetRide = createJetSkiRide(race);
 const wheelRide = createWheelRide(world.wheel);
 const coasterRide = createCoasterRide(world.coaster);
@@ -101,16 +119,75 @@ const sfx = createSfx();
 const ambient = createCarpetFx();
 const settingsUI = createSettingsUI({
   atmosphere,
-  onVolume: (v) => sfx.setVolume?.(v),
+  onVolume: (v) => { sfx.setVolume?.(v); ambient.setVolume?.(v); },
   onSensitivity: (v) => visitor.setLookSensitivity?.(v),
   onQuality: (q) => { qualityLevel = q; applyQuality(); },
+  onMusic: (on) => ambient.setMusic?.(on),
 });
 const gameState = createGameState();
 const G = gameState.data;
 const collectibles = createCollectibles(scene, G.collected, onStarPickup);
 const pointsHud = createPointsHud();
+const festival = { lit: false, glow: 0 };
 const entranceComplex = world.entranceComplex;
 const openingShot = createOpeningShot();
+
+/* ---- 设施圆牌个人记录 ---- */
+const RIDE_MARKER_KEYS = ['jetski', 'wheel', 'coaster', 'carousel', 'pendulum', 'ship', 'sunwake'];
+const ALL_RIDE_KEYS = RIDE_MARKER_KEYS;
+function formatRecord(key) {
+  const r = G.records?.[key] || {};
+  if (key === 'coaster') {
+    if (!r.rides) return ['未体验 · 按 E 上车'];
+    return [`最高 ${Math.round(r.bestKmh || 0)} km/h · ×${r.rides}`];
+  }
+  if (key === 'sunwake') {
+    const best = Math.max(Number(r.best) || 0, Number(G.sunChase?.best) || 0);
+    if (!best) return [r.runs ? `${r.runs} 次航行` : '未挑战 · 按 E 起飞'];
+    return [`最高 ${Math.round(best).toLocaleString()} 分 · 日核 ${r.bestCores || 0}/3`];
+  }
+  if (key === 'jetski') {
+    if (!r.rides) return ['未参赛 · 按 E 登艇'];
+    const t = r.bestTime != null ? `${Number(r.bestTime).toFixed(1)}s` : '';
+    return [`最佳 ${r.bestPlace ? `第${r.bestPlace}名` : ''} ${t} · ×${r.rides}`.trim()];
+  }
+  if (key === 'pendulum' || key === 'ship') {
+    if (!r.rides) return ['未体验 · 按 E 登乘'];
+    return [`最高刺激 ${Math.round((r.bestExcite || 0) * 100)}% · ×${r.rides}`];
+  }
+  if (!r.rides) return ['未体验 · 按 E 登乘'];
+  return [`乘坐 ${r.rides} 次`];
+}
+function refreshMarkerRecords() {
+  for (const key of RIDE_MARKER_KEYS) {
+    const m = interact.inter.findByKey(key);
+    if (!m) continue;
+    const lines = formatRecord(key);
+    m.setRecord(lines);
+  }
+}
+// 圆牌副标题：票价 + 状态（未购买门票时提示先购票）
+const RIDE_SUB = {
+  jetski: { title: '摩托艇大赛', sub: '按 E 登艇出发', icon: '⚡', bg: '#ffd166', fg: '#7a2c14', ring: '#ffd166' },
+  sunwake: { title: '逐晖航线', sub: '按 E 起飞穿环', icon: '🌅', bg: '#0c6ea8', fg: '#fff3c4', ring: '#7ff6ff' },
+  wheel: { title: '珊瑚之眼', sub: '按 E 乘摩天轮', icon: '🎡', bg: '#2ec4b6', fg: '#f4fffd', ring: '#6fe6d8' },
+  coaster: { title: '飞龙过山车', sub: '按 E 上车 · 第一人称', icon: '🎢', bg: '#ff6b5e', fg: '#fff8ea', ring: '#ffb3a8' },
+  carousel: { title: '梦幻旋转木马', sub: '按 E 骑上木马', icon: '🎠', bg: '#ff8a5b', fg: '#fff8ea', ring: '#ffd0a8' },
+  pendulum: { title: '疯狂大摆锤', sub: '按 E 挑战极速摆荡', icon: '⚡', bg: '#7d5cf5', fg: '#fff8ea', ring: '#c9b8ff' },
+  ship: { title: '黑珍珠海盗船', sub: '按 E 登船出海', icon: '🏴‍☠️', bg: '#c0392b', fg: '#ffe9b0', ring: '#ffb3a0' },
+};
+function refreshRideSubtitles() {
+  for (const key of RIDE_MARKER_KEYS) {
+    const m = interact.inter.findByKey(key);
+    const cfg = RIDE_SUB[key];
+    if (!m || !cfg) continue;
+    const cost = RIDE_COSTS[key] || 0;
+    const locked = !G.ticket;
+    const sub = locked ? `需先购票 · ${cost} 点` : `${cost} 点 · ${cfg.sub.replace('按 E ', '')}`;
+    m.setSign({ title: cfg.title, sub, icon: cfg.icon });
+  }
+}
+refreshMarkerRecords();
 
 // 点数初始化：首次进入 300 点；若余额不足以买票，园方补足到 GIFT_MIN_POINTS，避免卡关
 if (!G.ticket) {
@@ -134,11 +211,45 @@ function refreshEntryState(instant = true) {
   }
 }
 refreshEntryState();
+refreshRideSubtitles();
+refreshGuideBoard();
+if (G.finaleDone) { festival.lit = true; applyFestivalLights(true); }
 
 /* ================================================================== */
 /*  模式：进入即第一人称步行                                            */
 /* ================================================================== */
 let qualityLevel = 'high';
+// 自适应分辨率：低帧时逐级降 DPR，高帧时缓慢恢复（滑动手动设置除外）
+const adaptive = {
+  enabled: true,
+  base: Math.min(window.devicePixelRatio, 2),
+  current: Math.min(window.devicePixelRatio, 2),
+  min: 0.7,
+  acc: 0, frames: 0, cooldown: 0,
+};
+function updateAdaptive(rawDt) {
+  if (!adaptive.enabled || qualityLevel === 'low') return;
+  adaptive.acc += rawDt;
+  adaptive.frames++;
+  adaptive.cooldown -= rawDt;
+  if (adaptive.frames >= 45) {
+    const avg = adaptive.acc / adaptive.frames;
+    adaptive.acc = 0; adaptive.frames = 0;
+    if (adaptive.cooldown <= 0) {
+      if (avg > 1 / 42 && adaptive.current > adaptive.min) {
+        adaptive.current = Math.max(adaptive.min, adaptive.current - 0.15);
+        renderer.setPixelRatio(adaptive.current);
+        onResize();
+        adaptive.cooldown = 2.5;
+      } else if (avg < 1 / 56 && adaptive.current < adaptive.base) {
+        adaptive.current = Math.min(adaptive.base, adaptive.current + 0.1);
+        renderer.setPixelRatio(adaptive.current);
+        onResize();
+        adaptive.cooldown = 2.5;
+      }
+    }
+  }
+}
 let mode = 'opening'; // opening | walk | jetski | wheel | coaster | carousel | pendulum | ship | sunwake
 let enterBlend = null;
 let exitBlend = null;
@@ -172,6 +283,7 @@ function enterWalk(spawn = null) {
   camera.fov = 62;
   camera.updateProjectionMatrix();
   refreshEntryState();
+  refreshMarkerRecords();
   pointsHud.show(true);
   if (fromOpening) {
     // 开场镜头最后一帧已与步行视角重合，直接接管，不做混合
@@ -213,6 +325,7 @@ function buyTicket() {
   sfx.ticket();
   sfx.gate();
   refreshEntryState(false);
+  refreshRideSubtitles();
   pointsHud.pulseGain();
   return true;
 }
@@ -265,7 +378,8 @@ function startRide(kind) {
     sunResultShown = false;
     let lsBest = 0;
     try { lsBest = parseInt(localStorage.getItem(SUN.bestKey), 10) || 0; } catch { /* ignore */ }
-    sunBest = Math.max(Number(G.sunChase?.best) || 0, lsBest, sunBest);
+    const recSun = G.records?.sunwake?.best || 0;
+    sunBest = Math.max(Number(G.sunChase?.best) || 0, lsBest, sunBest, recSun);
     sunRide.start(() => {
       sunHud.show();
       sunHud.showToast('逐晖航线：A/D 或 ←/→ 转向 · 按住 空格/Shift/鼠标左键 冲刺 · 穿青环、撞红礁、集日核 · R 返回海滩', 6000);
@@ -323,12 +437,75 @@ function onMarkerAction(key, action) {
 }
 
 /* ================================================================== */
+/*  公园完成度暗线（无弹窗，由世界自己回应）                             */
+/*  - 7 座设施体验印章 + 12 颗海星 + 灯塔亮起                          */
+/*  - 导览板地图实时盖章；全部完成触发“日落庆典”：全园灯光变亮 + 红霞 */
+/* ================================================================== */
+function completionSnapshot() {
+  const done = new Set();
+  for (const k of ALL_RIDE_KEYS) {
+    const r = G.records?.[k];
+    if (r && (r.rides > 0 || (k === 'sunwake' && (r.runs > 0 || r.best > 0))) || G.rides?.[k]) done.add(k);
+  }
+  return { done, stars: G.collected.length, total: ALL_RIDE_KEYS.length };
+}
+function refreshGuideBoard() {
+  const board = world.guides?.userData?.board;
+  if (board?.userData?.setCompletion) board.userData.setCompletion(completionSnapshot());
+}
+function checkParkCompletion() {
+  const snap = completionSnapshot();
+  refreshGuideBoard();
+  const allRides = snap.done.size >= snap.total;
+  const allStars = snap.stars >= collectibles.total;
+  if (G.finaleDone) {
+    applyFestivalLights(true);
+    return;
+  }
+  if (allRides && allStars) {
+    G.finaleDone = true;
+    gameState.save();
+    applyFestivalLights(false);
+    festival.lit = true;
+    sfx.fanfare?.();
+    // 不弹窗：只在世界里点亮灯塔/灯串并让天空短暂染成日落色
+    settingsUI?.showToast?.('珊瑚湾的灯光为你亮起', 3200);
+  }
+}
+// 日落庆典：把夜间灯光基线整体抬高一档（永久生效，可在设置里切时段观察）
+function applyFestivalLights(instant) {
+  if (!G.finaleDone) return;
+  for (const item of atmosphere.nightLights) {
+    if (item.kind === 'light') item.base = Math.max(item.base, 1.6);
+    else if (item.kind === 'emissive') item.base = Math.max(item.base, 1.2);
+  }
+  if (!instant && atmosphere.getTime() === 'golden') {
+    // 庆典瞬间给一点时段变化，再回到 golden 让灯光更明显
+    festival.glow = 1;
+  }
+}
+/* ================================================================== */
 /*  游戏结算                                                            */
 /* ================================================================== */
 function completeRide(rideId) {
   sfx.reward();
   if (!G.rides[rideId]) G.rides[rideId] = true;
+  const rec = G.records[rideId] || (G.records[rideId] = { rides: 0 });
+  rec.rides = (rec.rides || 0) + 1;
+  if (rideId === 'coaster') {
+    rec.bestKmh = Math.max(rec.bestKmh || 0, coasterRide.state.peakKmh || 0);
+    rec.bestTime = Math.max(rec.bestTime || 0, coasterRide.state.timeRiding || 0);
+  } else if (rideId === 'pendulum') {
+    rec.bestExcite = Math.max(rec.bestExcite || 0, pendulumRide.state.excite || 0);
+  } else if (rideId === 'ship') {
+    rec.bestExcite = Math.max(rec.bestExcite || 0, shipRide.state.excite || 0);
+  } else if (rideId === 'jetski') {
+    rec.bestTime = (rec.bestTime == null || (race.state.playerTime && race.state.playerTime < rec.bestTime)) ? race.state.playerTime : rec.bestTime;
+    rec.bestPlace = (rec.bestPlace == null || (race.state.playerPlace && race.state.playerPlace < rec.bestPlace)) ? race.state.playerPlace : rec.bestPlace;
+  }
   gameState.save();
+  refreshMarkerRecords();
+  checkParkCompletion();
   pointsHud.set(G.points, G.ticket);
 }
 
@@ -344,6 +521,7 @@ function onStarPickup(index) {
   gameState.save();
   pointsHud.set(G.points, G.ticket);
   pointsHud.pulseGain();
+  checkParkCompletion();
 }
 
 const greetedPeople = new WeakSet();
@@ -564,6 +742,7 @@ function animate() {
   lastRawDt = Math.min((now - lastTime) / 1000, 0.25);
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
+  updateAdaptive(lastRawDt);
   frame(dt);
 }
 // 兜底：部分后台/内嵌浏览器会暂停 requestAnimationFrame，用定时器维持画面推进
@@ -578,6 +757,7 @@ setInterval(() => {
 }, 40);
 
 function frame(dt) {
+  if (contextLost) return;
   elapsed += dt;
 
   if (mode === 'opening') {
@@ -585,6 +765,8 @@ function frame(dt) {
     // 开场全景推近镜头；加载遮罩消失后开始走时间（帧间隔用未截断的真实值，低帧率下也按真实时长完成）
     const finished = openingShot.update(Math.max(dt, lastRawDt), camera);
     atmosphere.update(dt, elapsed);
+    shadowTick++;
+    if (shadowTick % 2 === 0) renderer.shadowMap.needsUpdate = true;
     ambient.update(dt, elapsed, { mode: 'opening' });
     post.render(dt, elapsed, atmosphere, 0);
     if (finished) enterWalk();
@@ -663,8 +845,18 @@ function frame(dt) {
       for (const e of sim.events || []) {
         if (e.type === 'gate') { sfx.gate(e.perfect); if (e.perfect) sunHud.floatText('完美穿环', '#fffbe6'); }
         else if (e.type === 'core') { sfx.core(); sunHud.floatText('日核！', '#ffdf8b'); }
-        else if (e.type === 'smash') sfx.smash();
-        else if (e.type === 'graze') sfx.graze();
+        else if (e.type === 'smash') {
+          sfx.smash();
+          _fxBack.set(0, 0, -1).applyQuaternion(camera.quaternion);
+          const bx = camera.position.x + _fxBack.x * 5, bz = camera.position.z + _fxBack.z * 5;
+          sunwakeFx.emit(bx, camera.position.y - 0.6, bz, 16, 9, 0);
+          sunwakeFx.emit(bx, camera.position.y - 0.6, bz, 8, 7, 3);
+        }
+        else if (e.type === 'graze') {
+          sfx.graze();
+          _fxBack.set(0, 0, -1).applyQuaternion(camera.quaternion);
+          sunwakeFx.emit(camera.position.x + _fxBack.x * 3, camera.position.y - 1.0, camera.position.z + _fxBack.z * 3, 5, 5, 2);
+        }
         else if (e.type === 'hit') { sfx.hit(); sunHud.flashHit(1); }
         else if (e.type === 'crash') sfx.crash();
         else if (e.type === 'energyEmpty') sunHud.showToast('能量见底，等待回升…', 1600);
@@ -685,6 +877,13 @@ function frame(dt) {
               sunHud.update(sim, sunBest);
               sunHud.showCard(r, sunBest);
               if (r.success) sfx.fanfare(); else sfx.crash();
+              const sr = G.records.sunwake || (G.records.sunwake = { best: 0, runs: 0, bestCores: 0 });
+              sr.runs = (sr.runs || 0) + 1;
+              sr.best = Math.max(sr.best || 0, r.total || 0);
+              sr.bestCores = Math.max(sr.bestCores || 0, r.cores || 0);
+              G.sunChase = { ...(G.sunChase || {}), best: Math.max(G.sunChase?.best || 0, sr.best), runs: sr.runs, bestCores: sr.bestCores };
+              gameState.save();
+              refreshMarkerRecords();
               if (!rideGoalDone.has('sunwake')) {
                 rideGoalDone.add('sunwake');
                 completeRide('sunwake');
@@ -708,8 +907,9 @@ function frame(dt) {
       visitor.setAnalog(0, 0);
       touchJoy.wasActive = false;
     }
-    interact.update(elapsed);
+    interact.update(elapsed, dt, visitor.visitor.pos);
     interact.inter.update(visitor.visitor.pos);
+
     world.crowd.userData.setPlayer(visitor.visitor.pos.x, visitor.visitor.pos.y, visitor.visitor.pos.z, true);
     collectibles.update(dt, elapsed, visitor.visitor.pos);
   }
@@ -730,11 +930,28 @@ function frame(dt) {
   }
 
   atmosphere.update(dt, elapsed);
+  // 阴影节流：每 2 帧刷新一次（动态设施仍平滑；时段切换时强制刷新）
+  shadowTick++;
+  if (shadowTick % 2 === 0 || atmosphere._lastTime !== atmosphere.getTime()) {
+    atmosphere._lastTime = atmosphere.getTime();
+    renderer.shadowMap.needsUpdate = true;
+  }
+  if (festival.glow > 0) {
+    festival.glow = Math.max(0, festival.glow - dt * 0.35);
+    renderer.toneMappingExposure = atmosphere.params.exposure * (1 + festival.glow * 0.12);
+  }
   _fxCamPos.copy(camera.position);
   speedFx.update(dt, elapsed, camera, (mode === 'jetski' && jetRide.state.phase === 'riding') || (mode === 'sunwake' && sunRide.state.phase === 'riding'));
 
   // 音效环境层 + 镜头体感
   let speedBlur = 0;
+  if (mode === 'sunwake') {
+    sunwakeFx.setVisible(true);
+    sunwakeFx.update(dt, camera);
+  } else {
+    sunwakeFx.setVisible(false);
+    sunwakeFx.clear();
+  }
   if (mode === 'jetski' && jetRide.state.phase === 'riding') {
     const sn = Math.min(1, jetRide.state.speedU / 0.33);
     speedBlur = 0.25 + sn * 0.75 + (jetRide.state.nitroActive ? 0.35 : 0);
@@ -760,7 +977,7 @@ function frame(dt) {
     const sp = Math.min(1, visitor.visitor.speed / 11.5);
     speedBlur = sp > 0.75 ? (sp - 0.75) * 0.35 : 0;
     applyShake(dt, sp * 0.14 + Math.abs(visitor.getJumpY?.() || 0) * 0.05, 0);
-    ambient.update(dt, elapsed, { mode: 'walk', speed: sp, running: visitor.running });
+    ambient.update(dt, elapsed, { mode: 'walk', speed: sp, running: visitor.running, surface: surfaceAt(visitor.visitor.pos.x, visitor.visitor.pos.z) });
   } else if (mode === 'wheel' || mode === 'carousel') {
     applyShake(dt, 0.04, 0);
     ambient.update(dt, elapsed, { mode, speed: 0.2 });
@@ -773,6 +990,7 @@ function frame(dt) {
 
 /* 镜头震动：每帧叠加在原相机位置上（相机位置已由各模式重算，不会累积） */
 let shakeTime = 0;
+let shadowTick = 0;
 let shakeRoll = 0;
 function applyShake(dt, amp, rollTarget) {
   shakeTime += dt;
@@ -826,16 +1044,20 @@ setTimeout(finishLoading, 1400);
 // 画质档：低档关闭泛光与高 DPR
 function applyQuality() {
   const low = qualityLevel === 'low';
-  renderer.setPixelRatio(low ? Math.min(window.devicePixelRatio, 1) : Math.min(window.devicePixelRatio, 2));
+  adaptive.base = low ? Math.min(window.devicePixelRatio, 1) : Math.min(window.devicePixelRatio, 2);
+  adaptive.current = adaptive.base;
+  adaptive.enabled = !low;
+  renderer.setPixelRatio(adaptive.base);
   post.bloom.enabled = !low;
+  post.setGtaoEnabled?.(!low);
   onResize();
 }
 
 window.__park = {
-  scene, camera, renderer, world, race, atmosphere, post, ambient, settingsUI, THREE,
+  scene, camera, renderer, world, race, atmosphere, post, ambient, settingsUI, adaptive, sunwakeFx, THREE,
   visitor, jetRide, wheelRide, coasterRide, carouselRide, pendulumRide, shipRide, interact, speedFx,
   sunChase, sunRide, sunHud,
-  enterWalk, exitRideToWalk, startRide, buyTicket, openingShot,
+  enterWalk, exitRideToWalk, startRide, buyTicket, openingShot, refreshMarkerRecords, refreshRideSubtitles, refreshGuideBoard, checkParkCompletion, completionSnapshot, festival,
   game: { G, collectibles, completeRide, getState: () => gameState, pointsHud, RIDE_COSTS, TICKET_PRICE },
   getMode: () => mode,
   stepFrames: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) frame(dt); },

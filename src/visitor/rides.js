@@ -322,7 +322,11 @@ export function createWheelRide(wheel) {
     camera.lookAt(target);
     camera.rotateZ(Math.sin(t * 1.5 + 0.4) * 0.025);
 
-    const fov = 73;
+    // 升至最高点附近：轻微拉宽视野、视线偏向岛心落日
+    const hubY = (info.hubWorld ? info.hubWorld.y : 0);
+    const heightK = THREE.MathUtils.clamp((camPos.y - hubY) / Math.max(1, info.radius || 8), -1, 1);
+    state.peakK = (state.peakK || 0) + (Math.max(0, heightK) - (state.peakK || 0)) * Math.min(1, dt * 2);
+    const fov = 73 + state.peakK * 5;
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
     camera.updateProjectionMatrix();
   }
@@ -410,11 +414,35 @@ export function createCoasterRide(coaster) {
     euler.set(state.pitchLook - 0.10, state.yawLook, 0, 'YXZ');
     camera.quaternion.multiply(new THREE.Quaternion().setFromEuler(euler));
 
+    // 失重检测：轨道高度变化率 → 俯冲瞬间轻微抬视线+相机上浮，爬升时下压
+    const curY = camPos.y;
+    if (state.prevY === undefined) state.prevY = curY;
+    const vy = (curY - state.prevY) / Math.max(dt, 1e-3);
+    state.prevY = curY;
+    state.airtime = (state.airtime || 0) + ((THREE.MathUtils.clamp(-vy / 12, -1, 1)) - (state.airtime || 0)) * Math.min(1, dt * 6);
+    camera.position.y += state.airtime * 0.24;
+    camera.rotateX(state.airtime * 0.018);
+
     // 失重/极速颤抖（贴地视角）
     const mult = train.speedMult || 1;
-    const shake = Math.min(1.2, mult * 0.75);
+    const shake = Math.min(1.3, mult * 0.75 + Math.abs(state.airtime) * 0.25);
     camera.rotateZ(Math.sin(t * 8.3) * 0.007 * shake);
     camera.rotateX(Math.sin(t * 11.7) * 0.005 * shake);
+    // 过弯侧倾（用轨道切线变化近似）
+    if (state.prevTan) {
+      const dot = THREE.MathUtils.clamp(state.prevTan.dot(tan.set(0, 0, 0)), -1, 1);
+      void dot;
+    }
+
+    // 轨道切线变化 → 弯道侧倾（沿曲率方向压弯）
+    {
+      const tanN = meta.curve.getTangentAt(u);
+      if (!state.prevTan) state.prevTan = tanN.clone();
+      const cross = state.prevTan.x * tanN.z - state.prevTan.z * tanN.x;
+      state.bank = (state.bank || 0) + ((THREE.MathUtils.clamp(-cross * 9, -0.22, 0.22)) - (state.bank || 0)) * Math.min(1, dt * 5);
+      state.prevTan.copy(tanN);
+      camera.rotateZ(state.bank);
+    }
 
     // 表速（1.6× 换算，给足速度感）
     const ms = (train.speedMult || 1) * meta.speedU * meta.length * 1.55;
@@ -427,6 +455,72 @@ export function createCoasterRide(coaster) {
   }
 
   return { state, keys: {}, start, stop, setKey: () => false, clearKeys: () => {}, addLook, update };
+}
+
+/* ================================================================== */
+/*  逐晖航线：撞礁/擦身/穿环 3D 粒子（对象池，跟随相机位置）                */
+/* ================================================================== */
+export function createSunwakeFx(scene) {
+  const group = new THREE.Group();
+  group.name = 'sunwakeFx';
+  scene.add(group);
+
+  const POOL = 96;
+  const geo = new THREE.IcosahedronGeometry(1, 0);
+  const mat = new THREE.MeshBasicMaterial({ color: '#ff8a5c', transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending });
+  const mesh = new THREE.InstancedMesh(geo, mat, POOL);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 7;
+  group.add(mesh);
+  const parts = Array.from({ length: POOL }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size: 0.2, kind: 0 }));
+  let cursor = 0;
+  const dummy = new THREE.Object3D();
+  const colors = [new THREE.Color('#ff8a5c'), new THREE.Color('#ffd166'), new THREE.Color('#7ff6ff'), new THREE.Color('#ffffff')];
+
+  function emit(x, y, z, count, speed, kind = 0) {
+    for (let k = 0; k < count; k++) {
+      const p = parts[cursor];
+      cursor = (cursor + 1) % POOL;
+      p.life = 1;
+      p.x = x; p.y = y; p.z = z;
+      const a = Math.random() * Math.PI * 2;
+      const el = Math.random() * Math.PI * 0.5;
+      const v = speed * (0.45 + Math.random() * 0.85);
+      p.vx = Math.cos(a) * Math.cos(el) * v;
+      p.vy = Math.sin(el) * v + 1.2;
+      p.vz = Math.sin(a) * Math.cos(el) * v;
+      p.size = (kind === 2 ? 0.10 : 0.16) * (0.6 + Math.random() * 0.9);
+      p.kind = kind;
+    }
+  }
+
+  function update(dt, cam) {
+    if (!group.visible) return;
+    for (let i = 0; i < POOL; i++) {
+      const p = parts[i];
+      if (p.life > 0) {
+        p.life -= dt * (p.kind === 2 ? 2.6 : 1.8);
+        p.vy -= 7.5 * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      }
+      const sc = Math.max(0, p.life) * p.size;
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(i * 0.7, i * 1.3, 0);
+      dummy.scale.setScalar(sc);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      const c = colors[p.kind % colors.length];
+      mesh.setColorAt(i, c);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
+  return {
+    group, emit, update,
+    setVisible(v) { group.visible = !!v; },
+    clear() { for (const p of parts) p.life = 0; },
+  };
 }
 
 /* ================================================================== */
@@ -921,7 +1015,11 @@ export function createSunChaseRide(course) {
     for (const e of ev) {
       if (e.type === 'hit' || e.type === 'crash') state.crashT = 1;
       if (e.type === 'core') state.rollAnim = 1;
+      if (e.type === 'smash') state.smashKick = 1;
+      if (e.type === 'graze') state.grazeKick = 1;
     }
+    state.smashKick = Math.max(0, (state.smashKick || 0) - dt * 4.5);
+    state.grazeKick = Math.max(0, (state.grazeKick || 0) - dt * 5.5);
     state.crashT = Math.max(0, state.crashT - dt * 1.6);
     state.rollAnim = Math.max(0, state.rollAnim - dt * 1.1);
     state.boosting = !!sim.boosting;
@@ -963,9 +1061,10 @@ export function createSunChaseRide(course) {
     camera.rotateZ(roll);
     camera.rotateX(Math.sin(t * 27) * 0.006 * state.crashT);
 
-    // FOV：速度 + 冲刺
+    // FOV：速度 + 冲刺 + 撞礁瞬间的镜头冲拳
     const speedNorm = THREE.MathUtils.clamp((sim.speed - 24) / 22, 0, 1);
-    const targetFov = 68 + speedNorm * 16 + (sim.boosting ? 6 : 0);
+    const kick = (state.smashKick || 0) * 7 + (state.grazeKick || 0) * 2.5;
+    const targetFov = 68 + speedNorm * 16 + (sim.boosting ? 6 : 0) - kick * 0.6;
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
     state.kmh = Math.round(sim.speed * 3.6 * 1.9); // 街机表速放大

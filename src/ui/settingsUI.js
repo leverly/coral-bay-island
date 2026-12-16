@@ -45,7 +45,7 @@ const CSS = `
 @media (prefers-reduced-motion: reduce){.ticket-ui,.ticket-ui__card{transition:none}}
 `;
 
-export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQuality } = {}) {
+export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQuality, onMusic } = {}) {
   if (!document.getElementById('ticket-ui-css')) {
     const st = document.createElement('style');
     st.id = 'ticket-ui-css';
@@ -71,6 +71,13 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
         <div class="ticket-ui__seg" data-quality>
           <button data-q="high">高</button>
           <button data-q="low">流畅</button>
+        </div>
+      </div>
+      <div class="ticket-ui__row">
+        <label>背景音乐</label>
+        <div class="ticket-ui__seg" data-music>
+          <button data-m="on" class="is-on">开</button>
+          <button data-m="off">关</button>
         </div>
       </div>
       <div class="ticket-ui__row">
@@ -107,6 +114,7 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
   }
 
   const timeBtns = [...root.querySelectorAll('[data-time] button')];
+  const musicBtns = [...root.querySelectorAll('[data-music] button')];
   const qualBtns = [...root.querySelectorAll('[data-quality] button')];
   const vol = root.querySelector('[data-volume]');
   const volOut = root.querySelector('[data-volume-out]');
@@ -132,6 +140,12 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
     syncTime();
     showToast(`时段：${timeLabels[+b.dataset.i]}`);
   }));
+  musicBtns.forEach((b) => b.addEventListener('click', () => {
+    musicBtns.forEach((x) => x.classList.toggle('is-on', x === b));
+    const on = b.dataset.m === 'on';
+    onMusic?.(on);
+    try { localStorage.setItem('coral-bay-music', on ? '1' : '0'); } catch { /* ignore */ }
+  }));
   qualBtns.forEach((b) => b.addEventListener('click', () => {
     qualBtns.forEach((x) => x.classList.toggle('is-on', x === b));
     onQuality?.(b.dataset.q);
@@ -156,6 +170,11 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
   try {
     const v = parseFloat(localStorage.getItem('coral-bay-volume'));
     if (!Number.isNaN(v)) { vol.value = String(Math.round(v * 100)); volOut.textContent = vol.value; onVolume?.(v); }
+    const m = localStorage.getItem('coral-bay-music');
+    if (m === '0') {
+      musicBtns.forEach((x) => x.classList.toggle('is-on', x.dataset.m === 'off'));
+      onMusic?.(false);
+    }
     const s = parseFloat(localStorage.getItem('coral-bay-sens'));
     if (!Number.isNaN(s)) { sens.value = String(Math.round(s * 100)); sensOut.textContent = `${s.toFixed(1)}×`; onSensitivity?.(s); }
   } catch { /* ignore */ }

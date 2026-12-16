@@ -97,23 +97,35 @@ export function createTerrain() {
       // 基础：沙滩
       let R = 247, G = 229, B = 184;
 
-      // 草地（台地内部，带噪声斑块）
+      // 草地（台地内部，多尺度噪声斑块 + 干/湿色差 + 小花/落叶点缀）
       const grassMask = smoothstep(0.80, 0.62, rt) * smoothstep(0.785, 0.83, h);
       const patch = 0.5 + 0.5 * Math.sin(x * 0.42 + Math.sin(z * 0.31) * 2.1) * Math.cos(z * 0.37 - x * 0.11);
       const patch2 = 0.5 + 0.5 * Math.sin(x * 1.3 + z * 0.9);
-      const gAmt = Math.min(1, grassMask * (0.86 + 0.22 * patch));
-      const gR = 118 + 26 * patch + 10 * patch2;
-      const gG = 206 + 20 * patch - 8 * patch2;
-      const gB = 92 + 18 * patch;
+      // 大尺度湿度/修剪条带 + 细碎草叶噪点（打破纯色草坪）
+      const swath = 0.5 + 0.5 * Math.sin((x * 0.6 + z * 0.35) * 0.9 + Math.sin(z * 0.5) * 1.2);
+      const blade = 0.5 + 0.5 * Math.sin(x * 7.3 + Math.sin(z * 5.1) * 1.7) * Math.cos(z * 6.7 - x * 0.9);
+      const gAmt = Math.min(1, grassMask * (0.88 + 0.20 * patch));
+      const dry = 0.5 + 0.5 * Math.sin(x * 0.19 + 1.4) * Math.cos(z * 0.23 - 0.7);
+      const gR = 105 + 30 * patch + 12 * patch2 + 16 * swath + 8 * blade + 14 * dry;
+      const gG = 194 + 22 * patch - 8 * patch2 + 10 * swath + 7 * blade - 10 * dry;
+      const gB = 86 + 20 * patch + 6 * swath + 4 * blade - 4 * dry;
       R += (gR - R) * gAmt;
       G += (gG - G) * gAmt;
       B += (gB - B) * gAmt;
 
-      // 湿沙（靠近水线颜色更深）
-      const wet = smoothstep(0.34, 0.06, h) * smoothstep(-0.2, 0.06, h);
-      R += (214 - R) * wet * 0.55;
-      G += (190 - G) * wet * 0.55;
-      B += (146 - B) * wet * 0.55;
+      // 沙滩：风纹起伏 + 零星贝壳/脚印斑点
+      const ripple = 0.5 + 0.5 * Math.sin(x * 1.7 + Math.sin(z * 0.3) * 2.4 + z * 0.25);
+      const speck = Math.sin(x * 9.1 + z * 4.3) * Math.sin(z * 8.7 - x * 2.1);
+      const sandK = 1 - grassMask;
+      R += (-10 + 12 * ripple + 8 * speck * 0.4) * sandK;
+      G += (-9 + 11 * ripple + 8 * speck * 0.4) * sandK;
+      B += (-8 + 9 * ripple + 7 * speck * 0.4) * sandK;
+      // 湿沙（靠近水线颜色更深，带不规则水渍边缘）
+      const wetJitter = 0.5 + 0.5 * Math.sin(x * 0.9 + Math.sin(z * 0.7) * 1.6);
+      const wet = smoothstep(0.36 + 0.06 * wetJitter, 0.05, h) * smoothstep(-0.22, 0.05, h);
+      R += (206 - R) * wet * 0.62;
+      G += (180 - G) * wet * 0.62;
+      B += (138 - B) * wet * 0.62;
 
       // 海底：越深越蓝
       const deepT = smoothstep(-0.1, -2.8, h);

@@ -28,6 +28,9 @@ export function createCarpetFx() {
   let windGain = null, windFilter = null;
   let crowdGain = null;
   let engine = null; // { osc, osc2, noise, filter, gain }
+  let musicGain = null, musicOscs = null;
+  let musicOn = true, musicVolume = 0.5;
+  let musicNext = 0, musicStep = 0;
   let enabled = true;
   let volume = 1.0;
   let started = false;
@@ -109,11 +112,56 @@ export function createCarpetFx() {
         osc.start(); osc2.start(); noise.start();
         engine = { osc, osc2, noise, filter, gain: g };
       }
+      // 极轻的程序化海滨小调（三角波和弦垫底，黄昏/庆典时更明显；可通过设置开关）
+      {
+        const g = ctx.createGain();
+        g.gain.value = 0.0;
+        g.connect(master);
+        musicGain = g;
+        musicOscs = [];
+        const notes = [261.63, 329.63, 392.0, 493.88]; // Cmaj7
+        for (const f of notes) {
+          const o = ctx.createOscillator();
+          o.type = 'triangle';
+          o.frequency.value = f;
+          const og = ctx.createGain();
+          og.gain.value = 0.0;
+          o.connect(og); og.connect(g);
+          o.start();
+          musicOscs.push({ osc: o, gain: og, base: f });
+        }
+        musicNext = ctx.currentTime;
+      }
       started = true;
     } catch {
       ctx = null;
     }
     return ctx;
+  }
+
+  // 轻量背景和弦轮换（C → Am → F → G，每 6 秒换一次，极低音量）
+  function tickMusic(now, targetGain) {
+    if (!musicGain || !musicOscs) return;
+    musicGain.gain.setTargetAtTime(musicOn ? targetGain : 0, now, 0.4);
+    if (now >= musicNext - 0.05) {
+      const prog = [
+        [261.63, 329.63, 392.0, 493.88],
+        [220.0, 261.63, 329.63, 392.0],
+        [174.61, 220.0, 261.63, 329.63],
+        [196.0, 246.94, 293.66, 369.99],
+      ];
+      const chord = prog[musicStep % prog.length];
+      musicStep++;
+      musicOscs.forEach((m, i) => {
+        m.osc.frequency.setTargetAtTime(chord[i], now, 0.5);
+        m.gain.gain.setTargetAtTime(0.016 * musicVolume, now, 0.5);
+      });
+      musicNext = now + 6;
+    }
+  }
+  function setMusic(on, vol) {
+    musicOn = !!on;
+    if (vol !== undefined) musicVolume = Math.max(0, Math.min(1, vol));
   }
 
   function unlock() {
@@ -144,6 +192,7 @@ export function createCarpetFx() {
     const f = c.createBiquadFilter();
     const g = c.createGain();
     if (surface === 'stone') { f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 1.4; }
+    else if (surface === 'wood') { f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 1.1; }
     else if (surface === 'grass') { f.type = 'lowpass'; f.frequency.value = 700; f.Q.value = 0.5; }
     else { f.type = 'lowpass'; f.frequency.value = 420; f.Q.value = 0.4; } // sand
     g.gain.setValueAtTime(0.0001, t0);
@@ -190,6 +239,9 @@ export function createCarpetFx() {
       smooth(engine.gain.gain, 0, 0.2);
     }
 
+    // 背景和弦：步行时很轻，黄昏/庆典更可闻（由 main 传入)
+    tickMusic(now, mode === 'walk' ? 0.5 : mode === 'wheel' || mode === 'carousel' ? 0.8 : 0.35);
+
     // 脚步：步频跟随速度
     if (mode === 'walk' && sp > 0.08) {
       stepTimer -= dt * (state.running ? 11.5 : 7.6);
@@ -203,5 +255,5 @@ export function createCarpetFx() {
     }
   }
 
-  return { update, unlock, setVolume, setEnabled, footstep };
+  return { update, unlock, setVolume, setEnabled, footstep, setMusic };
 }

@@ -419,7 +419,7 @@ function buildFenceAndGates() {
   function update(dt) {
     for (const g of gates) {
       if (Math.abs(g.open - g.target) < 0.001) continue;
-      const k = Math.min(1, dt * 3.2);
+      const k = Math.min(1, dt * 6.0);
       g.open += (g.target - g.open) * k;
       if (Math.abs(g.open - g.target) < 0.002) g.open = g.target;
       // 从外侧看，拦杆抬起向内摆动

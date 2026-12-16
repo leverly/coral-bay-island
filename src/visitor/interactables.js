@@ -64,6 +64,7 @@ export function createMarker({
   key, x, z, y = null, height = 2.7, radius = 2.8,
   bg, fg, title, sub = '', icon = '', ring = '#fff8ea',
   onUse = null, enabled = true, signScale = 1, extraUpdater = null,
+  faceYaw = null,   // 圆牌朝向（yaw，面向路径/游客来路）；null 时保持双面默认
 }) {
   const groundY = y ?? 1.05;
   const group = new THREE.Group();
@@ -87,17 +88,57 @@ export function createMarker({
     emissiveIntensity: 0.35,
     side: THREE.DoubleSide,
   });
+  // 圆牌装在一个可转向的支架上：默认面向路径方向，游客从任何方向都能看到正面
+  const signPivot = new THREE.Group();
+  signPivot.position.y = height + 0.32 * signScale;
+  group.add(signPivot);
   const sign = new THREE.Mesh(new THREE.CircleGeometry(0.62 * signScale, 40), signMat);
-  sign.position.y = height + 0.32 * signScale;
+  sign.position.y = 0;
   sign.castShadow = true;
-  group.add(sign);
+  signPivot.add(sign);
 
   const rim = new THREE.Mesh(
     new THREE.TorusGeometry(0.63 * signScale, 0.06, 8, 40),
     new THREE.MeshStandardMaterial({ color: ring, roughness: 0.35, metalness: 0.2, emissive: ring, emissiveIntensity: 0.15 })
   );
-  rim.position.y = sign.position.y;
-  group.add(rim);
+  rim.position.y = 0;
+  signPivot.add(rim);
+
+  // 记录小徽章（由 main 通过 setRecord 更新，显示个人最佳/次数）
+  const recordCanvas = document.createElement('canvas');
+  recordCanvas.width = 512; recordCanvas.height = 128;
+  const recordCtx = recordCanvas.getContext('2d');
+  const recordTex = new THREE.CanvasTexture(recordCanvas);
+  recordTex.colorSpace = THREE.SRGBColorSpace;
+  recordTex.anisotropy = 4;
+  const recordMat = new THREE.MeshBasicMaterial({ map: recordTex, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const recordPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.02 * signScale, 0.26 * signScale), recordMat);
+  recordPlane.position.set(0, -0.86 * signScale, 0.03);
+  recordPlane.visible = false;
+  signPivot.add(recordPlane);
+  function drawRecord(lines) {
+    if (!lines || !lines.length) { recordPlane.visible = false; return; }
+    recordCtx.clearRect(0, 0, 512, 128);
+    // 小票券底
+    recordCtx.fillStyle = 'rgba(44,30,18,0.88)';
+    recordCtx.strokeStyle = 'rgba(255,214,140,0.75)';
+    recordCtx.lineWidth = 5;
+    recordCtx.beginPath();
+    if (recordCtx.roundRect) recordCtx.roundRect(6, 10, 500, 108, 26);
+    else recordCtx.rect(6, 10, 500, 108);
+    recordCtx.fill(); recordCtx.stroke();
+    recordCtx.fillStyle = '#ffe3aa';
+    recordCtx.textAlign = 'center';
+    recordCtx.textBaseline = 'middle';
+    const fs = lines.length > 1 ? 34 : 42;
+    recordCtx.font = `bold ${fs}px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif`;
+    lines.forEach((ln, i) => {
+      recordCtx.fillText(ln, 256, lines.length > 1 ? 46 + i * 38 : 66);
+    });
+    recordTex.needsUpdate = true;
+    recordPlane.visible = true;
+  }
+  signPivot.rotation.y = faceYaw ?? 0;
 
   // 地面光圈
   const ringGeo = new THREE.RingGeometry(radius - 0.32, radius - 0.14, 48);
@@ -128,7 +169,10 @@ export function createMarker({
     height,
     enabled,
     onUse,
-    baseSignY: sign.position.y,
+    baseSignY: 0,
+    signPivot,
+    setRecord(lines) { drawRecord(lines); },
+    setFaceYaw(yaw) { signPivot.rotation.y = yaw; },
     update(t) {
       const p = 0.5 + 0.5 * Math.sin(t * 2.4 + phase);
       const on = marker.enabled;
@@ -136,9 +180,18 @@ export function createMarker({
       if (!on) return;
       ringMat.opacity = 0.3 + 0.4 * p;
       signMat.emissiveIntensity = 0.25 + 0.25 * p;
-      sign.position.y = marker.baseSignY + Math.sin(t * 1.8 + phase) * 0.06;
-      rim.position.y = sign.position.y;
+      signPivot.position.y = height + 0.32 * signScale + Math.sin(t * 1.8 + phase) * 0.06;
+      signPivot.rotation.z = Math.sin(t * 1.1 + phase) * 0.03;
       if (extraUpdater) extraUpdater(t, dt => {});
+    },
+    /** 平滑转向面对玩家（每帧由 main 调用） */
+    trackPlayer(px, pz, dt) {
+      const tx = Math.atan2(px - x, pz - z);
+      const cur = signPivot.rotation.y;
+      let d = tx - cur;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      signPivot.rotation.y += d * Math.min(1, dt * 4.5);
     },
     /** 更新圆牌文字（重新生成贴图） */
     setSign({ title = marker.title || '', sub = marker.sub || '', icon = marker.icon || '' } = {}) {
