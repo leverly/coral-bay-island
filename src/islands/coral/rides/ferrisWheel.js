@@ -315,10 +315,11 @@ export function createFerrisWheel() {
 
   group.userData.update = (t, dt) => {
     angle += dt * speed * speedBoost;
-    wheel.rotation.z = angle;
+    // 正面看顺时针旋转（three.js 绕 Z 正向为逆时针，取负）
+    wheel.rotation.z = -angle;
     // 吊舱保持竖直（抵消轮盘旋转）
     for (const c of cabins) {
-      c.rotation.z = -angle;
+      c.rotation.z = angle;
       // 轻微的钟摆晃动
       c.rotation.z += Math.sin(t * 1.3 + c.userData.angle * 3.0) * 0.018;
     }

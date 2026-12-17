@@ -194,19 +194,22 @@ export function createCarousel() {
 
   /* ---- 动画 ---- */
   let angle = 0;
-  const omega = 0.42; // rad/s
+  const omega = 0.28; // rad/s（放慢转动，体验更舒缓）
+  // 木马起伏参数：幅度小、频率低，乘坐时不会晃眼
+  const bob = { amp: 0.06, freq: 1.7, roll: 0.035, camRoll: 0.008 };
   let speedBoost = 1;
   let boostTarget = 1;
 
   group.userData.update = (t, dt) => {
     speedBoost += (boostTarget - speedBoost) * Math.min(1, dt * 1.6);
     angle += dt * omega * speedBoost;
-    spin.rotation.y = angle;
-    // 木马上下起伏
+    // three.js 绕 Y 轴正向旋转在俯视（x 东、z 南）下为逆时针，取负号让转盘顺时针转
+    spin.rotation.y = -angle;
+    // 木马上下起伏（不随转速加快，保持柔和）
     for (const h of horses) {
-      const yy = h.baseY + Math.sin(t * 3.0 * speedBoost + h.phase) * 0.2;
-      h.horse.position.y = yy;
-      h.horse.rotation.z = Math.sin(t * 3.0 * speedBoost + h.phase) * 0.1;
+      const ph = t * bob.freq + h.phase;
+      h.horse.position.y = h.baseY + Math.sin(ph) * bob.amp;
+      h.horse.rotation.z = Math.sin(ph) * bob.roll;
     }
     // 顶旗飘动 + 彩灯呼吸
     flag.rotation.y = Math.sin(t * 2.6) * 0.3;
@@ -221,6 +224,7 @@ export function createCarousel() {
     setSpeedBoost: (v) => { boostTarget = v; },
     deckPoint: { x: x + Math.cos(-0.9) * (R + 1.9), z: z + Math.sin(-0.9) * (R + 1.9) },
     horses,
+    bob,
     spin,
   };
   group.userData.setSpeedBoost = (v) => { boostTarget = v; };

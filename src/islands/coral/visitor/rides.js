@@ -713,8 +713,8 @@ export function createCarouselRide(carousel) {
       return;
     }
     state.timeRiding += dt;
-    // 乘坐期间转速提升到 1.75×
-    state.boost += (1.75 - state.boost) * Math.min(1, dt * 1.6);
+    // 乘坐期间略微加速，避免转速过快
+    state.boost += (1.3 - state.boost) * Math.min(1, dt * 1.6);
     carousel.userData.setSpeedBoost?.(state.boost);
 
     const ang = info.getAngle();
@@ -728,14 +728,17 @@ export function createCarouselRide(carousel) {
     const H = info.horses.length;
     const h = info.horses[state.horseIndex % H];
     const radius = info.R * 0.68;
+    // 转盘顺时针（俯视）转动：木马世界角 = 初始角 + 旋转角
     const a = h.a + ang;
-    // 与 carousel 里的木马动画一致：上下起伏
-    const bobY = Math.sin(t * 3.0 * state.boost + h.phase) * 0.2;
+    // 与 carousel 里的木马动画保持一致：柔和上下起伏，不随转速加快
+    const bob = info.bob || { amp: 0.06, freq: 1.7, camRoll: 0.008 };
+    const bobPh = t * bob.freq + h.phase;
+    const bobY = Math.sin(bobPh) * bob.amp;
     const px = info.center.x + Math.cos(a) * radius;
     const pz = info.center.z + Math.sin(a) * radius;
     const py = info.center.y + 0.52 + 1.18 + bobY + 0.82; // 骑手头部在木马鞍上方的视点
 
-    // 切线方向（逆时针旋转的朝向）：d/dθ (cosθ, sinθ) = (-sinθ, cosθ)
+    // 切线方向（俯视顺时针）：d/dθ (cosθ, sinθ) = (-sinθ, cosθ)
     fwd.set(-Math.sin(a), 0, Math.cos(a));
     right.set(fwd.z, 0, -fwd.x);
 
@@ -754,8 +757,8 @@ export function createCarouselRide(carousel) {
     camera.position.copy(camPos);
     camera.up.copy(up);
     camera.lookAt(target);
-    // 木马起伏
-    camera.rotateZ(Math.sin(t * 3.0 * state.boost + h.phase) * 0.045);
+    // 木马起伏（已大幅减弱，避免晃眼）
+    camera.rotateZ(Math.sin(bobPh) * bob.camRoll);
 
     const fov = 68;
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
