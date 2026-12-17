@@ -93,7 +93,7 @@ npm test           # Node 自动化测试（经济存档/极限运动/分区地�
 
 - `src/shared/world/registry.js + 各岛 src/islands/<id>/meta.js`：五岛注册表（主题、区域、体验项目、极限运动、价位、星图坐标），供星图/存档/测试共用。
 - `src/shared/world/fields.js（聚合各岛 terrain.js）`：四岛的确定性地形高度场与海岸半径函数（零 DOM 依赖）。
-- `src/islands/{emerald,cloudveil,dream,neon}/builder.js`：每座岛的独立模型构建器（地形、海水、天空、主题建筑/地标、靶环/钢索/翼环/环道等）；`src/shared/island-kit/index.js` 提供主题地形/海/天/步道等共用工具。
+- `src/islands/{emerald,cloudveil,dream,neon}/builder.js`：每座岛的独立模型构建器（地形、海水、天空、主题建筑/地标、靶环/钢索/翼环/环道等）。四岛与珊瑚湾同档次造景：程序化贴图（瓦面/粉墙/石砌/木板/夯土/霓虹立面与甲板/岩石树皮）、植被批量实例（雨林阔叶/松林/竹丛/草丛/花田/礁石）、歇山飞檐屋顶与宝塔、重檐古街、浮空城堡与水晶树、霓虹城市天际线与全息环等；`src/shared/island-kit/index.js` 提供主题地形（多层噪声地表）/海（焦散+波光+岸线泡沫）/天空（星野/极光/云量）/步道（石板贴图+立体路缘）工具，`island-kit/kit.js` 提供材质缓存、程序化贴图、歇山屋顶与静态合并烘焙，`island-kit/nature.js` 提供植被/岩石/云雾批量散布。
 - `src/shared/world/worldManager.js` + `islandModule.js`：启动时 `buildAll()` 一次性构建全部岛屿并挂载，之后只做显隐切换；`src/tunnel/routes.js`：五岛间 10 条直达航线数据与隧道潜行曲线。
 - `src/tunnel/scenery.js`：海底隧道过场场景（玻璃隧道、鱼群、珊瑚、气泡）与各岛隧道站模型；`各岛 `src/islands/<id>/sport.js` + `src/tunnel/ride.js``：四项极限运动 + 隧道的第一人称控制器。
 - `各岛 `src/islands/<id>/extreme.js`（聚合入口 `src/extreme/sims.js`）`：四项极限运动零依赖纯逻辑（可在 Node 直接测试）；`src/extreme/hud.js`：统一极限运动 HUD 与结算卡；`src/shared/world/origins.js`：岛屿原点与共享工具。

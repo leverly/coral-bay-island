@@ -18,7 +18,7 @@ export function catmullRom2D(points, segments = 24) {
 }
 
 /** 沿平滑折线构建一条扁平带状网格（小径） */
-export function buildRibbon(points, { halfWidth = 0.95, lift = 0.06, yAt = () => 0, material, edgeMaterial, uScale = 0.25 }) {
+export function buildRibbon(points, { halfWidth = 0.95, lift = 0.06, yAt = () => 0, material, edgeMaterial, uScale = 0.25, edgeHeight = 0.2, edgeWidth = 0.24 }) {
   const samples = points.map(([x, z]) => ({ x, z, y: yAt(x, z) }));
   const widths = [];
   let arc = 0;
@@ -65,10 +65,11 @@ export function buildRibbon(points, { halfWidth = 0.95, lift = 0.06, yAt = () =>
   group.add(ribbon);
 
   if (edgeMaterial) {
-    // 两侧低矮路缘石
+    // 两侧低矮路缘石（梯形截面：内侧竖直、外侧收坡，带石顶面）
     for (const side of [-1, 1]) {
-      const cp = [], ci = [];
+      const cp = [], uvs = [], ci = [];
       const n = samples.length;
+      const strip = (col, i) => i * 4 + col;
       for (let i = 0; i < n; i++) {
         const p = samples[i];
         const prev = samples[Math.max(0, i - 1)];
@@ -78,21 +79,33 @@ export function buildRibbon(points, { halfWidth = 0.95, lift = 0.06, yAt = () =>
         tx /= len; tz /= len;
         const nx = -tz, nz = tx;
         const w = widths[i];
-        const cx = p.x + nx * (w + 0.02) * side;
-        const cz = p.z + nz * (w + 0.02) * side;
-        const cy = yAt(cx, cz) + lift;
-        cp.push(cx, cy, cz, cx + nx * 0.24 * side, cy + 0.2, cz + nz * 0.24 * side);
+        const ix = p.x + nx * (w + 0.02) * side;
+        const iz = p.z + nz * (w + 0.02) * side;
+        const ox = p.x + nx * (w + 0.02 + edgeWidth) * side;
+        const oz = p.z + nz * (w + 0.02 + edgeWidth) * side;
+        const iy = yAt(ix, iz) + lift;
+        const oy = yAt(ox, oz) + lift;
+        const top = Math.max(iy, oy) + edgeHeight;
+        // 0 内底、1 内顶、2 外顶、3 外底
+        cp.push(ix, iy - 0.05, iz, ix, top, iz, ox, top - 0.03, oz, ox, oy - 0.06, oz);
+        const v = i * 0.4;
+        uvs.push(0, v, 0.15, v, 0.35, v, 0.5, v);
         if (i < n - 1) {
-          const a = i * 2;
-          if (side > 0) ci.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-          else ci.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+          const a = strip(0, i), b = strip(0, i + 1);
+          if (side > 0) {
+            for (let k = 0; k < 3; k++) ci.push(a + k, b + k, a + k + 1, a + k + 1, b + k, b + k + 1);
+          } else {
+            for (let k = 0; k < 3; k++) ci.push(a + k, a + k + 1, b + k, a + k + 1, b + k + 1, b + k);
+          }
         }
       }
       const cgeo = new THREE.BufferGeometry();
       cgeo.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3));
+      cgeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       cgeo.setIndex(ci);
       cgeo.computeVertexNormals();
       const curb = new THREE.Mesh(cgeo, edgeMaterial);
+      curb.castShadow = true;
       curb.receiveShadow = true;
       group.add(curb);
     }

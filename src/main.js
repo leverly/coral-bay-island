@@ -395,9 +395,9 @@ const isExtremeMode = (m) => EXTREME_MODES.has(m);
 const ISLAND_SPAWNS = {
   coral: null,
   emerald: { x: 19.5, z: 15.0, yaw: 0.844 },
-  cloudveil: { x: 18.4, z: 8.3, yaw: 1.339 },
-  dream: { x: 14.4, z: 10.4, yaw: 1.217 },
-  neon: { x: 19.5, z: 4.5, yaw: 1.305 },
+  cloudveil: { x: 16.8, z: 9.7, yaw: 1.0 },
+  dream: { x: 15.2, z: 11.4, yaw: 1.25 },
+  neon: { x: 18.4, z: 6.0, yaw: 1.256 },
 };
 let enterBlend = null;
 let exitBlend = null;
