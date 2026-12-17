@@ -45,6 +45,32 @@ export const META = {
           "type": "experience",
           "reward": 20,
           "desc": "在古街河畔放一盏许愿灯"
+        },
+        {
+          "key": "cloudveil_pottery",
+          "name": "山窑陶坊",
+          "icon": "🏺",
+          "type": "experience",
+          "reward": 20,
+          "desc": "转动陶轮，提坯收口，切下一只小梅瓶",
+          "x": -14,
+          "z": 12.2,
+          "radius": 2.1,
+          "controls": "verticalAct",
+          "landmark": "古街西段"
+        },
+        {
+          "key": "cloudveil_shadow",
+          "name": "水岸皮影戏台",
+          "icon": "🎭",
+          "type": "experience",
+          "reward": 25,
+          "desc": "在水岸灯幕前操纵影偶，演一折月下舞扇",
+          "x": -24.6,
+          "z": 12.2,
+          "radius": 2.2,
+          "controls": "horizontalAct",
+          "landmark": "古街尽头西岸"
         }
       ]
     },

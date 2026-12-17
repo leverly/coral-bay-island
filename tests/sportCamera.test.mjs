@@ -4,7 +4,10 @@ import * as THREE from 'three';
 import { ISLAND_ORIGIN } from '../src/shared/world/origins.js';
 import { createEquipment } from '../src/extreme/equipment.js';
 import { createExperience } from '../src/shared/player/experience.js';
-import { PROJECT_BY_KEY } from '../src/shared/world/registry.js';
+import { PROJECT_BY_KEY, projectBearing } from '../src/shared/world/registry.js';
+import { readFileSync } from 'node:fs';
+
+const fieldTrips = JSON.parse(readFileSync(new URL('./fieldTrips.json', import.meta.url), 'utf8'));
 import { buildEmerald } from '../src/islands/emerald/builder.js';
 import { buildCloudveil } from '../src/islands/cloudveil/builder.js';
 import { buildDream } from '../src/islands/dream/builder.js';
@@ -30,7 +33,7 @@ const cases = [
   ['neon', buildNeon, createMaglevRide],
 ];
 for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、事件与重试`, () => {
-  const { sport, root, experiences } = scene(build);
+  const { sport, root, experiences, projects: points } = scene(build);
   const ride = create({ sport });
   const gear = createEquipment(sport.kind);
   ride.attachEquipment(gear);
@@ -161,7 +164,9 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
   assert.equal(gear.rig.visible, false);
 
   const projects = Object.values(PROJECT_BY_KEY).filter(p => p.islandId === id && p.type === 'experience');
-  assert.equal(projects.length, 3);
+  assert.equal(projects.length, 5);
+  assert.deepEqual(points.map(p => p.key).sort(), [...projects.map(p => p.key), sport.kind].sort());
+  assert.equal(projects.filter(p => fieldTrips[p.key]).length, 2);
   for (const project of projects) {
     const startExperience = () => createExperience(id, project, experiences[project.key], () => {});
     const stick = { x: 0, y: 0 };
@@ -177,5 +182,44 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
       assert.ok(camera.quaternion.toArray().every(Number.isFinite), project.key);
     }
     replay.stop();
+    const route = fieldTrips[project.key];
+    if (!route) continue;
+    const point = points.find(p => p.key === project.key);
+    assert.equal(point.x, project.x);
+    assert.equal(point.z, project.z);
+    assert.equal(point.reward, project.reward);
+    assert.ok(project.landmark && project.controls && point.radius > 0);
+    // 走同一套动作，分别验证键盘与触屏摇杆，不直接修改项目进度。
+    for (const touch of [false, true]) {
+      const cues = [];
+      const session = createExperience(id, project, experiences[project.key], kind => cues.push(kind));
+      let done = false;
+      const fps = touch ? 30 : 60;
+      for (const [input, seconds] of [...route.start, ...route.finish, ['wait', 10]]) {
+        if (input === 'E') session.act();
+        else if (touch) {
+          stick.x = Number(input === 'D') - Number(input === 'A');
+          stick.y = Number(input === 'W') - Number(input === 'S');
+        } else if (input !== 'wait') session.setKey(`Key${input}`, true);
+        for (let i = 0; i < Math.round(seconds * fps) && !done; i++) {
+          done = session.update(1 / fps, camera, stick);
+          assert.ok(localEye().length() < 50 && camera.quaternion.toArray().every(Number.isFinite), project.key);
+        }
+        session.clearKeys();
+        stick.x = stick.y = 0;
+        if (done) break;
+      }
+      assert.ok(done, `${project.key} ${touch ? '触屏' : '键盘'}未完成`);
+      assert.ok(cues.length, `${project.key} 缺少音效反馈`);
+      session.stop();
+    }
   }
+});
+
+test('星图根据玩家朝向显示方位，贴近时不再显示方向', () => {
+  const player = { x: 1, z: -5, yaw: 0 };
+  const point = { x: 4, z: -5, radius: 2 };
+  assert.equal(projectBearing(player, point), '→ 右侧 3 m');
+  assert.equal(projectBearing({ ...player, yaw: -Math.PI / 2 }, point), '↑ 前方 3 m');
+  assert.equal(projectBearing({ ...player, x: 3 }, point), '就在附近');
 });

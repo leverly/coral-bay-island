@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { buildWorld } from './islands/coral/buildWorld.js';
 import { createAtmosphere } from './shared/scene/atmosphere.js';
 import { createEquipment } from './extreme/equipment.js';
-import { createExperience, awardExperience } from './shared/player/experience.js';
+import { createExperience, awardExperience, controlLabel } from './shared/player/experience.js';
 import { createVisitor, RUN_SPEED } from './shared/player/visitor.js';
 import { coralWalkOptions } from './islands/coral/walkProfile.js';
 import { createIslandInteractables, getVisitorSpawn } from './islands/coral/markers.js';
@@ -237,6 +237,11 @@ const extremeRides = new Proxy({}, { get: (_, k) => getExtremeRide(k) });
 const starMap = createStarMap({
   getState: () => G,
   getCurrentIsland: () => currentIsland,
+  getLocalGuide: () => {
+    const { pos, yaw } = visitor.visitor;
+    const [x, z] = visitor.localXY(pos.x, pos.z);
+    return { player: { x, z, yaw }, points: worldManager.getIsland(currentIsland)?.data?.projects || [] };
+  },
   onTravel: (targetId) => travelToIsland(targetId),
 });
 // 任一浮层打开时：清空移动/骑乘按键、释放鼠标锁，避免浮层期间角色滑动
@@ -273,7 +278,9 @@ const collectibles = {
     for (const rec of zoneLoader?.records?.() || []) rec.stars?.update(dt, t, pos);
   },
 };
-const pointsHud = createPointsHud();
+const pointsHud = createPointsHud(() => {
+  if (mode === 'walk' && !zoneNav.loading && !settingsUI.isOpen()) starMap.open();
+});
 const festival = { lit: false, glow: 0 };
 const openingShot = createIslandIntro();
 zoneUI = createZoneLoaderUI();
@@ -794,15 +801,13 @@ function startExperience(project) {
   const factory = worldManager.getIsland(currentIsland)?.data.experiences?.[project.key];
   if (!factory || project.islandId !== currentIsland || mode !== 'walk') return;
   resetInput();
-  experience = createExperience(currentIsland, project, factory, sfx.experience);
+  const action = controlLabel(project, !!touchJoy.reset);
+  const hint = text => settingsUI.showToast(`${action} · ${text}`, 4200);
+  experience = createExperience(currentIsland, project, factory, sfx.experience, hint);
   visitor.setActive(false);
   mode = 'experience';
   document.body.classList.replace('mode-walk', 'mode-riding');
-  const touch = !!touchJoy.reset;
-  const action = project.key === 'dream_moon' ? (touch ? '滑动环视' : '鼠标 / 方向键')
-    : project.key === 'dream_balloon' || project.key === 'neon_tower' ? (touch ? '摇杆上下' : 'W / S')
-    : touch ? '互动' : 'E';
-  settingsUI.showToast(`${action} · ${experience.hint}`, 4200);
+  hint(experience.hint);
   beginBlend(0.65);
 }
 
@@ -829,7 +834,8 @@ function refreshExperienceSigns(id) {
     const p = marker.project;
     if (p?.type === 'experience' && G.world.projects[p.key] && !marker.completed) {
       marker.completed = true;
-      marker.setSign({ title: p.name, sub: '已完成 · 按 E 再次体验', icon: p.icon });
+      const repeat = touchJoy.reset ? '点互动重玩' : '按 E 重玩';
+      marker.setSign({ title: p.name, sub: `已完成 · ${repeat}`, icon: p.icon });
     }
   }
 }
@@ -1484,26 +1490,18 @@ function animate(now = performance.now()) {
   frame(Math.min(lastRawDt, 0.05));
 }
 
-function islandLocalPosForInteract(islandInter, worldPos, origin) {
-  return { x: worldPos.x - origin.x, z: worldPos.z - origin.z };
-}
-
+// 圆牌坐标来自实际构建的场景，而非只包含名称与奖分的旧版元数据。
 function markLocalZone(islandId, localPos) {
-  const isl = ISLAND_BY_ID[islandId];
-  if (!isl) return;
-  const W = G.world || (G.world = { projects: {}, records: {}, visited: { coral: true }, zones: {}, current: 'coral' });
-  for (const zn of isl.zones || []) {
-    const projs = zn.projects || [];
-    for (const p of projs) {
-      if (Math.hypot(localPos.x - p.x, localPos.z - p.z) < 5.2) {
-        const key = `${islandId}:${zn.id}`;
-        if (!W.zones[key]) {
-          W.zones[key] = true;
-          gameState.save();
-        }
-      }
+  const visited = G.world.zones;
+  let changed = false;
+  for (const point of worldManager.getIsland(islandId).data.projects) {
+    const zone = `${islandId}:${PROJECT_BY_KEY[point.key].zoneId}`;
+    if (!visited[zone] && Math.hypot(localPos.x - point.x, localPos.z - point.z) < 5.2) {
+      visited[zone] = true;
+      changed = true;
     }
   }
+  if (changed) gameState.save();
 }
 
 function updateExtremeHud(key, sim, ride) {

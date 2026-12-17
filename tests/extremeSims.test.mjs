@@ -29,7 +29,14 @@ import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/shared/game/econo
   // 进度：未完成 0
   const G0 = { rides: {}, records: {}, world: { projects: {} } };
   assert.deepEqual(islandProgress('emerald', G0).done, 0);
-  assert.equal(islandProgress('emerald', G0).total, 4);
+  for (const isl of newIslands) {
+    assert.equal(islandProgress(isl.id, G0).total, 6);
+    const old = isl.zones.flatMap(z => z.projects).filter(p => !p.landmark);
+    assert.equal(old.length, 4);
+    const saved = { world: { projects: Object.fromEntries(old.map(p => [p.key, true])) } };
+    assert.deepEqual(islandProgress(isl.id, saved), { done: 4, total: 6 });
+  }
+  assert.equal(ISLANDS.reduce((sum, isl) => sum + islandProgress(isl.id, G0).total, 0), 30);
   assert.equal(islandProgress('coral', G0).total, 6);
 }
 

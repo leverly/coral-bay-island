@@ -4,12 +4,12 @@ import { ISLAND_ORIGIN } from '../world/origins.js';
 const clamp = THREE.MathUtils.clamp;
 
 // 项目只提供岛内眼位、注视点和动作；输入、视角和生命周期由所有岛共用。
-export function createExperience(islandId, project, factory, cue) {
+export function createExperience(islandId, project, factory, cue, hint = () => {}) {
   const scene = factory();
   const keys = new Set();
   const angles = new THREE.Euler(0, 0, 0, 'YXZ');
   const frame = {
-    eye: new THREE.Vector3(), target: new THREE.Vector3(), cue,
+    eye: new THREE.Vector3(), target: new THREE.Vector3(), cue, hint,
     action: false, t: 0, dt: 0, yaw: 0, pitch: 0,
   };
   let stopped = false;
@@ -59,6 +59,21 @@ export function createExperience(islandId, project, factory, cue) {
       scene.stop?.();
     },
   };
+}
+
+const commands = {
+  act: ['E', '互动'],
+  look: ['鼠标 / 方向键', '滑动环视'],
+  horizontal: ['A / D', '摇杆左右'],
+  vertical: ['W / S', '摇杆上下'],
+  horizontalAct: ['A / D + E', '摇杆左右 + 互动'],
+  verticalAct: ['W / S + E', '摇杆上下 + 互动'],
+};
+
+export function controlLabel(project, touch) {
+  const legacy = { dream_moon: 'look', dream_balloon: 'vertical', neon_tower: 'vertical' };
+  const controls = project.controls ?? legacy[project.key] ?? 'act';
+  return commands[controls][touch ? 1 : 0];
 }
 
 export function awardExperience(game, project) {

@@ -177,7 +177,7 @@ export function createMarker({
     },
     /** 平滑转向面对玩家（每帧由 main 调用） */
     trackPlayer(px, pz, dt) {
-      nearby = Math.hypot(px - x, pz - z) < radius;
+      nearby = Math.hypot(px - marker.position.x, pz - marker.position.z) < radius;
       const tx = Math.atan2(px - x, pz - z);
       const cur = signPivot.rotation.y;
       let d = tx - cur;

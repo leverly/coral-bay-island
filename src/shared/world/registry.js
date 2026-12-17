@@ -13,7 +13,7 @@ export const ISLANDS = [CORAL, EMERALD, CLOUDVEIL, DREAM, NEON];
 
 export const ISLAND_BY_ID = Object.fromEntries(ISLANDS.map((i) => [i.id, i]));
 
-/** 非珊瑚湾的四座新岛（启动时一并构建） */
+/** 非珊瑚湾的四座主题岛，首次到访时构建。 */
 export const NEW_ISLAND_IDS = ['emerald', 'cloudveil', 'dream', 'neon'];
 
 /** 所有新岛项目（含极限运动），按 key 索引 */
@@ -33,6 +33,17 @@ export const PROJECT_BY_KEY = (() => {
 export const SPORT_BY_KEY = Object.fromEntries(
   ISLANDS.filter((i) => i.sport).map((i) => [i.sport.key, { ...i.sport, islandId: i.id }])
 );
+
+// 玩家面朝 -Z，正 yaw 向左。这里只说明直线方位，不将跨水或穿墙的直线当成路线。
+export function projectBearing(player, point) {
+  const dx = point.x - player.x, dz = point.z - player.z;
+  const distance = Math.hypot(dx, dz);
+  if (distance < point.radius) return '就在附近';
+  const angle = Math.atan2(dx, -dz) + player.yaw;
+  const sector = (Math.round(angle * 4 / Math.PI) % 8 + 8) % 8;
+  const direction = ['↑ 前方', '↗ 右前', '→ 右侧', '↘ 右后', '↓ 身后', '↙ 左后', '← 左侧', '↖ 左前'][sector];
+  return `${direction} ${Math.round(distance)} m`;
+}
 
 export function islandProgress(islandId, G) {
   const isl = ISLAND_BY_ID[islandId];

@@ -1,5 +1,6 @@
 """Run against a local Vite preview: python3 scripts/island-check.py URL /tmp/island-shots [island ...]."""
 from pathlib import Path
+import json
 import sys
 from playwright.sync_api import sync_playwright
 
@@ -7,10 +8,11 @@ url, dest, *islands = sys.argv[1:]
 out = Path(dest)
 out.mkdir(parents=True, exist_ok=True)
 errors = []
+trips = json.loads((Path(__file__).resolve().parents[1] / 'tests/fieldTrips.json').read_text())
 
 # Advance the real game loop without submitting hundreds of intermediate GPU frames.
 # Between batches normal rendering is restored, including for all screenshots.
-setup = """() => {
+setup = """trips => {
   const p = window.__park, id = p.getCurrentIsland(), v = p.visitor;
   const island = p.worldManager.getIsland(id), origin = island?.root.position || new p.THREE.Vector3();
   const inter = island?.inter || p.interact.inter;
@@ -28,6 +30,7 @@ setup = """() => {
     if (![...p.camera.position, ...p.camera.quaternion, p.camera.fov].every(Number.isFinite)) throw Error('NaN camera');
   }
   const keys = island ? island.data.projects.map(p=>p.key) : Object.keys(p.game.RIDE_COSTS);
+  if(keys.length!==6 || new Set(keys).size!==6) throw Error('expected six projects on '+id);
   const spots = {};
   // Flood-fill the player's walkable surface from spawn, not isolated spots inside walls.
   const q = [[0,0]], visited = new Set([0]);
@@ -43,7 +46,16 @@ setup = """() => {
       if(v.canStand(spawn.x+a*0.35,spawn.z+b*0.35)) q.push([a,b]);
     }
   }
-  window.check = {p, G, key, press, advance, origin, enter(name) {
+  function play(steps) {
+    for(const [action, seconds] of steps) {
+      if(action==='E') press('KeyE');
+      const hold = action !== 'E' && action !== 'wait';
+      if(hold) key('Key'+action);
+      advance(Math.round(seconds*30));
+      if(hold) key('Key'+action,false);
+    }
+  }
+  window.check = {p, G, key, press, advance, origin, play, trips, spots, enter(name) {
     if(!spots[name]) throw Error('inaccessible '+name);
     const [x,z] = spots[name];
     v.teleport(x,z,0); advance(2);
@@ -57,6 +69,13 @@ setup = """() => {
     const moment = {emerald_spring: 42, emerald_canopy: 147, emerald_crater: 65,
       cloudveil_lantern: 64, cloudveil_tea: 56, cloudveil_bell: 48,
       dream_balloon: 157, neon_tower: 154, dream_crystal: 24, neon_starport: 24};
+    if (trips[name]) {
+      const prev=G.points;
+      press('KeyR'); advance(25);
+      if(p.getMode()!=='walk' || G.points!==prev || G.world.projects[name]) throw Error('cancel failed '+name);
+      press('KeyE'); advance(28);
+      play(trips[name].start);
+    }
     if (moment[name]) { press('KeyE'); advance(moment[name]); }
     if (['wheel','coaster','ship','pendulum','carousel'].includes(name)) advance(150);
     if (name==='jetski') { key('KeyW'); advance(85); key('KeyW', false); }
@@ -69,7 +88,9 @@ finish = """name => {
   const {p, G, advance, key, press, origin} = check;
   if (p.getMode()==='experience') {
     const prev = G.points;
-    if(name==='dream_moon') {
+    if (check.trips[name]) {
+      check.play(check.trips[name].finish);
+    } else if(name==='dream_moon') {
       const pos=p.camera.position.clone().sub(origin);
       const lake=p.worldManager.getIsland('dream').data.root;
       let water;
@@ -90,11 +111,16 @@ finish = """name => {
       for(let i=0;i<(['neon_starport','dream_crystal'].includes(name)?3:1);i++){press('KeyE');advance(27);}
     }
     advance(390);
-    if(!G.world.projects[name] || G.points <= prev) throw Error('not completed '+name);
+    const item = p.worldManager.getIsland(p.getCurrentIsland()).data.projects.find(point=>point.key===name);
+    if(!G.world.projects[name] || G.points!==prev+item.reward) throw Error('not completed or incorrect reward '+name);
     const points=G.points;
     press('KeyE'); advance(25);
     if(p.getMode()!=='experience') throw Error('cannot replay '+name);
-    press('KeyR'); advance(24);
+    if(check.trips[name]) {
+      check.play(check.trips[name].start);
+      check.play(check.trips[name].finish);
+      advance(300);
+    } else { press('KeyR'); advance(24); }
     if(G.points!==points) throw Error('repeated award '+name);
   } else if (p.getCurrentIsland()==='coral') {
     if(name==='jetski') key('KeyW');
@@ -146,10 +172,16 @@ with sync_playwright() as pw:
               return {scanned:[...scanned], frameMs: Math.round((ts[8]-ts[0])/8), calls:info.render.calls,
                 triangles:info.render.triangles, dpr:p.renderer.getPixelRatio()};
             }''')
-            info = page.evaluate(setup)
+            info = page.evaluate(setup, trips)
             print(island, info, perf, flush=True)
             if info['unreachable']:
                 errors.append(str(info['unreachable']))
+            if island != 'coral':
+                page.keyboard.press('m')
+                page.wait_for_selector('.starmap.is-open')
+                if page.locator('.starmap__place').count() != 6:
+                    errors.append('guide does not list six projects on '+island)
+                page.keyboard.press('m')
             for name in info['keys']:
                 try:
                     pose = page.evaluate('name=>check.enter(name)', name)

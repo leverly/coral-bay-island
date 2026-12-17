@@ -13,6 +13,8 @@ import { createSkyline } from './skyline.js';
 import { applySurface } from '../../shared/core/realMaterials.js';
 import { buildRibbon } from '../../shared/core/pathBuilder.js';
 import { starportGuide, relayPulse, gravityPod } from './experiences.js';
+import { META } from './meta.js';
+import { buildHarbor } from './harbor.js';
 
 /* ================================================================== */
 /*  霓虹环礁 NEON ATOLL —— 科幻未来城市主题                              */
@@ -27,6 +29,8 @@ export function buildNeon() {
   root.name = 'island-neon';
   const updatables = [];
   const experiences = {};
+  const harborProjects = META.zones.flatMap(zone => zone.projects)
+    .filter(p => p.key === 'neon_crane' || p.key === 'neon_probe');
   const rng = createRng(4404);
 
   const CYAN = '#18d6e8';
@@ -1002,6 +1006,7 @@ export function buildNeon() {
       }
       if (!ok) continue;
       const x = Math.cos(a) * 16.55, z = Math.sin(a) * 16.55;
+      if (harborProjects.some(p => Math.hypot(p.x - x, p.z - z) < 2.2)) continue;
       if (!maglev.towerColliders.some(p => Math.hypot(p.x - x, p.z - z) < p.r + 0.48)) plantSpots.push({ x, z });
     }
     for (const { x, z } of plantSpots) {
@@ -1117,6 +1122,7 @@ export function buildNeon() {
     }
   });
 
+  const harbor = buildHarbor(root, harborProjects, experiences, updatables, darkMetal, lightMetal);
   const projects = [
     {
       key: 'neon_starport', name: '全息导览', icon: '🛸', type: 'experience', reward: 20,
@@ -1138,6 +1144,9 @@ export function buildNeon() {
       desc: '420 m 磁浮竞速：A/D 走线，W/Shift 推进，S 制动散热',
       x: 21.5, z: 0, radius: 3.0, bg: '#b020a0', fg: '#fff0fb', ring: '#ff8ae8',
     },
+    ...harborProjects.map(p => ({
+      ...p, signAt: harbor.signAt[p.key], bg: '#123b53', fg: '#ebfbff', ring: p.key === 'neon_crane' ? AMBER : CYAN,
+    })),
   ];
 
   return {
@@ -1146,7 +1155,7 @@ export function buildNeon() {
     updatables,
     spawn: { x: P.spawn.x, z: P.spawn.z, yaw: P.spawn.yaw, pitch: 0.02 },
     station: { x: P.station.x, z: P.station.z, yaw: P.station.yaw },
-    projects, experiences,
+    projects, experiences, walkDecks: harbor.walkDecks,
     obstacles: [
       [P.relay.x, P.relay.z, 5.2], [P.tower.x, P.tower.z, 4.6],
     ],
@@ -1170,6 +1179,7 @@ export function buildNeon() {
       { t: 'r', x: Math.cos(Math.PI) * 23.6, z: Math.sin(Math.PI) * 23.6, hx: 1.0, hz: 3.3, rot: Math.PI / 2 },
       // 城市塔楼
       ...(maglev.towerColliders || []),
+      ...harbor.colliders,
     ],
     env: {
       sunColor: '#a8e8ff', sunIntensity: 2.0, sunDir: [0.4, 0.35, 0.5],

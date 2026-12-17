@@ -33,14 +33,17 @@ export function createIslandModule(id, builder) {
     inter = createInteractables();
     markers = [];
     const hFn = heightFns[id];
+    const use = globalThis.matchMedia?.('(pointer: coarse)').matches ? '点互动' : '按 E';
     for (const p of built.projects || []) {
-      const y = hFn(p.x, p.z);
+      // 圆牌可以立在门口的侧栏上，触发范围仍以实际操作位置为中心。
+      const sign = p.signAt ?? p;
       const m = createMarker({
-        key: p.key, x: p.x, z: p.z, y, height: 2.7, radius: p.radius || 2.6,
+        key: p.key, x: sign.x, z: sign.z, y: hFn(sign.x, sign.z), height: 2.7, radius: p.radius || 2.6,
         bg: p.bg || '#2f8f8a', fg: p.fg || '#fff8ea', ring: p.ring || '#ffd166', icon: p.icon || '✦',
-        title: p.name, sub: p.type === 'sport' ? `按 E 挑战 · ${p.cost || 0} 点` : `按 E 体验 · +${p.reward || 20} 点`,
+        title: p.name, sub: p.type === 'sport' ? `${use}挑战 · ${p.cost || 0} 点` : `${use}体验 · +${p.reward || 20} 点`,
         signScale: 1.0,
       });
+      m.position.set(p.x, hFn(p.x, p.z), p.z);
       m.project = p;
       // 极限运动圆牌由 main 直接按 key 启动，铺平交互回调入口
       if (p.type === 'sport') m.action = 'sport';

@@ -62,6 +62,17 @@ export const META = {
           "type": "experience",
           "reward": 25,
           "desc": "乘热气球绕浮空城堡一圈"
+        },
+        {
+          "key": "dream_orrery",
+          "name": "星轨观测台",
+          "icon": "🪐",
+          "type": "experience",
+          "reward": 20,
+          "desc": "先向右、再向左转动黄铜星仪，让双星在金色刻线上会合",
+          "x": -12, "z": 10, "radius": 2.6,
+          "controls": "horizontal", "landmark": "西南花径",
+          "bg": "#42306f", "fg": "#fff6e2", "ring": "#ffd178"
         }
       ]
     },
@@ -79,6 +90,17 @@ export const META = {
           "type": "experience",
           "reward": 20,
           "desc": "在湖边找到双月同框的瞬间"
+        },
+        {
+          "key": "dream_harp",
+          "name": "风弦琴台",
+          "icon": "♫",
+          "type": "experience",
+          "reward": 25,
+          "desc": "依次拨响五根发光琴弦，召来掠过云海的浮鲸",
+          "x": 0, "z": 14, "radius": 2.6,
+          "controls": "act", "landmark": "月湖西侧",
+          "bg": "#315877", "fg": "#edffff", "ring": "#8ffaff"
         }
       ]
     },

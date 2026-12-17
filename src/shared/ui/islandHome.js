@@ -273,10 +273,10 @@ export function createIslandHome({ getState, getCurrent, onEnter } = {}) {
     if (!isl) return;
     const pr = progressOf(isl.id);
     const cur = getCurrent?.() || null;
-    const chips = [];
-    for (const h of isl.highlights || []) {
-      chips.push(`<span class="ih__chip${h === isl.sport?.name ? ' ih__chip--hot' : ''}">${h}</span>`);
-    }
+    const stops = isl.zones.flatMap(zone => zone.projects).filter(p => p.landmark);
+    const highlights = new Set([...stops.map(p => p.name), ...isl.highlights]);
+    highlights.delete(isl.sport?.name);
+    const chips = [...highlights].slice(0, 4).map(h => `<span class="ih__chip">${h}</span>`);
     if (isl.sport) chips.push(`<span class="ih__chip ih__chip--hot">${isl.sport.icon} ${isl.sport.name} · ${isl.sport.cost} 点</span>`);
     root.style.setProperty('--c', isl.color);
     root.style.setProperty('--accent', isl.accent || '#ffd166');

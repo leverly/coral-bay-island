@@ -1,4 +1,4 @@
-import { ISLANDS, ISLAND_BY_ID, islandProgress } from '../shared/world/registry.js';
+import { ISLANDS, ISLAND_BY_ID, islandProgress, projectBearing } from '../shared/world/registry.js';
 import { TUNNEL_STOPS, getTunnelRoute } from './routes.js';
 
 /* ================================================================== */
@@ -50,6 +50,11 @@ const CSS = `
 .isle-card__act{font-size:11px;font-weight:800;letter-spacing:.06em;white-space:nowrap;opacity:.85;text-align:right}
 .isle-card.is-picked .isle-card__act{color:#7ff4ff}
 .starmap__detail{border-top:1px solid rgba(90,220,250,.2);padding:10px 20px 12px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.starmap__guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 20px;margin-top:7px}
+.starmap__place{display:flex;align-items:baseline;gap:6px;justify-content:space-between;white-space:nowrap;min-width:0}
+.starmap__place b{font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.starmap__place small{font-size:11px;color:#a7d8e6;font-variant-numeric:tabular-nums}
+.starmap__place.is-done b{color:#87dfbd}
 .starmap__detailname{font-size:13.5px;font-weight:800;letter-spacing:.08em}
 .starmap__detaildesc{font-size:11px;opacity:.72;line-height:1.5;max-width:70%}
 .starmap__go{appearance:none;border:0;border-radius:999px;padding:11px 26px;font:inherit;font-size:13px;font-weight:800;letter-spacing:.1em;cursor:pointer;
@@ -63,14 +68,21 @@ const CSS = `
   .starmap__list{overflow:visible}
   .starmap__head{padding:10px 12px;flex-wrap:wrap;gap:8px}
   .starmap__title b{font-size:16px}
-  .starmap__detaildesc{max-width:100%}
+  .starmap__detaildesc{max-width:100%;width:100%}
+  .starmap__guide{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 14px}
+  .starmap__detail{padding:8px 12px;gap:8px}
+  .starmap__go{width:100%}
+}
+@media(max-height:460px){
+  .starmap__guide{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .starmap__detail{max-height:38vh;overflow-y:auto}
 }
 body.starmap-open .touch-ui{opacity:.2;pointer-events:none}
 body.starmap-open .points-chip{opacity:0;pointer-events:none}
 @media(prefers-reduced-motion:reduce){.starmap,.starmap__card{transition:none}}
 `;
 
-export function createStarMap({ getState, getCurrentIsland, onTravel, onClose } = {}) {
+export function createStarMap({ getState, getCurrentIsland, getLocalGuide, onTravel, onClose } = {}) {
   if (!document.getElementById('starmap-css')) {
     const st = document.createElement('style');
     st.id = 'starmap-css';
@@ -251,7 +263,7 @@ export function createStarMap({ getState, getCurrentIsland, onTravel, onClose } 
           <span class="isle-card__desc">${n.tagline}</span>
           <span class="isle-card__bar"><i style="width:${ratio}%;background:${n.color}"></i></span>
         </span>
-        <span class="isle-card__act">${isCur ? '站内' : `${prog.done}/${prog.total}`}<br>${isCur ? '乘隧道出发' : '前往'}</span>
+        <span class="isle-card__act">${prog.done}/${prog.total}<br>${isCur ? '本岛' : '前往'}</span>
       </button>`;
     }).join('');
     listEl.querySelectorAll('[data-isle]').forEach((btn) => {
@@ -277,13 +289,23 @@ export function createStarMap({ getState, getCurrentIsland, onTravel, onClose } 
       return;
     }
     const isCur = picked.id === current;
+    const guide = isCur && getLocalGuide?.();
+    const prog = islandProgress(picked.id, G);
+    goBtn.hidden = isCur && !!guide?.points.length;
+    detailEl.style.maxWidth = goBtn.hidden ? '100%' : '';
+    detailEl.style.flexGrow = goBtn.hidden ? '1' : '';
     if (isCur) {
-      detailEl.innerHTML = `<b>${picked.name}</b> · ${picked.theme} —— ${picked.description}`;
+      if (guide?.points.length) {
+        const places = guide.points.map(p => {
+          const done = G.world?.projects?.[p.key];
+          return `<span class="starmap__place${done ? ' is-done' : ''}"><b>${done ? '✓ ' : ''}${p.name}</b><small>${projectBearing(guide.player, p)}</small></span>`;
+        });
+        detailEl.innerHTML = `<b>${picked.name} · ${prog.done}/${prog.total}</b>　面向当前视角 · 直线距离<div class="starmap__guide">${places.join('')}</div>`;
+      } else detailEl.innerHTML = `<b>${picked.name}</b> · ${picked.theme} —— ${picked.description}`;
       goBtn.disabled = true;
       goBtn.textContent = '已在当前海岛';
     } else {
       const route = getTunnelRoute(current, picked.id);
-      const prog = islandProgress(picked.id, G);
       detailEl.innerHTML = `<b>${picked.name}</b> · ${picked.theme} —— ${picked.description}<br>海底隧道 ${route ? `${route.distanceM} m · 下潜 ${route.depthM} m` : ''} · 已体验 ${prog.done}/${prog.total}`;
       goBtn.disabled = false;
       goBtn.textContent = `乘隧道前往 ${picked.name}`;
@@ -319,8 +341,7 @@ export function createStarMap({ getState, getCurrentIsland, onTravel, onClose } 
     openState = true;
     root.classList.add('is-open');
     document.body.classList.add('starmap-open');
-    picked = null;
-    syncDetail();
+    picked = nodes.find(n => n.id === getCurrentIsland?.()) || null;
     refresh();
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(tick);

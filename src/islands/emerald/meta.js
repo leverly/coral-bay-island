@@ -62,6 +62,17 @@ export const META = {
           "type": "experience",
           "reward": 25,
           "desc": "登上巨树平台俯瞰雨林与海岸"
+        },
+        {
+          "key": "emerald_birds",
+          "name": "雨林观鸟屋",
+          "icon": "🦜",
+          "type": "experience",
+          "reward": 20,
+          "desc": "吹响鸟哨，近看彩羽鸟落枝、侧耳与展翅",
+          "x": -20, "z": 4, "radius": 2.4,
+          "controls": "act",
+          "landmark": "西岸林径"
         }
       ]
     },
@@ -79,6 +90,17 @@ export const META = {
           "type": "experience",
           "reward": 25,
           "desc": "沿栈道走到火山口边，感受地热气流"
+        },
+        {
+          "key": "emerald_geyser",
+          "name": "地热泉眼",
+          "icon": "♨️",
+          "type": "experience",
+          "reward": 25,
+          "desc": "左右转动阀门，让压力表指针停在绿区，唤醒间歇泉",
+          "x": 1, "z": 15, "radius": 2.4,
+          "controls": "horizontal",
+          "landmark": "火山南麓"
         }
       ]
     },

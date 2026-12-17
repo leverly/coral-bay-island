@@ -18,6 +18,8 @@ import { buildRibbon, samplePath } from '../../shared/core/pathBuilder.js';
 import { applySurface } from '../../shared/core/realMaterials.js';
 import { createMinerals, crystalGeom } from './minerals.js';
 import { crystalChords, makeBalloon, moonLake } from './experiences.js';
+import { META } from './meta.js';
+import { buildInstruments } from './instruments.js';
 
 /* ================================================================== */
 /*  星梦浮岛 DREAMWEAVER ISLES —— 奇幻想象主题                           */
@@ -136,7 +138,12 @@ export function buildDream() {
     lake: { x: 9, z: 11 },
     glide: { x: 0, z: -15 },
   };
+  const instrumentProjects = META.zones.flatMap(zone => zone.projects)
+    .filter(p => p.key === 'dream_orrery' || p.key === 'dream_harp');
+  const instruments = buildInstruments(root, instrumentProjects, h, updatables);
+  Object.assign(experiences, instruments.experiences);
   const avoidSpots = [
+    ...instruments.avoid,
     { x: 12.5, z: -7.5, r: 5.2 }, { x: 12.5, z: -5.2, r: 3 }, { x: -10, z: -4, r: 9.5 },
     { x: 9, z: 11, r: 6.6 }, { x: 0, z: -15, r: 4.6 }, { x: 17, z: 11.2, r: 4.2 }, { x: 14.4, z: 10.4, r: 2.6 },
     { x: -1.5, z: 1.5, r: 3.4 },
@@ -150,10 +157,11 @@ export function buildDream() {
     [[3.4, 0.0], [1.4, -2.6], [-2.0, -2.8], [-4.4, -2.4]],
     [[10.4, 9.6], [10.2, 11.0], [9.6, 12.6], [9.2, 14.2]],
     [[0.6, -12.4], [2.4, -12.0], [4.4, -11.4]],
+    ...instruments.trails,
   ];
+  const trailSamples = trails.map(line => samplePath(line, 8));
   const nearTrail = (x, z, gap = 1.4) => {
-    for (const line of trails) {
-      const pts = samplePath(line, 8);
+    for (const pts of trailSamples) {
       for (let i = 0; i < pts.length - 1; i++) {
         const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
         const dx = bx - ax, dz = bz - az;
@@ -875,6 +883,7 @@ export function buildDream() {
       desc: '360 m 三维翼行：A/D 横滚、W/S 升降、Shift 冲刺穿环',
       x: 0, z: -15, radius: 4.2, bg: '#c04fa8', fg: '#fff0fb', ring: '#ffd6f2',
     },
+    ...instrumentProjects.map(project => ({ ...project })),
   ];
 
   return {
@@ -888,6 +897,7 @@ export function buildDream() {
       [12.5, -7.5, 4.2], [-10, -4, 7.4], [-1.5, 1.5, 1.6], [9, 11, 4.9], [0, -15, 3.7],
     ],
     colliders: [
+      ...instruments.colliders,
       // 水晶树根
       { t: 'c', x: 12.5, z: -7.5, r: 3.4 },
       // 浮空王城基座（平台外沿）

@@ -45,6 +45,17 @@ export const META = {
           "type": "experience",
           "reward": 20,
           "desc": "唤醒星港 AI，查看环礁实时数据"
+        },
+        {
+          "key": "neon_crane",
+          "name": "货运机械臂",
+          "icon": "🏗️",
+          "type": "experience",
+          "reward": 25,
+          "desc": "左移吊具抓起货箱，转运到右侧蓝色泊位",
+          "x": -13.3, "z": -10, "radius": 2.6,
+          "controls": "horizontalAct",
+          "landmark": "西北货运泊位"
         }
       ]
     },
@@ -62,6 +73,17 @@ export const META = {
           "type": "experience",
           "reward": 25,
           "desc": "站在中继站中央，让光环随你律动"
+        },
+        {
+          "key": "neon_probe",
+          "name": "潟湖探测站",
+          "icon": "🤿",
+          "type": "experience",
+          "reward": 25,
+          "desc": "操控潜航器下潜，声呐扫描礁群中的信标后上浮回收",
+          "x": -13.3, "z": 10, "radius": 2.6,
+          "controls": "verticalAct",
+          "landmark": "西南探测栈桥"
         }
       ]
     },

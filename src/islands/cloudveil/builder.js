@@ -17,6 +17,8 @@ import {
   createGrassTufts, createFlowerField, createRockScatter, createCloudBank,
 } from '../../shared/island-kit/nature.js';
 import { lanternExperience, teaExperience, bellExperience } from './experiences.js';
+import { META } from './meta.js';
+import { potteryWheel, shadowPlay } from './crafts.js';
 import { buildRibbon, samplePath } from '../../shared/core/pathBuilder.js';
 
 /* ================================================================== */
@@ -217,6 +219,111 @@ function chineseHall(hall, m) {
   return base;
 }
 
+// 柴窑朝街开火门，右侧木架上的坯体按层由素胎到青釉。
+function kilnAndRack(g, m) {
+  const brick = applySurface(uniqueMat('#e2ac86', { map: m.masonry.map, roughness: .94 }), 'stone');
+  const dome = turned([[.75, 0], [.73, .67], [.68, .9], [.54, 1.14], [.32, 1.31], [0, 1.33]], 24);
+  part(g, dome, brick, -1.43, 0, -.17);
+  block(g, brick, -1.43, 1.7, -.47, .42, 1.25, .42);
+  block(g, m.dark, -1.43, 2.31, -.47, .52, .09, .52);
+  const fire = part(g, new THREE.CircleGeometry(.325, 18, 0, Math.PI), new THREE.MeshBasicMaterial({
+    map: canvasTex('cv-kiln', 128, 128, ctx => {
+      const ember = ctx.createRadialGradient(64, 64, 5, 64, 64, 64);
+      ember.addColorStop(0, '#ffd870'); ember.addColorStop(.4, '#dc501c'); ember.addColorStop(1, '#27120e');
+      ctx.fillStyle = ember; ctx.fillRect(0, 0, 128, 128);
+    }),
+  }), -1.43, .2, .59);
+  for (let i = 0; i < 11; i++) {
+    const a = (i + .5) * Math.PI / 11;
+    block(g, m.clay, -1.43 + .395 * Math.cos(a), fire.position.y + .395 * Math.sin(a), .56, .17, .117, .32).rotation.z = a;
+  }
+  block(g, m.stone, -1.43, .095, .55, 1.08, .19, .54);
+  for (let i = 0; i < 5; i++) {
+    part(g, new THREE.CylinderGeometry(.038, .049, .43, 7), m.dark, -1.64 + i * .1, .23, .71 + .03 * (i % 2)).rotation.x = Math.PI / 2;
+  }
+  const jar = turned([[.105, 0], [.14, .12], [.17, .26], [.145, .33], [.07, .38], [.08, .43], [.058, .43], [.051, .37], [0, .29]], 14);
+  for (const x of [.59, 2.12]) for (const z of [-.8, -.35]) block(g, m.dark, x, 1, z, .07, 2, .07);
+  for (let tier = 0; tier < 3; tier++) {
+    const top = .24 + tier * .58;
+    block(g, m.timber, 1.36, top - .03, -.575, 1.76, .06, .55);
+    for (let i = 0; i < 4; i++) {
+      const pot = part(g, jar, tier === 2 && i % 2 ? m.ceramic : m.clay, .79 + i * .38, top, -.56);
+      pot.scale.y = [1.08, .62, .88][(tier + i) % 3];
+    }
+  }
+  block(g, m.timber, 0, .665, .52, 1.61, .11, 1.19);
+  for (const x of [-.65, .65]) for (const z of [.09, .95]) block(g, m.dark, x, .32, z, .11, .64, .11);
+}
+
+function stageDrapes(g, m) {
+  const brocade = applySurface(uniqueMat('#922122', { side: THREE.DoubleSide, roughness: .96 }), 'fabric', { repeat: [1, 3] });
+  block(g, m.dark, 0, .35, .59, 4.65, .7, .45);
+  block(g, m.red, 0, .62, .84, 4.69, .14, .12);
+  block(g, m.bronze, 0, .7, .84, 4.7, .028, .13);
+  for (const side of [-1, 1]) {
+    const folds = new THREE.PlaneGeometry(.69, 2.4, 24, 10);
+    const p = folds.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i), x = p.getX(i), gather = Math.exp(-5 * (y + .28) ** 2);
+      p.setXYZ(i, x * (1 - gather * .6) + side * gather * .15, y, .075 * Math.cos(x * 38));
+    }
+    folds.computeVertexNormals();
+    part(g, folds, brocade, side * 1.96, 1.32, .99);
+    block(g, m.bronze, side * 2.11, 1.04, .99, .35, .085, .19);
+    block(g, m.timber, side * 1.78, 1.55, .58, .08, 1.76, .11);
+  }
+  // 幕后灯架；烘暖的幕布与影偶投影不需要实时阴影贴图。
+  block(g, m.dark, 0, 1.15, -.92, .085, 2.3, .085);
+  block(g, m.bronze, 0, 1.24, -.84, .43, .055, .36);
+  paperLantern(g, m, m.cream, 0, 1.48, -.74, .175, .6);
+  block(g, m.dark, 0, 2.29, -.8, .1, .08, .45);
+}
+
+function craftPavilion({ footprint: { x, z, hx, hz, rot }, pottery, project, post }, m, shops) {
+  const g = new THREE.Group();
+  g.name = project.key;
+  g.rotation.y = rot;
+  let floor = 0;
+  for (const u of [-hx, 0, hx]) for (const v of [-hz, 0, hz]) {
+    const p = new THREE.Vector3(u, 0, v).applyEuler(g.rotation);
+    floor = Math.max(floor, h(x + p.x, z + p.z));
+  }
+  g.position.set(x, floor + .13, z);
+  block(g, pottery ? m.stone : m.timber, 0, -.08, 0, hx * 2, .16, hz * 2);
+  if (pottery) {
+    block(g, m.masonry, 0, -.44, 0, 5.06, .63, 2.29);
+    block(g, m.ochre, 0, 1.32, -1.11, 4.86, 2.64, .13);
+    kilnAndRack(g, m);
+  } else {
+    for (const u of [-2.3, 0, 2.3]) for (const v of [-.98, .98]) {
+      block(g, m.dark, u, -.77, v, .21, 1.4, .21);
+    }
+    stageDrapes(g, m);
+  }
+  for (const side of [-1, 1]) {
+    for (const v of [-1.02, 1.02]) {
+      block(g, m.red, side * 2.39, 1.39, v, .17, 2.78, .17);
+      block(g, m.stone, side * 2.39, .11, v, .32, .22, .32);
+    }
+    bracket(g, m, side * 2.39, 2.76, 1, .39, .09);
+    block(g, m.timber, side * 2.39, 2.57, 1.2, .17, .13, .43);
+    block(g, m.dark, 0, 2.62, side * 1.02, 5.16, .29, .24);
+    paperLantern(g, m, m.scarlet, side * 2.04, 2.07, 1.36, .17, .28);
+  }
+  block(g, m.dark, 0, 2.57, 1.36, 4.89, .095, .1);
+  const roof = part(g, hipRoofGeometry(5.94, 3.36, 1.03, { ridgeRatio: .54, upturn: .25, segV: 4 }), m.tile, 0, 2.79, 0);
+  addRoofDetails(roof, 5.94, 3.36, 1.03, m.tile, { ridgeRatio: .54, upturn: .25 });
+  const sign = M('#fff', { map: makeLabelTexture(project.name, { bg: '#30231c', fg: '#ffdc94', border: '#c19354' }) });
+  block(g, m.dark, 0, 2.59, 1.416, 2.14, .54, .14);
+  part(g, new THREE.PlaneGeometry(2.06, .49), sign, 0, 2.59, 1.494);
+  const base = h(post.x, post.z);
+  block(shops, m.stone, post.x, base + .06, post.z, .29, .36, .29);
+  block(shops, m.timber, post.x, base + .96, post.z, .1, 1.92, .1);
+  block(shops, m.dark, post.x, base + 1.59, post.z, .15, .41, 1.43);
+  part(shops, new THREE.PlaneGeometry(1.37, .35), sign, post.x + .08, base + 1.59, post.z).rotation.y = Math.PI / 2;
+  return g;
+}
+
 /* 河灯（浮在池中） */
 function lotusLantern(color = '#ffb347') {
   const g = new THREE.Group();
@@ -280,24 +387,38 @@ export function buildCloudveil() {
     highlineStart: [-8.2, -1.6],
     highlineEnd: [7.4, -3.4],
   };
+  // 入口在路心；铺面沿朝向退到路外，模型、植被留白和实体共用这组落位。
+  const crafts = META.zones.flatMap(zone => zone.projects)
+    .filter(p => p.key === 'cloudveil_pottery' || p.key === 'cloudveil_shadow')
+    .map(project => {
+      const pottery = project.key === 'cloudveil_pottery';
+      const rot = pottery ? Math.PI : Math.PI / 2;
+      const x = project.x - Math.sin(rot) * 2.55, z = project.z - Math.cos(rot) * 2.55;
+      const post = { t: 'r', x: project.x + 2.25, z: project.z - 1.88, hx: .14, hz: .71, rot: 0 };
+      return { project, pottery, post, footprint: { t: 'r', x, z, hx: 2.6, hz: 1.2, rot } };
+    });
   const avoidSpots = [
+    ...crafts.flatMap(({ footprint, post }) => [
+      { x: footprint.x, z: footprint.z, r: 4.5 }, { x: post.x, z: post.z, r: 1.85 },
+    ]),
     { x: 16.4, z: 7.6, r: 6.0 }, { x: 7.2, z: 9.0, r: 4.2 }, { x: 14, z: 12, r: 6.2 },
     { x: 0, z: -17, r: 6.4 }, { x: 2, z: 12, r: 5.0 }, { x: 6.5, z: 13, r: 4.6 },
     { x: -7.6, z: 15.5, r: 4.0 }, { x: -2.5, z: 12.6, r: 4.0 }, { x: 21, z: 9.6, r: 4.2 },
     { x: 18.4, z: 8.3, r: 3.0 }, { x: -8.2, z: -1.6, r: 3.6 }, { x: 7.4, z: -3.4, r: 3.6 },
   ];
   const streets = [
-    [[22, 10], [19.5, 8.8], [17.4, 8.0], [15.4, 7.0], [13.2, 7.2], [11.2, 8.2], [9.4, 8.8], [7.2, 9.2], [5.0, 10.2], [2.4, 11.0], [0, 10.6], [-3, 11.2], [-6.4, 12.4], [-9, 13.2]],
+    [[22, 10], [19.5, 8.8], [17.4, 8.0], [15.4, 7.0], [13.2, 7.2], [11.2, 8.2], [9.4, 8.8], [7.2, 9.2], [5.0, 10.2], [2.4, 11.0], [0, 9.3], [-3, 9.5], [-6.4, 11.3], [-9.6, 11.6],
+      ...crafts.map(({ project: { x, z } }) => [x, z]).sort((a, b) => b[0] - a[0])],
     [[5.0, 10.2], [3.6, 8.0], [2.6, 5.6], [1.4, 2.4], [0.4, -2.0], [0, -7], [0, -12.4]],
     [[13.2, 7.2], [14.6, 9.0], [15.6, 11.0], [16.6, 13.4]],
     [[11.2, 8.2], [9.6, 6.4], [7.0, 4.4], [4.2, 2.4], [1.8, -0.6], [0.4, -1.4]],
-    [[0, 10.6], [-3.6, 8.4], [-6.4, 5.0], [-8.0, 2.4], [-9.6, -0.8], [-8.2, -1.6]],
+    [[0, 9.3], [-3.6, 7.65], [-6.4, 5.0], [-8.0, 2.4], [-9.6, -0.8], [-8.2, -1.6]],
     [[0.4, -2.0], [-4, -3.6], [-7.6, -3.2], [-9.6, -0.8]],
     [[7.4, -3.4], [4.4, -4.4], [0.4, -4.6], [-4, -3.6]],
   ];
+  const streetSamples = streets.map(line => samplePath(line, 8));
   const nearStreet = (x, z, gap = 1.4) => {
-    for (const line of streets) {
-      const pts = samplePath(line, 8);
+    for (const pts of streetSamples) {
       for (let i = 0; i < pts.length - 1; i++) {
         const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
         const dx = bx - ax, dz = bz - az;
@@ -409,7 +530,15 @@ export function buildCloudveil() {
     const shops = new THREE.Group();
     shops.name = 'cloudveil-shops';
     for (const hd of hallDefs) shops.add(chineseHall(hd, materials));
+    for (const site of crafts) {
+      site.venue = craftPavilion(site, materials, shops);
+      shops.add(site.venue);
+    }
     bakeStatic(shops);
+    // 静态铺面已和古街合批；只把需活动的陶轮、影偶等挂回各自的局部坐标系。
+    for (const { venue, pottery, project } of crafts) {
+      experiences[project.key] = pottery ? potteryWheel(venue, materials) : shadowPlay(venue);
+    }
     root.add(shops);
 
     // 河灯水池：青石围栏 + 池水 + 锦鲤 + 荷叶 + 漂浮河灯
@@ -573,7 +702,7 @@ export function buildCloudveil() {
     {
       const strands = new THREE.Group();
       strands.name = 'cloudveil-lanterns';
-      const line = [[15.4, 7.0], [13.2, 7.2], [11.2, 8.2], [9.4, 8.8], [7.2, 9.6], [5.0, 10.6], [2.4, 11.6], [0.2, 11.2], [-3, 11.8], [-6.4, 12.8]];
+      const line = [[15.4, 7.0], [13.2, 7.2], [11.2, 8.2], [9.4, 8.8], [7.2, 9.6], [5.0, 10.6], [2.4, 11.6], [0, 9.3], [-3, 9.5], [-6.4, 11.3], [-9.6, 11.6]];
       const anchors = [];
       for (let i = 0; i < line.length; i++) {
         const [x, z] = line[i];
@@ -582,7 +711,7 @@ export function buildCloudveil() {
           const nz = i < line.length - 1 ? x - line[i + 1][0] : line[i - 1][0] - x;
           const len = Math.hypot(nx, nz) || 1;
           const ox = x + (nx / len) * 1.9 * side, oz = z + (nz / len) * 1.9 * side;
-          if (Math.abs(ox) < 0.5 && oz > 9 && oz < 11) continue;
+          if (ox < 1 && nearStreet(ox, oz, 1.1)) continue;
           const gy = h(ox, oz);
           const toPond = Math.hypot(ox - px, oz - pz);
           if (toPond < 2.25) continue;
@@ -1164,6 +1293,9 @@ export function buildCloudveil() {
   });
 
   const projects = [
+    ...crafts.map(({ project, pottery }) => ({
+      ...project, bg: pottery ? '#984c33' : '#822e30', fg: '#fff3d6', ring: '#ffd166',
+    })),
     {
       key: 'cloudveil_lantern', name: '点亮河灯', icon: '🏮', type: 'experience', reward: 20,
       desc: '在古街河畔放一盏许愿灯',
@@ -1198,6 +1330,7 @@ export function buildCloudveil() {
       [7.2, 9.0, 2.7], [14, 12, 2.9], [0, -17, 4.2], [-8.2, -1.6, 2.0], [7.4, -3.4, 2.0],
     ],
     colliders: [
+      ...crafts.flatMap(({ footprint, post }) => [footprint, post]),
       { t: 'r', x: 2.6, z: 12.2, hx: 2.65, hz: 2.1, rot: 0.16 },
       { t: 'r', x: 7.4, z: 13.6, hx: 2.45, hz: 2.05, rot: -0.1 },
       { t: 'r', x: -7.6, z: 15.5, hx: 2.75, hz: 2.15, rot: -0.2 },

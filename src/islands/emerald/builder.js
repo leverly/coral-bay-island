@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { createZiplineWorld } from './extreme.js';
+import { META } from './meta.js';
+import { buildFieldSites } from './fieldSites.js';
 import { ZIP_EYE_Y, ZIP_LANE_SCALE, ziplinePoint } from './sport.js';
 import { applySurface } from '../../shared/core/realMaterials.js';
 import { ancientTreeGeometry, hangingSprays, shrubGeometry, leafMaterial } from '../../shared/island-kit/foliage.js';
@@ -68,7 +70,18 @@ export function buildEmerald() {
     ziplineStart: { x: -8, z: 14 },
     ziplineEnd: { x: 2, z: -6 },
   };
+  const siteProjects = META.zones.flatMap(zone => zone.projects);
+  const birds = siteProjects.find(p => p.key === 'emerald_birds');
+  const geyser = siteProjects.find(p => p.key === 'emerald_geyser');
+  // 圆牌立在入径外侧，不占用屋顶下方、阀门前的步行和操作空间。
+  const birdSign = { x: birds.x + 2.5, z: birds.z - 1.55 };
+  const ventSign = { x: geyser.x + 1.5, z: geyser.z - 1.55 };
+  const signPosts = [birdSign, ventSign].map(p => ({ t: 'c', ...p, r: .15 }));
   const avoidSpots = [
+    ...signPosts.map(({ x, z }) => ({ x, z, r: 2.1 })),
+    // 甲板前留出进场空间，后方留出落枝航线和整座泉池。
+    { x: birds.x - 1, z: birds.z, r: 4.5 },
+    { x: geyser.x, z: geyser.z, r: 3.4 }, { x: geyser.x, z: geyser.z + 3.8, r: 3.8 },
     { x: 10.5, z: 9.5, r: 8.2 }, { x: 16.2, z: 7.2, r: 4.2 }, { x: 16.5, z: -2, r: 5.6 },
     { x: 0.5, z: -11, r: 8.5 }, { x: -8, z: 14, r: 6.8 }, { x: 2, z: -6, r: 4.8 },
     { x: 21, z: 17.5, r: 5.0 }, { x: 19.5, z: 15, r: 2.6 }, { x: 13.6, z: 0.8, r: 2.6 },
@@ -84,10 +97,12 @@ export function buildEmerald() {
     [[16, -3], [12, -5], [7, -7], [3, -8], [1.2, -9.4]],
     [[1.2, -9.4], [-0.6, -10.0], [-1.4, -10.6]],
     [[2, -6], [-1, -6.6], [-2.5, -7.8]],
+    [[-15.5, 4], [birds.x + 1.15, birds.z]],
+    [[0, 8], [.5, 10.4], [geyser.x, geyser.z - 1.15]],
   ];
+  const pathSamples = pathPolylines.map(line => samplePath(line, 8));
   const nearPath = (x, z, gap = 1.5) => {
-    for (const line of pathPolylines) {
-      const pts = samplePath(line, 8);
+    for (const pts of pathSamples) {
       for (let i = 0; i < pts.length - 1; i++) {
         const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
         const dx = bx - ax, dz = bz - az;
@@ -1260,6 +1275,7 @@ export function buildEmerald() {
     }
   }
 
+  const fieldColliders = buildFieldSites({ root, birds, geyser, h, walkDecks, updatables, experiences });
   const projects = [
     {
       key: 'emerald_spring', name: '林间冷泉', icon: '💧', type: 'experience', reward: 20,
@@ -1281,6 +1297,8 @@ export function buildEmerald() {
       desc: '152 m 高空飞索：A/D 压身过环，终点前按 S 制动',
       x: -8, z: 14, radius: 3.0, bg: '#e58f2a', fg: '#3a2208', ring: '#ffd166',
     },
+    { ...birds, signAt: birdSign, bg: '#135e51', fg: '#fff6d3', ring: '#f8ce66' },
+    { ...geyser, signAt: ventSign, bg: '#176a7a', fg: '#fff9da', ring: '#91f2db' },
   ];
 
   return {
@@ -1309,6 +1327,8 @@ export function buildEmerald() {
       { t: 'c', x: -8, z: 14, r: 2.1 },
       { t: 'c', x: 2, z: -6, r: 1.7 },
       ...dockPosts,
+      ...fieldColliders,
+      ...signPosts,
     ],
     env: {
       sunColor: '#fff1cf', sunIntensity: 2.7, sunDir: [-0.44, 0.62, 0.5],
