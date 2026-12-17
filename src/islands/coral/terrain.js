@@ -117,7 +117,7 @@ export function createTerrain() {
       const rt = radialT(x, z);
 
       // 基础：沙滩
-      let R = 247, G = 229, B = 184;
+      let R = 224, G = 207, B = 175;
 
       // 草地（台地内部，多尺度噪声斑块 + 干/湿色差 + 小花/落叶点缀）
       const grassMask = smoothstep(0.80, 0.62, rt) * smoothstep(0.785, 0.83, h);
@@ -128,9 +128,9 @@ export function createTerrain() {
       const blade = 0.5 + 0.5 * Math.sin(x * 7.3 + Math.sin(z * 5.1) * 1.7) * Math.cos(z * 6.7 - x * 0.9);
       const gAmt = Math.min(1, grassMask * (0.88 + 0.20 * patch));
       const dry = 0.5 + 0.5 * Math.sin(x * 0.19 + 1.4) * Math.cos(z * 0.23 - 0.7);
-      const gR = 105 + 30 * patch + 12 * patch2 + 16 * swath + 8 * blade + 14 * dry;
-      const gG = 194 + 22 * patch - 8 * patch2 + 10 * swath + 7 * blade - 10 * dry;
-      const gB = 86 + 20 * patch + 6 * swath + 4 * blade - 4 * dry;
+      const gR = 88 + 25 * patch + 12 * patch2 + 16 * swath + 8 * blade + 14 * dry;
+      const gG = 140 + 22 * patch - 8 * patch2 + 10 * swath + 7 * blade - 10 * dry;
+      const gB = 66 + 16 * patch + 6 * swath + 4 * blade - 4 * dry;
       R += (gR - R) * gAmt;
       G += (gG - G) * gAmt;
       B += (gB - B) * gAmt;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cloudGLSL, skyUniforms } from '../../../shared/core/realMaterials.js';
 import { getSharedNoise } from '../../../shared/core/noiseTexture.js';
 import { createOceanGrid, waveGLSL } from '../../../shared/core/waterSurface.js';
 
@@ -44,6 +45,7 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uSkyMid;
   uniform vec3 uHorizon;
   uniform sampler2D uNoise;
+  ${cloudGLSL}
 
   varying vec3 vWorldPos;
   varying vec3 vNormalW;
@@ -72,7 +74,8 @@ const fragmentShader = /* glsl */ `
     vec3 mid = mix(uSkyMid, uHorizon, 0.45);
     vec3 c = mix(uHorizon, mid, smoothstep(0.0, 0.22, d.y));
     c = mix(c, uSkyTop, smoothstep(0.16, 0.62, d.y));
-    c += uSunColor * pow(max(dot(d, uSunDir), 0.0), 12.0) * 0.9;
+    c = realSky(c, d, uSunDir, 0.65);
+    c += uSunColor * pow(max(dot(d, uSunDir), 0.0), 24.0) * 0.42;
     return c;
   }
 
@@ -128,7 +131,7 @@ const fragmentShader = /* glsl */ `
     float heading = max(dot(R2, sunH), 0.0);
     float shimmer = 0.55 * nB.g + 0.45 * nC.a;
     float streak = pow(heading, 48.0) * (0.25 + 0.85 * smoothstep(0.48, 0.86, shimmer));
-    float band = pow(heading, 480.0) * 2.2;
+    float band = pow(heading, 480.0) * 1.1;
     // 闪烁碎光：只在高光带附近
     float sparkle = smoothstep(0.86, 0.98, nC.a * 0.6 + nB.a * 0.4) * smoothstep(0.62, 0.96, heading);
     float spec = pow(max(dot(N, normalize(V + L)), 0.0), 280.0);
@@ -164,6 +167,7 @@ export function createWater() {
   const geo = createOceanGrid(10080, 256, 312, 18);
 
   const uniforms = {
+    ...skyUniforms(),
     uTime: { value: 0 },
     uWaveAmp: { value: 1.0 },
     uDeep: { value: new THREE.Color('#0b4a80') },

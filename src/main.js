@@ -380,7 +380,13 @@ function updateAdaptive(rawDt) {
     adaptive.acc = 0; adaptive.frames = 0;
     if (adaptive.cooldown <= 0) {
       // 在降低像素密度前先省下整场景的第二次几何绘制。恢复时反向操作。
-      if (avg > 1 / 32 && post.gtao.enabled) {
+      if (avg > 0.09 && (adaptive.current > adaptive.min || post.gtao.enabled)) {
+        post.setGtaoEnabled(false);
+        adaptive.current = adaptive.min;
+        renderer.setPixelRatio(adaptive.current);
+        onResize();
+        adaptive.cooldown = 3;
+      } else if (avg > 1 / 32 && post.gtao.enabled) {
         post.setGtaoEnabled(false);
         adaptive.cooldown = 2.5;
       } else if (avg > 1 / 42 && adaptive.current > adaptive.min) {
@@ -1200,6 +1206,8 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (mode === 'opening') {
+    // Enter / 空格只跳过镜头，不能再激活刚隐藏的选岛按钮。
+    e.preventDefault();
     openingShot.skip();
     return;
   }
@@ -1466,28 +1474,15 @@ let lastTime = performance.now();
 let LEN = race.length;
 function syncRaceLength() { const l = getRace()?.length; if (l) LEN = l; }
 
-let lastTick = performance.now();
 let lastRawDt = 1 / 60;
-function animate() {
+function animate(now = performance.now()) {
   requestAnimationFrame(animate);
-  lastTick = performance.now();
-  const now = performance.now();
-  lastRawDt = Math.min((now - lastTime) / 1000, 0.25);
-  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  // 繁重场景不要再通过定时器插入额外的 GPU 帧，否则自适应画质会低估帧耗时。
+  lastRawDt = THREE.MathUtils.clamp((now - lastTime) / 1000, 0, 0.25);
   lastTime = now;
   updateAdaptive(lastRawDt);
-  frame(dt);
+  frame(Math.min(lastRawDt, 0.05));
 }
-// 兜底：部分后台/内嵌浏览器会暂停 requestAnimationFrame，用定时器维持画面推进
-setInterval(() => {
-  if (performance.now() - lastTick > 140) {
-    const now = performance.now();
-    lastRawDt = Math.min((now - lastTime) / 1000, 0.25);
-    const dt = Math.min((now - lastTime) / 1000, 0.05);
-    lastTime = now;
-    frame(dt);
-  }
-}, 40);
 
 function islandLocalPosForInteract(islandInter, worldPos, origin) {
   return { x: worldPos.x - origin.x, z: worldPos.z - origin.z };

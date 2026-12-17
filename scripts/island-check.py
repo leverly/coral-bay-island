@@ -127,6 +127,11 @@ with sync_playwright() as pw:
             page.wait_for_function("__park.getMode()==='opening'", timeout=60000)
             page.keyboard.press('Enter')
             page.wait_for_function("__park.getMode()==='walk'")
+            page.wait_for_function('''() => {
+              const p = __park, name = p.getCurrentIsland() === 'coral' ? 'terrain' : p.getCurrentIsland() + '-terrain';
+              return p.scene.getObjectByName(name)?.material.normalMap?.name === 'sand-nr'
+                && p.world.sky.uniforms.uCloudMix.value === 1;
+            }''')
             page.wait_for_timeout(500)
             page.screenshot(path=out / f'{island}.jpg')
             perf = page.evaluate('''async()=>{
@@ -134,7 +139,11 @@ with sync_playwright() as pw:
               const tick=()=>new Promise(resolve=>requestAnimationFrame(resolve));
               for (let i=0;i<9;i++) ts.push(await tick());
               info.autoReset=false; info.reset(); await tick(); info.autoReset=true;
-              return {frameMs: Math.round((ts[8]-ts[0])/8), calls:info.render.calls,
+              const scanned = new Set();
+              p.scene.traverseVisible(o => {
+                if (o.material?.normalMap?.name?.endsWith('-nr')) scanned.add(o.material.normalMap.name);
+              });
+              return {scanned:[...scanned], frameMs: Math.round((ts[8]-ts[0])/8), calls:info.render.calls,
                 triangles:info.render.triangles, dpr:p.renderer.getPixelRatio()};
             }''')
             info = page.evaluate(setup)

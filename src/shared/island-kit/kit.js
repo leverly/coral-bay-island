@@ -568,61 +568,76 @@ export function ropeBetween(a, b, sag, radius, material, seg = 20, radial = 5) {
 }
 
 /**
- * 中式歇山/廡殿屋顶：四坡凹曲面 + 四角起翘
- * 原点在檐口平面中心（y=0 为檐口），屋脊在 y=height。
+ * 一坡共用一张索引网格。内外两圈顶点按俯视逆时针排列，从正面左角开始。
+ * tilePitch 为檐口瓦距；每垄四段横截面，脊线共用两坡的端点，不另铺管线。
+ * 瓦当与檐底分开法线，檐底只保留每垄两端，避免把筒瓦细分复制到背面。
  */
-export function hipRoofGeometry(width, depth, height, {
-  ridgeRatio = 0.42, curve = 1.45, upturn = 0.45, segU = 14, segV = 8,
-} = {}) {
-  const w = width / 2, d = depth / 2;
-  const rw = w * ridgeRatio;
-  const positions = [];
-  const uvs = [];
-  const indices = [];
-  let base = 0;
-  const P = (x, y, z, u, v) => {
+function pitchedRoof(inner, outer, height, {
+  curve = 1.45, upturn = 0.45, segU = 14, segV = 8, thickness = 0.115, tilePitch = 0,
+}) {
+  const positions = [], uvs = [], indices = [];
+  const vertex = (x, y, z, u, v) => {
     positions.push(x, y, z);
     uvs.push(u, v);
+    return positions.length / 3 - 1;
   };
-  function face(ridgeA, ridgeB, eaveA, eaveB, sFlip) {
-    const start = base;
-    const rows = segV + 1, cols = segU + 1;
-    for (let iv = 0; iv <= segV; iv++) {
-      const v = iv / segV;
-      const yBase = height * Math.pow(1 - v, curve);
-      for (let iu = 0; iu <= segU; iu++) {
-        const u = iu / segU;
-        const ru = sFlip ? 1 - u : u;
-        const ex = eaveA[0] + (eaveB[0] - eaveA[0]) * ru;
-        const ez = eaveA[1] + (eaveB[1] - eaveA[1]) * ru;
-        const rx = ridgeA[0] + (ridgeB[0] - ridgeA[0]) * ru;
-        const rz = ridgeA[1] + (ridgeB[1] - ridgeA[1]) * ru;
-        // 檐口四角起翘
-        const corner = Math.pow(Math.abs(ru * 2 - 1), 2.2);
-        const lift = upturn * Math.pow(v, 2.4) * corner;
-        const x = rx + (ex - rx) * v;
-        const z = rz + (ez - rz) * v;
-        const y = yBase + lift;
-        P(x, y, z, ex * 0.42, ez * 0.42 + v * 1.4);
+  const section = tilePitch ? [0, 0.28, 0.5, 0.72] : [0];
+  for (let f = 0; f < outer.length; f++) {
+    const next = (f + 1) % outer.length;
+    const [ax, az] = outer[f], [bx, bz] = outer[next];
+    const [cx, cz] = inner[f], [dx, dz] = inner[next];
+    const length = Math.hypot(bx - ax, bz - az);
+    const ridgeLength = Math.hypot(dx - cx, dz - cz);
+    const count = tilePitch ? Math.max(3, Math.round(length / tilePitch)) : segU;
+    const stride = section.length, n = count * stride;
+    const rows = Math.max(3, Math.round(Math.hypot(height, (ax + bx - cx - dx) / 2, (az + bz - cz - dz) / 2) / 0.22));
+    function point(i, v, underside = false, cap = false) {
+      const u = (Math.floor(i / stride) + section[i % stride]) / count;
+      const x = THREE.MathUtils.lerp(cx + (dx - cx) * u, ax + (bx - ax) * u, v);
+      const z = THREE.MathUtils.lerp(cz + (dz - cz) * u, az + (bz - az) * u, v);
+      const corner = Math.abs(2 * u - 1) ** 3;
+      let y = height * (1 - v) ** curve + upturn * v ** 2.8 * corner;
+      if (underside) y -= thickness;
+      else if (tilePitch) {
+        if (i === 0 || i === n) y += 0.105 * v;
+        else if (i % stride === 2) y += 0.048 * THREE.MathUtils.lerp(ridgeLength / length, 1, v);
+      }
+      // 贴图每幅 16 垄、10 行；高光对齐筒瓦顶部，檐下不再重复叠瓦。
+      const texV = cap ? (underside ? 0.02 : 0.085) : underside ? 0.08 - v * 0.05 : 1 - v * rows / 10;
+      return vertex(x, y, z, (u * count - 0.22) / 16, texV);
+    }
+    function surface(under, steps, step) {
+      let prev;
+      for (let j = 0; j <= steps; j++) {
+        const row = [];
+        for (let i = 0; i <= n; i += step) {
+          const k = i / step;
+          row.push(!ridgeLength && !j && !i ? null : point(i, j / steps, under));
+          if (!i || !j) continue;
+          const a = prev[k - 1], b = prev[k], c = row[k - 1], d = row[k];
+          if (ridgeLength || j > 1) indices.push(a, under ? b : c, under ? c : b);
+          indices.push(b, under ? d : c, under ? c : d);
+        }
+        prev = row;
       }
     }
-    for (let iv = 0; iv < segV; iv++) {
-      for (let iu = 0; iu < segU; iu++) {
-        const a = start + iv * cols + iu;
-        const b = a + 1;
-        const c = a + cols;
-        const dd = c + 1;
-        indices.push(a, c, b, b, c, dd);
+    surface(false, segV, 1);
+    surface(true, Math.min(height > 1.4 ? 4 : 2, segV), stride);
+    // 瓦当从左右两个底角分别封到瓦峰，翘角再陡也不翻面。
+    for (let i = 0; i < n; i += stride) {
+      const left = point(i, 1, true, true), right = point(i + stride, 1, true, true);
+      const mid = Math.floor(stride / 2);
+      let prev = point(i, 1, false, true);
+      for (let j = 0; j <= stride; j++) {
+        if (j) {
+          const top = point(i + j, 1, false, true);
+          indices.push(j <= mid ? left : right, top, prev);
+          prev = top;
+        }
+        if (j === mid) indices.push(left, right, prev);
       }
     }
-    base += rows * cols;
   }
-  // 前后坡
-  face([-rw, 0], [rw, 0], [-w, d], [w, d], false);
-  face([rw, 0], [-rw, 0], [w, -d], [-w, -d], false);
-  // 左右坡
-  face([-rw, 0], [-rw, 0], [-w, -d], [-w, d], false);
-  face([rw, 0], [rw, 0], [w, d], [w, -d], false);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
@@ -631,30 +646,39 @@ export function hipRoofGeometry(width, depth, height, {
   return geo;
 }
 
-/** 给屋顶加屋脊与翘角（并入静态） */
-export function addRoofDetails(group, width, depth, height, material, { ridgeRatio = 0.42, upturn = 0.45, finial = null } = {}) {
-  const w = width / 2, d = depth / 2;
-  const rw = w * ridgeRatio;
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(rw * 2 + 0.5, 0.26, 0.34), material);
-  ridge.position.y = height + 0.1;
+/** 四坡庑殿顶，原点在檐口平面中心。 */
+export function hipRoofGeometry(width, depth, height, options = {}) {
+  const w = width / 2, d = depth / 2, r = w * (options.ridgeRatio ?? 0.42);
+  return pitchedRoof([[-r, 0], [r, 0], [r, 0], [-r, 0]],
+    [[-w, d], [w, d], [w, -d], [-w, -d]], height, options);
+}
+
+/** 八角攒尖顶或腰檐；内圈埋入上层塔身，正面朝 +Z。半径量到角柱。 */
+export function octagonalRoofGeometry(radius, innerRadius, height, options = {}) {
+  const ring = (r) => Array.from({ length: 8 }, (_, i) => {
+    const a = (i - 0.5) * Math.PI / 4;
+    return [Math.sin(a) * r, Math.cos(a) * r];
+  });
+  return pitchedRoof(ring(innerRadius), ring(radius), height, options);
+}
+
+/** 正脊压瓦与两端上弯的短吻。 */
+export function addRoofDetails(group, width, depth, height, material, { ridgeRatio = 0.42, finial = null } = {}) {
+  const rw = width / 2 * ridgeRatio;
+  const scale = Math.min(1, depth / 2);
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(rw * 2 + 0.15, 0.15 * scale, 0.21 * scale), material);
+  ridge.position.y = height + 0.045 * scale;
   group.add(ridge);
-  // 两端脊饰（鸱吻/翘尖）
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.075 * scale, 0.075 * scale, rw * 2 + 0.22, 8), material);
+  crown.rotation.z = Math.PI / 2;
+  crown.position.y = height + 0.12 * scale;
+  group.add(crown);
   for (const s of [-1, 1]) {
-    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.75, 6), material);
-    horn.position.set(s * (rw + 0.25), height + 0.42, 0);
-    horn.rotation.z = s * -0.5;
-    group.add(horn);
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), material);
-    tip.position.set(s * (rw + 0.42), height + 0.7, 0);
-    group.add(tip);
-  }
-  // 四角翘檐尖
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const c = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 5), material);
-    c.position.set(sx * w * 0.98, upturn * 0.95 + 0.2, sz * d * 0.98);
-    c.rotation.z = sx * 0.75;
-    c.rotation.x = -sz * 0.55;
-    group.add(c);
+    const end = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.34, 0.18), material);
+    end.scale.setScalar(scale);
+    end.position.set(s * (rw + 0.09 * scale), height + 0.16 * scale, 0);
+    end.rotation.z = -s * 0.45;
+    group.add(end);
   }
   if (finial) {
     const f = new THREE.Mesh(finial.geo || new THREE.SphereGeometry(0.24, 10, 8), finial.mat || material);

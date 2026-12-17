@@ -1,0 +1,16 @@
+Photographic surface and sky sources for the Five Islands
+
+The original downloadable assets below are from Poly Haven (https://polyhaven.com/license), released under CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/). No site previews or thumbnails are included.
+
+sand    — Damp Beach Sand, Dimitrios Savva — https://polyhaven.com/a/damp_beach_sand
+grass   — Leafy Grass, Charlotte Baglioni — https://polyhaven.com/a/leafy_grass
+rock    — Rock Face 03, Dario Barresi and Rico Cilliers — https://polyhaven.com/a/rock_face_03
+bark    — Bark Brown 01, Rob Tuytel — https://polyhaven.com/a/bark_brown_01
+wood    — Brown Planks 03, Rob Tuytel — https://polyhaven.com/a/brown_planks_03
+stone   — Stone Wall 02, Charlotte Baglioni and Dario Barresi — https://polyhaven.com/a/stone_wall_02
+paving  — Cobblestone Floor 08, Rob Tuytel — https://polyhaven.com/a/cobblestone_floor_08
+metal   — Metal Plate 02, Rob Tuytel — https://polyhaven.com/a/metal_plate_02
+fabric  — Rough Linen, colormass and Rico Cilliers — https://polyhaven.com/a/rough_linen
+clouds  — Kloofendal 48d Partly Cloudy (Pure Sky), Greg Zaal and Jarod Guest — https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+
+Derivatives: color-balanced albedo; packed OpenGL normal X/Y and roughness in R/G/B (-nr); resized to 512 or 1024 pixels; sky cropped to the upper hemisphere, aligned to solar azimuth, exposure compressed and converted from RGBE. Distributed locally as WebP.

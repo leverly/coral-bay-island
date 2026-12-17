@@ -3,149 +3,140 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TAU } from '../../../config.js';
 import { heightAt, coastEdge, radialT } from '../terrain.js';
 import { createRng } from '../../../shared/core/rng.js';
-import { toon } from '../../../shared/core/materials.js';
+import { applySurface } from '../../../shared/core/realMaterials.js';
 import { LAYOUT } from '../layout.js';
-import { samplePath } from '../../../shared/core/pathBuilder.js';
 import { zoneIdAt } from '../zoneMap.js';
 
 /* ------------------------------------------------------------------ */
 /*  棕榈树：弯曲树干（带环纹）+ 棕榈叶，支持共享几何的 InstancedMesh   */
 /* ------------------------------------------------------------------ */
 
-function buildPalmGeometry(seed) {
-  const rng = createRng(seed);
-  const trunkParts = [];
-  const leafParts = [];
-  const nutParts = [];
-  const heartParts = [];
-
-  // 树干：由多个略微错位的短节组成，节间有一圈圈叶痕环（更接近真实棕榈）
-  const segs = 12;
-  const totalH = 5.4;
-  const lean = rng.range(0.35, 0.9);
-  const leanAng = rng() * TAU;
-  const baseR = rng.range(0.24, 0.28);
-  const topR = 0.1;
-  const bendAt = (t) => Math.pow(t, 1.9) * lean;
-  for (let i = 0; i < segs; i++) {
-    const t0 = i / segs, t1 = (i + 1) / segs;
-    const r0 = baseR + (topR - baseR) * t0;
-    const r1 = baseR + (topR - baseR) * t1;
-    const h = totalH / segs;
-    // 每节略微外鼓 → 形成环状节纹；下粗上细
-    const bulge = 1 + (i % 2 === 0 ? 0.075 : -0.03);
-    const g = new THREE.CylinderGeometry(r1 * bulge, r0 * bulge, h + 0.02, 9, 1);
-    g.translate(0, t0 * totalH + h / 2, 0);
-    g.translate(Math.cos(leanAng) * bendAt(t0 + 1 / segs / 2), 0, Math.sin(leanAng) * bendAt(t0 + 1 / segs / 2));
-    trunkParts.push(g);
-  }
-  // 树冠下方的绿色冠鞘（crownshaft）：过渡到叶冠
-  {
-    const gs = new THREE.CylinderGeometry(topR * 0.75, topR * 1.5, 0.62, 9, 1);
-    gs.translate(Math.cos(leanAng) * bendAt(1), totalH - 0.18, Math.sin(leanAng) * bendAt(1));
-    heartParts.push(gs);
-  }
-  const trunk = mergeGeometries(trunkParts, false);
-  const heart = mergeGeometries(heartParts, false);
-
-  // 树冠中心（弯曲顶端）
-  const crownX = Math.cos(leanAng) * lean;
-  const crownZ = Math.sin(leanAng) * lean;
-
-  // 棕榈叶：两层羽状叶，叶缘带锯齿缺口模拟羽片
-  const layers = [
-    { count: 7, lenMin: 2.7, lenMax: 3.5, liftMin: 1.15, liftMax: 1.55, droopMin: 1.35, droopMax: 1.85, aOff: 0 },
-    { count: 6, lenMin: 2.2, lenMax: 2.9, liftMin: 0.55, liftMax: 0.95, droopMin: 1.7, droopMax: 2.25, aOff: 0.4 },
+// 将风权重存入 uv.x：叶柄锁在冠心，叶尖和羽片末端摆幅最大。
+function buildFronds(rng, crown) {
+  const positions = [], colors = [], uv = [], indices = [];
+  const tiers = [
+    // 叶数、水平伸展、起拱斜率、末端高差、色调
+    [4, 1.85, 3.45, 1.12, '#839447'],
+    [7, 3.05, 2.75, -0.45, '#527738'],
+    [5, 2.42, 1.02, -1.82, '#466539'],
   ];
-  for (const layer of layers) {
-    for (let f = 0; f < layer.count; f++) {
-      const a = (f / layer.count) * TAU + layer.aOff + rng.range(-0.18, 0.18);
-      const len = rng.range(layer.lenMin, layer.lenMax);
-      const lift = rng.range(layer.liftMin, layer.liftMax);
-      const droop = rng.range(layer.droopMin, layer.droopMax);
-      const seg = 9;
-      const verts = [];
-      const idx = [];
-      const cosA = Math.cos(a), sinA = Math.sin(a);
-      const px = -sinA, pz = cosA; // 横向
-      for (let s = 0; s <= seg; s++) {
-        const t = s / seg;
-        // 叶片宽度轮廓：中段最宽，首尾收尖；用平滑曲线避免叶缘出现机械锯齿
-        const w = 0.66 * Math.sin(Math.PI * Math.pow(t, 0.68)) + 0.025;
-        // 叶脉曲线：向上拱起后明显下垂
-        const y = lift * t - droop * t * t * 1.5;
-        const r = len * t;
-        const cx = cosA * r, cz = sinA * r;
-        // 中脉略高，两侧羽片向下折出 V 形剖面的立体感
-        const fold = w * 0.34;
-        verts.push(cx + px * w, y - fold, cz + pz * w);
-        verts.push(cx, y + 0.02, cz);
-        verts.push(cx - px * w, y - fold, cz - pz * w);
-        if (s < seg) {
-          const o = s * 3;
-          idx.push(o, o + 3, o + 1, o + 1, o + 3, o + 4);
-          idx.push(o + 1, o + 4, o + 2, o + 2, o + 4, o + 5);
+  for (const [count, reach, rise, end, tone] of tiers) {
+    const offset = rng() * TAU;
+    for (let i = 0; i < count; i++) {
+      const a = offset + TAU * i / count + rng.range(-0.2, 0.2);
+      const dx = Math.cos(a), dz = Math.sin(a);
+      const len = reach * rng.range(0.88, 1.13);
+      const lift = rise * rng.range(0.82, 1.16);
+      const fall = lift - end + rng.range(-0.35, 0.35);
+      const twist = rng.range(-0.38, 0.38);
+      const shade = new THREE.Color(tone).multiplyScalar(rng.range(0.77, 1.2));
+      const spine = new THREE.Color('#a49d51');
+      const steps = Math.round(len * 5.1);
+      // 叶轴局部坐标：t 沿弧长方向，across 横向，sweep 为羽片前掠量。
+      function vertex(t, across, sweep, drop, color, value) {
+        const run = len * t + sweep;
+        // 相邻叶轴采样点间线性插值，保证羽片根部与叶轴贴合。
+        const segment = t * steps, fraction = segment - Math.floor(segment);
+        const curve = t * t + fraction * (1 - fraction) / (steps * steps);
+        const side = across + twist * curve;
+        const y = lift * t - fall * curve + across * twist - drop;
+        positions.push(crown.x + dx * run - dz * side, crown.y + y, crown.z + dz * run + dx * side);
+        colors.push(color.r * value, color.g * value, color.b * value);
+        uv.push(curve + Math.max(0, Math.abs(across) - 0.055) * 0.45, across);
+        return positions.length / 3 - 1;
+      }
+      for (let j = 0; j <= steps; j++) {
+        const t = j / steps, w = 0.054 - 0.045 * t;
+        const k = vertex(t, -w, 0, 0, spine, 0.65);
+        vertex(t, w, 0, 0, spine, 0.92);
+        if (j) indices.push(k - 2, k - 1, k, k, k - 1, k + 1);
+      }
+      for (let j = 1; j < steps; j++) {
+        const t = (j + 0.5) / steps;
+        for (const s of [-1, 1]) {
+          const width = rng.range(0.31, 0.45) / steps;
+          const base = t + rng.range(-0.045, 0.045) / steps;
+          const span = Math.sin(Math.PI * Math.pow(t, 0.83)) ** 0.65;
+          const reach = s * span * rng.range(0.47, 0.65);
+          const sweep = 0.18 + span * rng.range(0.19, 0.33);
+          const bend = span * rng.range(0.25, 0.56) + 0.09 * t;
+          const hue = rng.range(0.77, 1.19);
+          // 两段折弯的独立羽片，叶缘留出透光的楔形间隙。
+          const v = vertex(base - width, 0, 0, 0, shade, hue * 0.64);
+          vertex(base + width, 0, 0, 0, shade, hue * 0.8);
+          vertex(base - width, reach * 0.6, sweep * 0.5, bend * 0.22, shade, hue);
+          vertex(base + width, reach * 0.6, sweep * 0.5, bend * 0.22, shade, hue * 1.17);
+          vertex(base, reach, sweep, bend, shade, hue * 1.24);
+          indices.push(v, v + 1, v + 2, v + 2, v + 1, v + 3, v + 2, v + 3, v + 4);
         }
       }
-      const fg = new THREE.BufferGeometry();
-      fg.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-      fg.setIndex(idx);
-      fg.computeVertexNormals();
-      fg.translate(crownX, totalH - 0.05, crownZ);
-      leafParts.push(fg);
     }
   }
-  const leaves = mergeGeometries(leafParts, false);
-
-  // 椰子（一簇 5 颗，带小果柄）
-  const nutGeoBase = new THREE.SphereGeometry(0.16, 8, 6);
-  for (let n = 0; n < 5; n++) {
-    const a = (n / 5) * TAU + 0.4;
-    const g = nutGeoBase.clone();
-    g.scale(1, 1.12, 1);
-    g.translate(crownX + Math.cos(a) * 0.3, totalH - 0.42, crownZ + Math.sin(a) * 0.3);
-    nutParts.push(g);
-  }
-  const nuts = mergeGeometries(nutParts, false);
-
-  return { trunk, leaves, nuts, heart, height: totalH, crownX, crownZ };
+  return foliageGeometry(positions, colors, indices).setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
 }
+
+function foliageGeometry(positions, colors, indices) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildPalmGeometry(seed) {
+  const rng = createRng(seed);
+  const h = rng.range(5.1, 5.85), lean = rng.range(0.58, 1.24), a = rng() * TAU;
+  const crown = new THREE.Vector3(Math.cos(a) * lean, h, Math.sin(a) * lean);
+  // 连续环网：基部根张，向上渐细，顶段向光回正。每隔两环压出浅叶痕。
+  const rows = 26;
+  const trunk = new THREE.CylinderGeometry(1, 1, 1, 11, rows, true);
+  const { position, uv } = trunk.attributes;
+  const tint = [];
+  for (let i = 0; i < position.count; i++) {
+    const u = uv.getX(i), t = uv.getY(i), angle = u * TAU;
+    const scar = Math.round(t * rows) % 2;
+    const r = (0.191 - 0.078 * t + 0.096 * Math.exp(-t * 14) + scar * 0.008) * (1 + 0.023 * Math.cos(angle * 5 + t * 4));
+    const bend = t * t * (2.35 - 1.35 * t);
+    const y = t * h + Math.sin(angle * 2 + t * 10) * 0.016;
+    position.setXYZ(i, crown.x * bend + r * position.getX(i), y, crown.z * bend + r * position.getZ(i));
+    const v = (scar ? 1 : 0.76) * (0.68 + Math.min(1, t * 6) * 0.32);
+    tint.push(v, v, v);
+  }
+  trunk.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
+  trunk.computeVertexNormals();
+  const leaves = buildFronds(rng, crown);
+  const fruits = [];
+  function addPart(geo, color) {
+    const rgb = new THREE.Color(color);
+    const attr = new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3);
+    for (let i = 0; i < attr.count; i++) attr.setXYZ(i, rgb.r, rgb.g, rgb.b);
+    fruits.push(geo.setAttribute('color', attr));
+  }
+  addPart(new THREE.CylinderGeometry(0.15, 0.175, 0.5, 10).translate(crown.x, h - 0.16, crown.z), '#746b39');
+  for (let n = 0; n < 5; n++) {
+    const angle = n * TAU / 5;
+    const nut = new THREE.SphereGeometry(0.14, 7, 4).scale(1, 1.28, 1);
+    nut.translate(crown.x + Math.cos(angle) * 0.25, h - rng.range(0.19, 0.37), crown.z + Math.sin(angle) * 0.25);
+    addPart(nut, rng.pick(['#7d773a', '#88713c', '#675531']));
+  }
+  return { trunk, leaves, nuts: mergeGeometries(fruits, false) };
+}
+
+// 变体几何跨区域共享；实例矩阵、包围球和风动时间仍由区域持有。
+const palmSeeds = [11, 29, 47];
+const palmVariants = [];
 
 export function createPalms({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'palms';
   const rng = createRng(2024);
-
-  // 3 种树形变体
-  const variants = [
-    buildPalmGeometry(11),
-    buildPalmGeometry(29),
-    buildPalmGeometry(47),
-  ];
-
-  const trunkMat = toon('#a9784f', { roughness: 0.9 });
-  const trunkTopMat = toon('#8f623d', { roughness: 0.92 });
-  // 棕榈叶：带一点透光感（低强度暖色 emissive）与高光，逆光下不再是一整块死绿
-  const leafMat = new THREE.MeshStandardMaterial({
-    color: '#48b45c',
-    roughness: 0.62,
-    metalness: 0.0,
-    emissive: '#2f6a1e',
-    emissiveIntensity: 0.35,
-    side: THREE.DoubleSide,
-    flatShading: false,
-  });
-  const leafMat2 = new THREE.MeshStandardMaterial({
-    color: '#6ccb6a',
-    roughness: 0.66,
-    metalness: 0.0,
-    emissive: '#3d7a24',
-    emissiveIntensity: 0.32,
-    side: THREE.DoubleSide,
-  });
-  // 叶片轻摆（共享时间 uniform，顶点级风动）
+  const trunkMat = applySurface(new THREE.MeshStandardMaterial({ color: '#998268', roughness: 0.91, vertexColors: true }), 'bark', { repeat: [1, 5], strength: 0.8 });
+  const nutMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 });
+  const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.73, side: THREE.DoubleSide });
   const windUniform = { value: 0 };
-  const coatLeaf = (mat) => {
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+  for (const mat of [leafMat, depth]) {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uLeafWind = windUniform;
       shader.vertexShader = shader.vertexShader.replace(
@@ -155,19 +146,16 @@ export function createPalms({ zone = null } = {}) {
         '#include <begin_vertex>',
         `#include <begin_vertex>
          #ifdef USE_INSTANCING
-           float leafH = clamp((position.y - 3.4) * 0.38, 0.0, 1.0);
-           float ph = instanceMatrix[3].x * 0.35 + instanceMatrix[3].z * 0.27;
-           transformed.x += sin(uLeafWind * 1.4 + ph + leafH * 5.0) * 0.09 * leafH;
-           transformed.z += cos(uLeafWind * 1.1 + ph * 1.3 + leafH * 4.0) * 0.07 * leafH;
+           float w = uv.x;
+           float ph = dot(instanceMatrix[3].xz, vec2(0.35, 0.27)) + position.x * 0.72 + position.z * 0.45;
+           transformed.x += sin(uLeafWind * 1.4 + ph) * 0.12 * w;
+           transformed.y += sin(uLeafWind * 1.9 + ph + w * 3.0) * 0.08 * w;
+           transformed.z += cos(uLeafWind * 1.1 + ph * 1.3) * 0.08 * w;
          #endif`
       );
     };
     mat.customProgramCacheKey = () => 'palm-leaf-wind';
-  };
-  coatLeaf(leafMat);
-  coatLeaf(leafMat2);
-  const nutMat = toon('#6d4a2f', { roughness: 0.8 });
-  const heartMat = toon('#7aa63f', { roughness: 0.85 });
+  }
 
   // 布置：沿着海滩内缘 + 园区内点缀 + 广场装饰
   const spots = [];
@@ -241,16 +229,17 @@ export function createPalms({ zone = null } = {}) {
   const zoneSpots = zone ? spots.filter((s) => zoneIdAt(s.x, s.z) === zone) : spots;
 
   // 用 InstancedMesh 渲染三种变体
-  for (let v = 0; v < variants.length; v++) {
+  for (let v = 0; v < palmSeeds.length; v++) {
     const varSpots = zoneSpots.filter((s) => s.v === v);
     if (!varSpots.length) continue;
-    const { trunk, leaves, nuts, heart, height } = variants[v];
+    palmVariants[v] ??= buildPalmGeometry(palmSeeds[v]);
+    const { trunk, leaves, nuts } = palmVariants[v];
 
     const trunkIM = new THREE.InstancedMesh(trunk, trunkMat, varSpots.length);
-    const leafIM = new THREE.InstancedMesh(leaves, v % 2 === 0 ? leafMat : leafMat2, varSpots.length);
+    const leafIM = new THREE.InstancedMesh(leaves, leafMat, varSpots.length);
     const nutIM = new THREE.InstancedMesh(nuts, nutMat, varSpots.length);
-    const heartIM = new THREE.InstancedMesh(heart, heartMat, varSpots.length);
-    trunkIM.castShadow = leafIM.castShadow = nutIM.castShadow = heartIM.castShadow = true;
+    leafIM.customDepthMaterial = depth;
+    trunkIM.castShadow = leafIM.castShadow = nutIM.castShadow = true;
     trunkIM.receiveShadow = true;
     leafIM.receiveShadow = false;
     const dummy = new THREE.Object3D();
@@ -264,17 +253,12 @@ export function createPalms({ zone = null } = {}) {
       trunkIM.setMatrixAt(i, dummy.matrix);
       leafIM.setMatrixAt(i, dummy.matrix);
       nutIM.setMatrixAt(i, dummy.matrix);
-      heartIM.setMatrixAt(i, dummy.matrix);
+      leafIM.setColorAt(i, new THREE.Color().setRGB(0.88 + 0.12 * Math.sin(s.x), 0.94 + 0.06 * Math.cos(s.z), 0.9));
     });
-    trunkIM.instanceMatrix.needsUpdate = true;
-    leafIM.instanceMatrix.needsUpdate = true;
-    nutIM.instanceMatrix.needsUpdate = true;
-    heartIM.instanceMatrix.needsUpdate = true;
-    trunkIM.frustumCulled = false;
-    leafIM.frustumCulled = false;
-    nutIM.frustumCulled = false;
-    heartIM.frustumCulled = false;
-    group.add(trunkIM, leafIM, nutIM, heartIM);
+    // 静态实例可按区裁剪；留出风动余量。
+    leafIM.computeBoundingSphere();
+    leafIM.boundingSphere.radius += 0.25;
+    group.add(trunkIM, leafIM, nutIM);
   }
 
   // 记录树的位置用于其他物体避让
@@ -334,87 +318,140 @@ export function isReservedZone(x, z, margin = 1.5) {
 /*  灌木、花丛、岩石等低矮植被（InstancedMesh）                          */
 /* ------------------------------------------------------------------ */
 
+// 同一株灌木由不同高度的斜生枝组成，叶片沿枝条交错展开。
+export function shrubGeometry(seed, branches = 12) {
+  const rng = createRng(seed);
+  const pos = [], col = [], idx = [];
+  const stem = new THREE.Color('#594b30');
+  function vertex(x, y, z, color, v) {
+    pos.push(x, y, z);
+    col.push(color.r * v, color.g * v, color.b * v);
+    return pos.length / 3 - 1;
+  }
+  for (let j = 0; j < branches; j++) {
+    const a = j * 2.4, dx = Math.cos(a), dz = Math.sin(a);
+    const reach = Math.sqrt((j + 0.5) / branches) * rng.range(0.57, 0.81);
+    const h = 1.15 - 0.83 * reach + rng.range(-0.14, 0.15);
+    const k = vertex(-dz * 0.023, -0.55, dx * 0.023, stem, 0.55);
+    vertex(dz * 0.023, -0.55, -dx * 0.023, stem, 0.6);
+    vertex(dx * reach, h - 0.48, dz * reach, stem, 1);
+    idx.push(k, k + 1, k + 2);
+    for (let n = 0; n < 7; n++) {
+      const t = 0.35 + 0.105 * n;
+      const x = dx * reach * t, z = dz * reach * t, y = (h + 0.07) * t - 0.55;
+      const dir = a + (n % 2 ? 1 : -1) * rng.range(0.3, 1.6);
+      const ux = Math.cos(dir), uz = Math.sin(dir);
+      const l = rng.range(0.26, 0.48), w = l * rng.range(0.3, 0.41);
+      const rise = rng.range(0.08, 0.26) * t;
+      const color = new THREE.Color(rng.pick(['#355634', '#476638', '#63803f', '#547546']));
+      const v = 0.5 + t * 0.58;
+      const m = vertex(x, y, z, color, v * 0.47);
+      const cx = x + ux * l * 0.56, cz = z + uz * l * 0.56;
+      vertex(cx - uz * w, y + rise, cz + ux * w, color, v);
+      vertex(cx, y + rise + w * 0.37, cz, color, v * 1.24);
+      vertex(cx + uz * w, y + rise, cz - ux * w, color, v * 0.88);
+      vertex(x + ux * l, y + rise * 0.92 - 0.035, z + uz * l, color, v * 1.19);
+      idx.push(m, m + 1, m + 2, m, m + 2, m + 3, m + 2, m + 1, m + 4, m + 3, m + 2, m + 4);
+    }
+  }
+  return foliageGeometry(pos, col, idx);
+}
+
+export function flowerGeometry() {
+  const pos = [-0.006, -0.4, 0, 0.006, -0.4, 0, 0, 0, 0];
+  const col = [0.12, 0.26, 0.06, 0.12, 0.26, 0.06, 0.38, 0.42, 0.08];
+  const idx = [0, 1, 2];
+  for (let n = 0; n < 5; n++) {
+    const a = n * TAU / 5, dx = Math.cos(a), dz = Math.sin(a);
+    const k = pos.length / 3;
+    pos.push(0, 0, 0, dx * 0.055 - dz * 0.034, 0.02, dz * 0.055 + dx * 0.034,
+      dx * 0.098, 0.036, dz * 0.098, dx * 0.055 + dz * 0.034, 0.02, dz * 0.055 - dx * 0.034);
+    col.push(0.87, 0.42, 0.03, 0.83, 0.8, 0.72, 1, 1, 0.97, 0.92, 0.9, 0.84);
+    idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  }
+  return foliageGeometry(pos, col, idx);
+}
+
+// 连续扰动保持相邻三角形咬合，切去两片顶面并压暗受潮的下缘。
+export function rockGeometry(phase, detail = 1) {
+  const geo = new THREE.IcosahedronGeometry(1, detail);
+  const { position, uv } = geo.attributes;
+  const colors = [];
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    const r = 1 + 0.11 * Math.sin(5 * x + 3 * z + phase) + 0.08 * Math.cos(y * 7 - 4 * z + phase);
+    const top = Math.min(y * r, 0.63 + x * 0.27 - z * 0.12, 0.78 - x * 0.42);
+    position.setXYZ(i, x * r + 0.18 * y, top, z * r - 0.15 * x);
+    const v = 0.47 + 0.52 * THREE.MathUtils.smoothstep(top, -0.24, 0.52);
+    colors.push(v, v, 0.92 * v + 0.03);
+    uv.setXY(i, uv.getX(i) * 2, uv.getY(i));
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function createShrubsAndRocks({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'shrubbery';
   const rng = createRng(404);
   const dummy = new THREE.Object3D();
-
-  // 灌木：三团小圆冠拼成一簇，比单个球体更自然
-  const bushGeo = (() => {
-    const a = new THREE.IcosahedronGeometry(0.78, 1).scale(1, 0.82, 1);
-    const b = new THREE.IcosahedronGeometry(0.58, 1).translate(0.55, -0.08, 0.18);
-    const c = new THREE.IcosahedronGeometry(0.52, 1).translate(-0.42, -0.12, -0.36);
-    const g = mergeGeometries([a, b, c], false);
-    a.dispose(); b.dispose(); c.dispose();
-    return g;
-  })();
-  const bushIM = new THREE.InstancedMesh(bushGeo, new THREE.MeshStandardMaterial({ color: '#4caf50', roughness: 0.95, flatShading: true }), 420);
-  // 花丛
-  const flowerGeo = new THREE.SphereGeometry(0.12, 8, 6);
-  const FLOWER_CAP = 120;
-  const flowerColors = ['#ff6b8b', '#ffd166', '#ff8a5b', '#ffffff', '#c58bff', '#ff5e5e', '#ffb3d1'];
-  const flowerIMs = flowerColors.map((c) => ({
-    im: new THREE.InstancedMesh(flowerGeo, new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, emissive: c, emissiveIntensity: 0.15 }), 120),
-    n: 0,
-  }));
-  // 岩石：细分一层的二十面体，带更多切面
-  const rockGeo = new THREE.IcosahedronGeometry(1, 1);
-  const rockIM = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: '#98999e', roughness: 0.95, flatShading: true }), 180);
-
-  let bushN = 0, rockN = 0;
-  const tryPlace = (minT, maxT, count) => {
-    for (let i = 0; i < count; i++) {
-      const a = rng() * TAU;
-      const r = rng.range(4, 52);
-      const x = Math.cos(a) * r, z = Math.sin(a) * r;
-      const h = heightAt(x, z);
-      if (h < 0.7) continue;
-      if (zone && zoneIdAt(x, z) !== zone) continue;
-      if (isReservedZone(x, z, 1.4)) continue;
-      if (distToPolyline(x, z, LAYOUT.mainPath) < 4.2) continue;
-      const which = rng.int(0, 2);
-      if (which === 0 && bushN < 420) {
-        const s = rng.range(0.42, 0.85);
-        dummy.position.set(x, h + s * 0.35, z);
-        dummy.rotation.set(rng.range(-0.2, 0.2), rng() * TAU, rng.range(-0.2, 0.2));
-        dummy.scale.set(s * rng.range(0.9, 1.3), s * rng.range(0.6, 0.85), s * rng.range(0.9, 1.3));
+  const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.86 });
+  const bushIM = new THREE.InstancedMesh(shrubGeometry(21), leafMat, 420);
+  const flowerIM = new THREE.InstancedMesh(flowerGeometry(), leafMat, 840);
+  const flowerColors = ['#cc795c', '#f2c563', '#d69061', '#fffae4', '#c19ab8', '#bf6649', '#e4a6a2'].map(c => new THREE.Color(c));
+  const rockMat = applySurface(new THREE.MeshStandardMaterial({ color: '#a09e93', vertexColors: true, roughness: 0.93 }), 'rock', { repeat: [1.25, 1.25], strength: 0.8 });
+  const rockIM = new THREE.InstancedMesh(rockGeometry(2), rockMat, 180);
+  let bushN = 0, rockN = 0, flowerN = 0;
+  for (let i = 0; i < 2200; i++) {
+    const a = rng() * TAU;
+    const r = rng.range(4, 52);
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const h = heightAt(x, z);
+    if (h < 0.7) continue;
+    if (zone && zoneIdAt(x, z) !== zone) continue;
+    if (isReservedZone(x, z, 1.4)) continue;
+    if (distToPolyline(x, z, LAYOUT.mainPath) < 4.2) continue;
+    const which = rng.int(0, 2);
+    if (which === 0 && bushN < 420) {
+      const s = rng.range(0.42, 0.85);
+      dummy.position.set(x, h + s * 0.35, z);
+      dummy.rotation.set(rng.range(-0.2, 0.2), rng() * TAU, rng.range(-0.2, 0.2));
+      dummy.scale.set(s * rng.range(0.9, 1.3), s * rng.range(0.6, 0.85), s * rng.range(0.9, 1.3));
+      dummy.updateMatrix();
+      bushIM.setColorAt(bushN, new THREE.Color().setRGB(0.88 + 0.17 * Math.cos(z), 0.96 + 0.15 * Math.sin(x), 0.92));
+      bushIM.setMatrixAt(bushN++, dummy.matrix);
+    } else if (which === 1) {
+      // 花丛：3-5 朵一簇
+      const k = rng.int(3, 5);
+      for (let f = 0; f < k; f++) {
+        if (flowerN >= flowerIM.instanceMatrix.count) break;
+        const color = rng.pick(flowerColors);
+        const fx = x + rng.range(-0.3, 0.3), fz = z + rng.range(-0.3, 0.3);
+        dummy.position.set(fx, heightAt(fx, fz) + rng.range(0.1, 0.3), fz);
+        dummy.rotation.set(0.22 * Math.sin(fz), fx * 3, 0.26 * Math.cos(fx));
+        dummy.scale.setScalar(rng.range(0.8, 1.4));
         dummy.updateMatrix();
-        bushIM.setMatrixAt(bushN++, dummy.matrix);
-      } else if (which === 1) {
-        // 花丛：3-5 朵一簇
-        const k = rng.int(3, 5);
-        for (let f = 0; f < k; f++) {
-          const fi = flowerIMs[rng.int(0, flowerIMs.length - 1)];
-          if (fi.n >= 120) continue;
-          const fx = x + rng.range(-0.3, 0.3), fz = z + rng.range(-0.3, 0.3);
-          dummy.position.set(fx, heightAt(fx, fz) + rng.range(0.1, 0.3), fz);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.setScalar(rng.range(0.8, 1.4));
-          dummy.updateMatrix();
-          fi.im.setMatrixAt(fi.n++, dummy.matrix);
-        }
-      }
-      if (rockN < 180 && rng() < 0.28) {
-        const s = rng.range(0.35, 0.85);
-        dummy.position.set(x + rng.range(-1, 1), h + s * 0.25, z + rng.range(-1, 1));
-        dummy.rotation.set(rng() * TAU, rng() * TAU, rng() * TAU);
-        dummy.scale.set(s * rng.range(0.9, 1.5), s * rng.range(0.6, 0.95), s * rng.range(0.9, 1.4));
-        dummy.updateMatrix();
-        rockIM.setMatrixAt(rockN++, dummy.matrix);
+        flowerIM.setColorAt(flowerN, color);
+        flowerIM.setMatrixAt(flowerN++, dummy.matrix);
       }
     }
-  };
-  tryPlace(0, 0, 2200);
-
+    if (rockN < 180 && rng() < 0.28) {
+      const s = rng.range(0.35, 0.85);
+      const rx = x + rng.range(-1, 1), rz = z + rng.range(-1, 1);
+      dummy.position.set(rx, heightAt(rx, rz) + s * 0.08, rz);
+      dummy.rotation.set(rng.range(-0.28, 0.28), rng() * TAU, rng.range(-0.22, 0.22));
+      dummy.scale.set(s * rng.range(0.9, 1.5), s * rng.range(0.6, 0.95), s * rng.range(0.9, 1.4));
+      dummy.updateMatrix();
+      rockIM.setMatrixAt(rockN++, dummy.matrix);
+    }
+  }
   bushIM.count = bushN;
   rockIM.count = rockN;
+  flowerIM.count = flowerN;
   bushIM.castShadow = rockIM.castShadow = true;
   bushIM.receiveShadow = rockIM.receiveShadow = true;
-  for (const f of flowerIMs) { f.im.count = f.n; f.im.frustumCulled = false; }
-  bushIM.frustumCulled = rockIM.frustumCulled = false;
-  group.add(bushIM, rockIM);
-  for (const f of flowerIMs) if (f.n) group.add(f.im);
+  for (const im of [bushIM, rockIM, flowerIM]) if (im.count) group.add(im);
 
   // 海滩边的礁石群（浅水处）
   const beachRocks = [
@@ -450,23 +487,30 @@ export function createShrubsAndRocks({ zone = null } = {}) {
     ...shorelineRocks,
   ];
   const zoneRocks = zone ? allRocks.filter(([x, z]) => zoneIdAt(x, z) === zone) : allRocks;
-  const brIM = new THREE.InstancedMesh(
-    new THREE.DodecahedronGeometry(1, 1),
-    new THREE.MeshStandardMaterial({ color: '#8f959e', roughness: 0.95, flatShading: true }),
-    Math.max(1, zoneRocks.length)
-  );
-  zoneRocks.forEach(([x, z, s], i) => {
-    dummy.position.set(x, heightAt(x, z) + s * 0.3, z);
-    dummy.rotation.set(rng() * TAU, rng() * TAU, rng() * TAU);
-    dummy.scale.set(s * 1.3, s * 0.7, s * 1.1);
-    dummy.updateMatrix();
-    brIM.setMatrixAt(i, dummy.matrix);
-  });
-  brIM.count = zoneRocks.length;
-  brIM.castShadow = true;
-  brIM.receiveShadow = true;
-  brIM.frustumCulled = false;
-  if (zoneRocks.length) group.add(brIM);
+  if (zoneRocks.length) {
+    // 主礁旁沿同一岩层走向布置低矮碎块，共用一批实例。
+    const reef = new THREE.InstancedMesh(rockGeometry(4.2, 2), rockMat, zoneRocks.length * 5);
+    let n = 0;
+    for (const [x, z, s] of zoneRocks) {
+      const scatter = createRng(Math.round(x * 100 + z * 1157));
+      const yaw = Math.atan2(-z, x) + scatter.range(-0.65, 0.65);
+      const pieces = scatter.int(3, 5);
+      for (let i = 0; i < pieces; i++) {
+        const angle = yaw + i * 2.4, d = i ? s * scatter.range(0.88, 1.58) : 0;
+        const rx = x + d * Math.cos(angle), rz = z + d * Math.sin(angle);
+        const size = i ? s * scatter.range(0.19, 0.52) : s;
+        dummy.position.set(rx, heightAt(rx, rz) + size * 0.14, rz);
+        dummy.rotation.set(scatter.range(-0.2, 0.2), yaw + scatter.range(-0.45, 0.45), scatter.range(-0.21, 0.21));
+        dummy.scale.set(size * scatter.range(1.05, 1.42), size * scatter.range(0.56, 0.94), size * scatter.range(0.66, 0.96));
+        dummy.updateMatrix();
+        reef.setColorAt(n, new THREE.Color(scatter.pick(['#b1ada5', '#dbd2bd', '#b7b9b5', '#919696'])));
+        reef.setMatrixAt(n++, dummy.matrix);
+      }
+    }
+    reef.count = n;
+    reef.castShadow = reef.receiveShadow = true;
+    group.add(reef);
+  }
 
   return group;
 }

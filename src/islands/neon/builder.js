@@ -3,14 +3,15 @@ import { createMaglevWorld } from './extreme.js';
 import { maglevCurve, maglevPoint, MAGLEV_SCALE } from './sport.js';
 import { islandHeightAt } from '../../shared/world/fields.js';
 import {
-  createThemeTerrain, createThemeWater, createThemeSky, glowMat, makeLabelTexture,
+  createThemeTerrain, createThemeWater, createThemeSky, makeLabelTexture,
 } from '../../shared/island-kit/index.js';
 import { createRng } from '../../shared/core/rng.js';
 import {
-  M, uniqueMat, canvasTex, neonFacadeTexture, neonPanelTexture, plankTexture, groundPathTexture,
-  bakeStatic, ropeBetween, ticker, cylBetween,
+  M, uniqueMat, canvasTex, neonPanelTexture, bakeStatic, cylBetween,
 } from '../../shared/island-kit/kit.js';
-import { buildRibbon, samplePath } from '../../shared/core/pathBuilder.js';
+import { createSkyline } from './skyline.js';
+import { applySurface } from '../../shared/core/realMaterials.js';
+import { buildRibbon } from '../../shared/core/pathBuilder.js';
 import { starportGuide, relayPulse, gravityPod } from './experiences.js';
 
 /* ================================================================== */
@@ -31,7 +32,9 @@ export function buildNeon() {
   const CYAN = '#18d6e8';
   const MAGENTA = '#ff4fd8';
   const AMBER = '#ffd166';
-  const VIOLET = '#8f9cff';
+  const alloy = (color, repeat = [1, 1]) => applySurface(uniqueMat(color, { roughness: 0.39, metalness: 0.56 }), 'metal', { repeat, strength: 0.59 });
+  const darkMetal = alloy('#33455a'), lightMetal = alloy('#c5d2db');
+  const glass = uniqueMat('#7599ae', { roughness: 0.13, metalness: 0.23, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
 
   // ---------------- 地形 / 海 / 天 ----------------
   root.add(createThemeTerrain('neon'));
@@ -59,10 +62,6 @@ export function buildNeon() {
     R: 21.5,
     railY: 7.2, // 越过星港顶棚
   };
-  const avoidSpots = [
-    { x: P.starport.x, z: P.starport.z, r: 8.2 }, { x: P.relay.x, z: P.relay.z, r: 5.6 },
-    { x: P.tower.x, z: P.tower.z, r: 6.6 }, { x: P.spawn.x, z: P.spawn.z, r: 4.0 },
-  ];
 
   // ---------------- 发光步道（磁浮环道内外双环 + 四条射线） ----------------
   {
@@ -72,10 +71,10 @@ export function buildNeon() {
       t.needsUpdate = true;
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(1, 1);
-      return new THREE.MeshStandardMaterial({ map: t, roughness: 0.5, metalness: 0.35, emissive: '#0e3a4a', emissiveIntensity: 0.4 });
+      return new THREE.MeshStandardMaterial({ map: t, roughness: 0.5, metalness: 0.27 });
     };
-    const edgeCyan = new THREE.MeshStandardMaterial({ color: '#123246', roughness: 0.45, metalness: 0.4, emissive: CYAN, emissiveIntensity: 0.9 });
-    const edgePink = new THREE.MeshStandardMaterial({ color: '#3a1436', roughness: 0.45, metalness: 0.4, emissive: MAGENTA, emissiveIntensity: 0.8 });
+    const edgeCyan = new THREE.MeshStandardMaterial({ color: '#123246', roughness: 0.45, metalness: 0.4, emissive: CYAN, emissiveIntensity: 0.34 });
+    const edgePink = new THREE.MeshStandardMaterial({ color: '#3a1436', roughness: 0.45, metalness: 0.4, emissive: MAGENTA, emissiveIntensity: 0.33 });
     const yAt = (x, z) => Math.max(h(x, z), 0.2);
     const pg = new THREE.Group();
     pg.name = 'neon-paths';
@@ -186,7 +185,7 @@ export function buildNeon() {
     const loopCurve = maglevCurve(R, railY);
     maglev.curve = loopCurve;
     // 主轨体（深色金属）
-    const railMat = new THREE.MeshStandardMaterial({ color: '#263a52', roughness: 0.35, metalness: 0.7, emissive: '#0f4a66', emissiveIntensity: 0.35 });
+    const railMat = alloy('#425671', [28, 2]);
     const rail = new THREE.Mesh(new THREE.TubeGeometry(loopCurve, 160, 0.46, 10, true), railMat);
     rail.castShadow = true;
     root.add(rail);
@@ -227,7 +226,7 @@ export function buildNeon() {
     }
     deck.setFromPoints(triangles);
     deck.computeVertexNormals();
-    trackG.add(new THREE.Mesh(deck, railMat));
+    trackG.add(new THREE.Mesh(deck, M('#425671', { roughness: 0.47, metalness: 0.53 })));
     // 枕木（沿轨道分布的横梁）
     for (let i = 0; i < 72; i++) {
       const u = i / 72 + 0.5 / 72;
@@ -241,6 +240,7 @@ export function buildNeon() {
     bakeStatic(trackG);
     root.add(trackG);
     // 支柱（16 根避开四条射线，加宽底座与顶部斜臂）
+    const piers = new THREE.Group();
     for (let i = 0; i < 16; i++) {
       const a = ((i + 0.5) / 16) * Math.PI * 2;
       const x = Math.cos(a) * R, z = Math.sin(a) * R;
@@ -249,30 +249,30 @@ export function buildNeon() {
       pillar.position.set(x, gy, z);
       // 支柱以地面为原点，轨面是岛内绝对高；悬臂向外托住椭圆轨道。
       const armY = railY - gy - 0.54;
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.5, armY, 10), M('#22364e', { roughness: 0.4, metalness: 0.65 }));
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.5, armY, 10), lightMetal);
       shaft.position.y = armY / 2;
       shaft.castShadow = true;
       pillar.add(shaft);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, 0.5, 12), M('#1a2c42', { roughness: 0.5, metalness: 0.5 }));
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, 0.5, 12), darkMetal);
       base.position.y = 0.12;
       pillar.add(base);
       // 顶部横臂 + 灯环
       const offset = loopCurve.getPoint((i + 0.5) / 16).sub(pillar.position).setY(0);
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.7 + offset.length(), 0.26, 0.5), M('#2a4058', { roughness: 0.4, metalness: 0.6 }));
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.7 + offset.length(), 0.26, 0.5), darkMetal);
       arm.position.copy(offset).multiplyScalar(0.5).setY(armY);
       arm.rotation.y = Math.atan2(-offset.z, offset.x);
       pillar.add(arm);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.06, 5, 16), glowMatL);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = 1.5;
-      pillar.add(ring);
-      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 5, 16), glowMatR);
-      ring2.rotation.x = Math.PI / 2;
-      ring2.position.y = armY - 0.8;
-      pillar.add(ring2);
-      bakeStatic(pillar);
-      root.add(pillar);
+      if (offset.length() > 0.55) {
+        const knee = new THREE.Vector3(0, armY - 1.55, 0);
+        pillar.add(cylBetween(knee, offset.clone().setY(armY), 0.14, 0.19, darkMetal));
+      }
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.49, 0.32, 12), darkMetal);
+      sleeve.position.y = armY - 0.23;
+      pillar.add(sleeve);
+      piers.add(pillar);
     }
+    bakeStatic(piers);
+    root.add(piers);
     // 加速带（5 个，与模拟 boostPads 的 s 对齐：沿曲线放置）
     const padMat = uniqueMat('#ffffff', { emissive: MAGENTA, emissiveIntensity: 1.7, roughness: 0.3 });
     trackMats.pad = padMat;
@@ -313,7 +313,7 @@ export function buildNeon() {
       lintel.position.y = 4.75;
       gate.add(lintel);
       const signTex = makeLabelTexture('磁浮环道', { bg: '#0d1f33', fg: '#7ff4ff', sub: 'MAGLEV LOOP · 420 m', icon: '🏎', w: 640, h: 150, border: MAGENTA });
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.82), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.4, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.35 }));
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.82), new THREE.MeshStandardMaterial({ map: signTex, emissiveMap: signTex, roughness: 0.4, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.35 }));
       sign.position.set(0, 4.78, 0.22);
       gate.add(sign);
       const sign2 = sign.clone(); sign2.rotation.y = Math.PI; sign2.position.z = -0.22; gate.add(sign2);
@@ -323,107 +323,22 @@ export function buildNeon() {
   }
 
   // ---------------- 城市天际线（外环 + 内环塔楼群 + 霓虹招牌） ----------------
-  const towerBodies = [];
+  const shopFronts = [];
   {
-    const facadeDefs = [
-      { key: 'a', base: '#0c1a2c', line: '#1d3d5e', lit: ['#7ff4ff', '#5fd8ff', '#8fe0ff', '#ffe08a'], density: 0.55 },
-      { key: 'b', base: '#121a30', line: '#2a2f66', lit: ['#ff6ad8', '#c88aff', '#ffb0e8', '#ffe08a'], density: 0.5 },
-      { key: 'c', base: '#0e1c28', line: '#1d4a4e', lit: ['#69ffd8', '#7ff4ff', '#ffe08a', '#ff8ad8'], density: 0.58 },
-    ];
-    const facadeMats = facadeDefs.map((fd) => {
-      const tex = neonFacadeTexture(fd.key, fd);
-      return new THREE.MeshStandardMaterial({ map: tex, color: '#ffffff', roughness: 0.5, metalness: 0.35, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.72 });
-    });
-    const roofMat = M('#1a2b40', { roughness: 0.45, metalness: 0.6 });
-    const trimMats = [uniqueMat('#2a4058', { roughness: 0.4, metalness: 0.65, emissive: CYAN, emissiveIntensity: 0.55 }),
-      uniqueMat('#3a2a50', { roughness: 0.4, metalness: 0.6, emissive: MAGENTA, emissiveIntensity: 0.55 }),
-      uniqueMat('#3a3a26', { roughness: 0.4, metalness: 0.6, emissive: AMBER, emissiveIntensity: 0.5 })];
-    const beaconMats = [uniqueMat('#ffffff', { emissive: '#ff4a7a', emissiveIntensity: 1.9, roughness: 0.3 }),
-      uniqueMat('#ffffff', { emissive: CYAN, emissiveIntensity: 1.9, roughness: 0.3 }),
-      uniqueMat('#ffffff', { emissive: MAGENTA, emissiveIntensity: 1.7, roughness: 0.3 })];
+    const trimMats = [CYAN, MAGENTA, AMBER].map(color => uniqueMat(color, { emissive: color, emissiveIntensity: 0.42, roughness: 0.37 }));
+    const beaconMats = ['#ff4a7a', CYAN, MAGENTA].map(color => uniqueMat(color, { emissive: color, emissiveIntensity: 1.1 }));
     trackMats.beacons = beaconMats;
-
     const city = new THREE.Group();
+    city.name = 'neon-skyline';
+    const skyline = createSkyline(city, h, rng, trimMats, beaconMats);
     const colliders = [];
     const spokeAngles = [0.2, Math.PI / 2, Math.PI, -Math.PI / 2];
     const angDist = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
-    const addTower = (x, z, w, d, hgt, opts = {}) => {
-      const gy = h(x, z);
-      const yaw = opts.yaw ?? rng() * Math.PI * 2;
-      const g = new THREE.Group();
-      g.position.set(x, gy - 0.4, z);
-      g.rotation.y = yaw;
-      const z0 = 0.9;
-      // 裙楼
-      const podium = new THREE.Mesh(new THREE.BoxGeometry(w * 1.22, 1.4, d * 1.22), M('#16283c', { roughness: 0.5, metalness: 0.5, emissive: '#0a2a3a', emissiveIntensity: 0.3 }));
-      podium.position.y = 0.7;
-      podium.castShadow = true; podium.receiveShadow = true;
-      g.add(podium);
-      const bandM = trimMats[opts.trim ?? rng.int(0, 2)];
-      const band = new THREE.Mesh(new THREE.BoxGeometry(w * 1.24, 0.14, d * 1.24), bandM);
-      band.position.y = 1.42;
-      g.add(band);
-      // 主楼体（贴图立面）
-      const facMat = facadeMats[opts.facade ?? rng.int(0, 2)];
-      const mainH = hgt;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(w, mainH, d), facMat);
-      body.position.y = 1.4 + mainH / 2;
-      body.castShadow = true; body.receiveShadow = true;
-      g.add(body);
-      // 退台（向上收分的小塔）
-      let topY = 1.4 + mainH;
-      if (hgt > 7 && rng() > 0.3) {
-        const w2 = w * 0.62, d2 = d * 0.62, h2 = 1.6 + rng() * 2.6;
-        const upper = new THREE.Mesh(new THREE.BoxGeometry(w2, h2, d2), facMat);
-        upper.position.y = topY + h2 / 2;
-        upper.castShadow = true;
-        g.add(upper);
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(w2 + 0.1, 0.12, d2 + 0.1), bandM);
-        cap.position.y = topY + h2 + 0.06;
-        g.add(cap);
-        topY += h2;
-      }
-      // 屋顶平台与设备
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(w * 0.95, 0.16, d * 0.95), roofMat);
-      roof.position.y = topY + 0.08;
-      g.add(roof);
-      // 竖向导光条 / 天线 / 信号灯
-      if (rng() > 0.25) {
-        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 1.6 + rng() * 1.6, 6), roofMat);
-        mast.position.y = topY + 1.0;
-        g.add(mast);
-        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), beaconMats[opts.beacon ?? rng.int(0, 2)]);
-        beacon.position.y = mast.position.y + 0.95;
-        g.add(beacon);
-      }
-      // 侧面霓虹竖条
-      if (rng() > 0.45) {
-        for (const sx of [-1, 1]) {
-          const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, mainH * 0.78, 0.08), bandM);
-          strip.position.set(sx * (w / 2 + 0.02), 1.4 + mainH * 0.5, d / 2 + 0.02);
-          g.add(strip);
-        }
-      }
-      // 屋面广告牌（部分楼）
-      if (opts.billboard) {
-        const tex = makeLabelTexture(opts.billboard, { bg: opts.bbBg || '#0a1a2e', fg: opts.bbFg || '#7ff4ff', icon: opts.bbIcon || '◈', w: 512, h: 128, border: opts.bbBorder || CYAN });
-        const bb = new THREE.Group();
-        bb.position.set(0, topY + 0.9, d * 0.3);
-        for (const sx of [-0.85, 0.85]) {
-          const p = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.5, 0.09), roofMat);
-          p.position.set(sx * (w / 2), 0, 0);
-          bb.add(p);
-        }
-        const panel = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.95, w * 0.3), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.6, emissiveMap: tex }));
-        panel.position.y = 0.55;
-        bb.add(panel);
-        g.add(bb);
-      }
-      bakeStatic(g);
-      city.add(g);
+    const addTower = (x, z, w, d, hgt, opts) => {
+      skyline.tower(x, z, w, d, hgt, opts);
+      if (w > 1.5) shopFronts.push({ x, z, w, d, yaw: opts.yaw, angle: Math.atan2(z, x) });
       colliders.push({ t: 'c', x, z, r: Math.max(w, d) * 0.62 + 0.35 });
-      towerBodies.push({ x, z, top: gy - 0.4 + topY });
     };
 
     // 外环塔楼：以角向步进均匀分布，避开四条射线走廊与地标
@@ -474,6 +389,7 @@ export function buildNeon() {
       const x = Math.cos(ang) * 16.7, z = Math.sin(ang) * 16.7;
       addTower(x, z, 1.35, 1.25, 2.2 + rng() * 2.6, { yaw: -ang + Math.PI / 2, trim: rng() > 0.5 ? 1 : 0 });
     }
+    skyline.finish();
     root.add(city);
     // 保存塔楼碰撞体（并入返回 colliders）
     maglev.towerColliders = colliders;
@@ -485,13 +401,11 @@ export function buildNeon() {
     const baseY = Math.max(h(cx, cz), 1.2);
     const g = new THREE.Group();
     g.position.set(cx, baseY, cz);
-    const metal = new THREE.MeshStandardMaterial({ color: '#c9dbe8', roughness: 0.3, metalness: 0.65 });
-    const darkMetal = new THREE.MeshStandardMaterial({ color: '#1b2a3e', roughness: 0.42, metalness: 0.65 });
-    const glass = new THREE.MeshStandardMaterial({ color: '#0e2a48', roughness: 0.12, metalness: 0.4, transparent: true, opacity: 0.66, emissive: '#18a0c0', emissiveIntensity: 0.26, side: THREE.DoubleSide });
+    const metal = lightMetal;
     const floorTex = neonPanelTexture('starportFloor', { base: '#14273c', line: '#27506e', glow: '#2ce8ff', glow2: '#ff5ad8', grid: 8 });
     const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.4, metalness: 0.45 });
-    const glowCyan = uniqueMat('#e0fbff', { emissive: CYAN, emissiveIntensity: 1.8, roughness: 0.3 });
-    const glowPink = uniqueMat('#ffe6ff', { emissive: MAGENTA, emissiveIntensity: 1.7, roughness: 0.3 });
+    const glowCyan = uniqueMat('#7fcbd9', { emissive: CYAN, emissiveIntensity: 0.62, roughness: 0.3 });
+    const glowPink = uniqueMat('#ffb8db', { emissive: MAGENTA, emissiveIntensity: 0.56, roughness: 0.3 });
 
     // 环形甲板（内径 3.5 给隧道穹顶留位，外径 5.3）
     const deck = new THREE.Mesh(new THREE.RingGeometry(3.5, 5.3, 44, 1), floorMat);
@@ -561,18 +475,15 @@ export function buildNeon() {
     roofOuter.rotation.x = Math.PI / 2;
     roofOuter.position.y = 4.2;
     g.add(roofOuter);
-    // 天窗环面（略倾斜）
-    const canopyGeo = new THREE.RingGeometry(3.9, 5.35, 44, 1);
-    const canopy = new THREE.Mesh(canopyGeo, glass);
-    canopy.rotation.x = -Math.PI / 2;
+    // 同一坡度的夹胶天窗和径向压条，两端都落在内外圈梁上。
+    const canopy = new THREE.Mesh(new THREE.CylinderGeometry(3.9, 5.35, 0.52, 48, 1, true), glass);
     canopy.position.y = 4.46;
     g.add(canopy);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      const rib = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.1, 0.12), metal);
-      rib.position.set(Math.cos(a) * 4.6, 4.48, Math.sin(a) * 4.6);
-      rib.rotation.y = -a + Math.PI / 2;
-      rib.rotation.x = -0.04;
+    for (let i = 0; i < 24; i++) {
+      const a = i * Math.PI / 12 + Math.PI / 8;
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(1.45, 0.52), 0.088, i % 3 ? 0.055 : 0.15), i % 3 ? darkMetal : metal);
+      rib.position.set(Math.cos(a) * 4.625, 4.46, Math.sin(a) * 4.625);
+      rib.rotation.set(0, -a, -Math.atan2(0.52, 1.45), 'YXZ');
       g.add(rib);
     }
     // 顶部发光带
@@ -650,9 +561,9 @@ export function buildNeon() {
     const bots = [];
     for (let i = 0; i < 3; i++) {
       const bot = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), uniqueMat('#dffaff', { emissive: '#7ff4ff', emissiveIntensity: 1.5, roughness: 0.25 }));
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), lightMetal);
       bot.add(body);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 5, 18), uniqueMat('#ffffff', { emissive: MAGENTA, emissiveIntensity: 1.4, roughness: 0.3 }));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.028, 5, 18), glowPink);
       ring.rotation.x = Math.PI / 2;
       bot.add(ring);
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), new THREE.MeshBasicMaterial({ color: '#0a1b2c' }));
@@ -669,8 +580,7 @@ export function buildNeon() {
         b.position.set(cx + Math.cos(a) * b.userData.r, b.userData.y + Math.sin(t * 1.4 + b.userData.phase) * 0.2 + pass * 1.52, cz + Math.sin(a) * b.userData.r);
         b.rotation.y = -a + Math.PI / 2;
       }
-      glowRing.material.emissiveIntensity = 1.5 + 0.4 * Math.sin(t * 1.8);
-      deckEdge.material.emissiveIntensity = 1.4 + 0.4 * Math.sin(t * 1.6 + 0.7);
+      glowCyan.emissiveIntensity = 0.58 + 0.12 * Math.sin(t * 1.6 + 0.7);
     });
   }
 
@@ -680,9 +590,6 @@ export function buildNeon() {
     const baseY = h(x, z);
     const g = new THREE.Group();
     g.position.set(x, baseY - 0.2, z);
-    const darkMetal = new THREE.MeshStandardMaterial({ color: '#1b2a3e', roughness: 0.42, metalness: 0.65 });
-    const lightMetal = new THREE.MeshStandardMaterial({ color: '#c9dbe8', roughness: 0.32, metalness: 0.58 });
-    const glass = new THREE.MeshStandardMaterial({ color: '#0e2a48', roughness: 0.12, metalness: 0.4, transparent: true, opacity: 0.7, emissive: '#18a0c0', emissiveIntensity: 0.26, side: THREE.DoubleSide });
     const floorTex = neonPanelTexture('relayFloor', { base: '#122436', line: '#234a68', glow: '#5ff0ff', glow2: '#ff6ad8', grid: 10 });
     const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.42, metalness: 0.45 });
     // 广场地面（两层同心圆）
@@ -690,7 +597,7 @@ export function buildNeon() {
     plaza.position.y = 0.17;
     plaza.receiveShadow = true;
     g.add(plaza);
-    const plazaRim = new THREE.Mesh(new THREE.TorusGeometry(4.9, 0.12, 6, 44), uniqueMat('#ffffff', { emissive: CYAN, emissiveIntensity: 1.4, roughness: 0.3 }));
+    const plazaRim = new THREE.Mesh(new THREE.TorusGeometry(4.9, 0.12, 6, 44), uniqueMat('#95cbd6', { emissive: CYAN, emissiveIntensity: 0.68, roughness: 0.3 }));
     plazaRim.rotation.x = Math.PI / 2;
     plazaRim.position.y = 0.34;
     g.add(plazaRim);
@@ -712,11 +619,15 @@ export function buildNeon() {
     const pylon3 = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.4, 2.4, 10), darkMetal);
     pylon3.position.y = 9.1;
     g.add(pylon3);
-    for (const yy of [2.4, 3.8, 5.2, 6.6, 8.0]) {
-      const band = new THREE.Mesh(new THREE.TorusGeometry(yy < 4.2 ? 1.08 : 0.62, 0.06, 5, 20), uniqueMat('#ffffff', { emissive: yy % 2 ? CYAN : MAGENTA, emissiveIntensity: 1.5, roughness: 0.3 }));
-      band.rotation.x = Math.PI / 2;
-      band.position.y = yy;
+    // 塔筒接缝随各段直径收分；发射平台由四根外撑承托。
+    for (const [y, radius] of [[2.4, 1.1], [3.8, 0.915], [4.8, 0.78], [6.6, 0.58], [7.95, 0.46]]) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius + 0.02, 0.11, 16), y < 4.8 ? lightMetal : darkMetal);
+      band.position.y = y;
       g.add(band);
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI * (i / 2 + 0.25), u = Math.cos(a), v = Math.sin(a);
+      g.add(cylBetween(new THREE.Vector3(u * 1.97, 1.2, v * 1.97), new THREE.Vector3(u * 0.73, 4.79, v * 0.73), 0.089, 0.17, lightMetal));
     }
     // 环绕数据控制台（四座，外围石台 + 发光屏）
     for (let i = 0; i < 4; i++) {
@@ -731,7 +642,9 @@ export function buildNeon() {
       const top = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.56), lightMetal);
       top.position.y = 0.9;
       console.add(top);
-      const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.5), new THREE.MeshStandardMaterial({ color: '#0a2236', emissive: i % 2 ? CYAN : MAGENTA, emissiveIntensity: 0.7, roughness: 0.4, map: makeLabelTexture(['HOLO RELAY', 'DATA LINK', 'ORBIT MAP', 'ONLINE'][i], { bg: '#071626', fg: i % 2 ? '#7ff4ff' : '#ffb0f0', sub: 'SYS · 24H', w: 384, h: 180, icon: ['🌐', '📡', '🛰', '⚡'][i], border: i % 2 ? '#7ff4ff' : '#ff8ae8' }), side: THREE.DoubleSide }));
+      const display = makeLabelTexture(['HOLO RELAY', 'DATA LINK', 'ORBIT MAP', 'ONLINE'][i], { bg: '#071626', fg: i % 2 ? '#7ff4ff' : '#ffb0f0', sub: 'SYS · 24H', w: 384, h: 180, icon: ['🌐', '📡', '🛰', '⚡'][i], border: i % 2 ? '#7ff4ff' : '#ff8ae8' });
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.5), uniqueMat('#ffffff', { map: display, emissiveMap: display,
+        emissive: '#ffffff', emissiveIntensity: 0.56, roughness: 0.4, side: THREE.DoubleSide }));
       screen.position.set(0, 1.24, -0.1);
       screen.rotation.x = -0.5;
       console.add(screen);
@@ -754,6 +667,7 @@ export function buildNeon() {
     dish.position.set(0.9, 8.6, 0.2);
     dish.rotation.set(0.7, 0.4, 0.6);
     g.add(dish);
+    g.add(cylBetween(new THREE.Vector3(0, 8.17, 0), dish.position, 0.075, 0.1, darkMetal));
     bakeStatic(g);
     root.add(g);
     // 顶部能量核心 + 悬浮全息环（独立动画）
@@ -814,9 +728,6 @@ export function buildNeon() {
     const ty = h(x, z);
     const g = new THREE.Group();
     g.position.set(x, ty, z);
-    const darkMetal = new THREE.MeshStandardMaterial({ color: '#1b2a3e', roughness: 0.42, metalness: 0.65 });
-    const lightMetal = new THREE.MeshStandardMaterial({ color: '#c9dbe8', roughness: 0.32, metalness: 0.58 });
-    const glass = new THREE.MeshStandardMaterial({ color: '#0e2a48', roughness: 0.12, metalness: 0.4, transparent: true, opacity: 0.72, emissive: '#18a0c0', emissiveIntensity: 0.28, side: THREE.DoubleSide });
     const floorTex = neonPanelTexture('towerFloor', { base: '#122436', line: '#234a68', glow: '#5ff0ff', glow2: '#ff6ad8', grid: 10 });
     const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.42, metalness: 0.45 });
     // 落地裙座（按四周最低点落地，避免悬空）
@@ -835,47 +746,48 @@ export function buildNeon() {
     base.position.y = 0.3;
     base.receiveShadow = true; base.castShadow = true;
     g.add(base);
-    const rimGlow = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.09, 6, 40), uniqueMat('#ffffff', { emissive: CYAN, emissiveIntensity: 1.5, roughness: 0.3 }));
+    const rimGlow = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.09, 6, 40), uniqueMat('#95cbd6', { emissive: CYAN, emissiveIntensity: 0.68, roughness: 0.3 }));
     rimGlow.rotation.x = Math.PI / 2;
     rimGlow.position.y = 0.62;
     g.add(rimGlow);
-    // 四组支撑脚（斜撑到塔基）
+    // 斜撑从独立柱脚接到筒体加强环，南侧留给观景舱。
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.4, 5.8, 8), darkMetal);
-      strut.position.set(Math.cos(a) * 1.7, 2.8, Math.sin(a) * 1.7);
-      strut.rotation.z = Math.cos(a) * 0.32;
-      strut.rotation.x = -Math.sin(a) * 0.32;
-      strut.castShadow = true;
-      g.add(strut);
+      const u = Math.cos(a), v = Math.sin(a);
+      const shoe = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.46, 0.42, 8), lightMetal);
+      shoe.position.set(u * 3.14, 0.8, v * 3.14);
+      g.add(shoe);
+      g.add(cylBetween(shoe.position, new THREE.Vector3(u * 1.9, 7, v * 1.9), 0.16, 0.26, darkMetal));
     }
     // 塔身（下粗上细，带平台环）
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.2, 21, 16), lightMetal);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.2, 21, 16), alloy('#acbac8', [8, 14]));
     shaft.position.y = 11.5; shaft.castShadow = true;
     g.add(shaft);
     // 底部收口
     const collar = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.0, 1.2, 16), darkMetal);
     collar.position.y = 1.0;
     g.add(collar);
-    // 塔身发光环（6 道）
+    // 筒身分段法兰和竖缝均随变截面收分。
+    const radiusAt = y => 2.2 - (y - 1) / 21;
     const ringMats = [];
     for (let i = 0; i < 6; i++) {
-      const rr = 2.15 - i * 0.16;
+      const y = 3.8 + i * 3.2, r = radiusAt(y);
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.098, r + 0.13, 0.25, 32), darkMetal);
+      collar.position.y = y;
+      g.add(collar);
       const col = i % 2 ? CYAN : MAGENTA;
-      const mat = uniqueMat('#ffffff', { emissive: col, emissiveIntensity: 1.6, roughness: 0.3 });
+      const mat = uniqueMat(col, { emissive: col, emissiveIntensity: 0.56, roughness: 0.3 });
       ringMats.push(mat);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.1, 6, 28), mat);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r + 0.121, 0.03, 5, 32), mat);
       ring.rotation.x = Math.PI / 2;
-      ring.position.y = 3.8 + i * 3.2;
+      ring.position.y = y;
       g.add(ring);
     }
-    // 塔身竖向装饰条
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.22, 17, 0.5), darkMetal);
-      fin.position.set(Math.cos(a) * 1.8, 11, Math.sin(a) * 1.8);
-      fin.rotation.y = -a + Math.PI / 2;
-      g.add(fin);
+    for (let i = 0; i < 16; i++) {
+      const a = i * Math.PI / 8;
+      const at = y => new THREE.Vector3(Math.cos(a) * radiusAt(y), y, Math.sin(a) * radiusAt(y));
+      const width = i % 2 ? 0.025 : 0.066;
+      g.add(cylBetween(at(1.5), at(21.9), width, width, darkMetal, 5));
     }
     // 塔顶
     const capBase = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.3, 1.2, 16), darkMetal);
@@ -944,7 +856,7 @@ export function buildNeon() {
       beacon.material.emissiveIntensity = 1.5 + 0.6 * Math.sin(t * 2.4);
       haloBeacon.rotation.x = t * 0.5;
       haloBeacon.rotation.y = t * 0.3;
-      ringMats.forEach((m, i) => { m.emissiveIntensity = 1.3 + 0.4 * Math.sin(t * 1.8 + i * 0.7); });
+      ringMats.forEach((m, i) => { m.emissiveIntensity = 0.54 + 0.17 * Math.sin(t * 1.8 + i * 0.7); });
       for (const f of floaters) {
         const a = f.userData.a + t * 0.3;
         f.position.set(x + Math.cos(a) * f.userData.r, f.userData.y + Math.sin(t * 1.2 + f.userData.ph) * 0.9, z + Math.sin(a) * f.userData.r);
@@ -984,11 +896,21 @@ export function buildNeon() {
         g.add(lightBar);
       }
       // 屏蔽门
-      const gateMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.7, 5.9), new THREE.MeshStandardMaterial({ color: '#9fe8ff', roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.4, emissive: '#2a8aa8', emissiveIntensity: 0.4 }));
+      const gateMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.7, 5.9), glass);
       gateMesh.position.set(0.98, 1.45, 0);
       g.add(gateMesh);
+      for (let j = 0; j <= 6; j++) {
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.81, 0.051), lightMetal);
+        mullion.position.set(0.98, 1.41, (j - 3) * 0.98);
+        g.add(mullion);
+      }
+      for (const y of [0.56, 2.31]) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 5.97), darkMetal);
+        beam.position.set(0.98, y, 0);
+        g.add(beam);
+      }
       const labelTex = makeLabelTexture(label, { bg: '#0a1a2e', fg: '#7ff4ff', w: 384, h: 110, icon: '🚉', border: MAGENTA });
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.5), new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.4, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.4 }));
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.5), new THREE.MeshStandardMaterial({ map: labelTex, emissiveMap: labelTex, roughness: 0.4, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.4 }));
       sign.position.set(1.06, 2.4, 0);
       sign.rotation.y = Math.PI / 2;
       g.add(sign);
@@ -996,8 +918,8 @@ export function buildNeon() {
       root.add(g);
     }
 
-    // 路边霓虹灯柱（沿内外环步道分布）+ 发光花坛 + 数据屏
-    const lampPoleMat = new THREE.MeshStandardMaterial({ color: '#1f344c', roughness: 0.4, metalness: 0.6 });
+    // 路边霓虹灯柱（沿内外环步道分布）+ 花坛 + 数据屏
+    const lampPoleMat = darkMetal;
     const lampCyan = uniqueMat('#e0fbff', { emissive: CYAN, emissiveIntensity: 1.7, roughness: 0.3 });
     const lampPink = uniqueMat('#ffe6ff', { emissive: MAGENTA, emissiveIntensity: 1.6, roughness: 0.3 });
     const lampGeo = new THREE.CylinderGeometry(0.07, 0.1, 3.4, 7);
@@ -1008,6 +930,7 @@ export function buildNeon() {
     const spokeAngles = [0.2, Math.PI / 2, Math.PI, -Math.PI / 2];
     const angDist = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
     const addLamp = (x, z, colIdx) => {
+      if (maglev.towerColliders.some(p => Math.hypot(p.x - x, p.z - z) < p.r - 0.13)) return;
       const gy = h(x, z);
       const pole = new THREE.Mesh(lampGeo, lampPoleMat);
       pole.position.set(x, gy + 1.7, z);
@@ -1064,9 +987,10 @@ export function buildNeon() {
       root.add(im);
     });
 
-    // 发光花坛（沿内环步道内侧：低多边形发光植物）
-    const planterMat = new THREE.MeshStandardMaterial({ color: '#1a2c42', roughness: 0.5, metalness: 0.5 });
-    const plantCols = [CYAN, MAGENTA, '#8f9cff', AMBER];
+    // 内环金属花池；植株本身不发光。
+    const planters = new THREE.Group();
+    const foliage = ['#57877a', '#759da2', '#526980', '#889977'].map(color => M(color, { roughness: 0.74 }));
+    const leafGeo = new THREE.SphereGeometry(1, 5, 4);
     const plantSpots = [];
     for (let i = 0; i < 18; i++) {
       const a = (i / 18) * Math.PI * 2 + 0.16;
@@ -1078,53 +1002,48 @@ export function buildNeon() {
       }
       if (!ok) continue;
       const x = Math.cos(a) * 16.55, z = Math.sin(a) * 16.55;
-      plantSpots.push({ x, z, a });
+      if (!maglev.towerColliders.some(p => Math.hypot(p.x - x, p.z - z) < p.r + 0.48)) plantSpots.push({ x, z });
     }
     for (const { x, z } of plantSpots) {
       const gy = h(x, z);
-      const box = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.7, 0.42, 8), planterMat);
-      box.position.set(x, gy + 0.21, z);
-      box.castShadow = true; box.receiveShadow = true;
-      root.add(box);
-      for (let k = 0; k < 5; k++) {
-        const a = (k / 5) * Math.PI * 2 + x;
-        const col = plantCols[THREE.MathUtils.euclideanModulo(k + Math.round(x), plantCols.length)];
-        const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.62 + (k % 3) * 0.2, 4), uniqueMat(col, { emissive: col, emissiveIntensity: 1.15, roughness: 0.5 }));
-        leaf.position.set(x + Math.cos(a) * 0.28, gy + 0.72, z + Math.sin(a) * 0.28);
-        leaf.rotation.z = Math.cos(a) * 0.35;
-        leaf.rotation.x = -Math.sin(a) * 0.35;
-        root.add(leaf);
+      const box = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.54, 0.56, 16), darkMetal);
+      box.position.set(x, gy + 0.14, z);
+      planters.add(box);
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(0.61, 0.039, 5, 16), lightMetal);
+      lip.rotation.x = Math.PI / 2; lip.position.set(x, gy + 0.42, z);
+      planters.add(lip);
+      for (let k = 0; k < 12; k++) {
+        const a = k * 2.4 + x;
+        const leaf = new THREE.Mesh(leafGeo, foliage[k % foliage.length]);
+        leaf.scale.set(0.09, 0.36 + (k % 4) * 0.075, 0.044);
+        leaf.position.set(x + Math.cos(a) * 0.23, gy + 0.65, z + Math.sin(a) * 0.23);
+        leaf.rotation.set(0, -a, -0.27 - (k % 3) * 0.21, 'YXZ');
+        planters.add(leaf);
       }
     }
+    bakeStatic(planters);
+    root.add(planters);
 
-    // 街头全息广告牌（斜置立牌，位于外环步道旁）
+    // 街牌安装在最近的临街立面上，不与底层店面、路灯争用地面。
     const boardDefs = [
-      [0.62, 26.9, '欢迎莅临霓虹环礁', 'WELCOME TO NEON ATOLL', CYAN, '#071626'],
-      [2.1, 25.9, '全息导览已上线', 'GUIDE BOT · ONLINE', MAGENTA, '#1c0718'],
-      [3.6, 25.9, '磁浮环道 420m', 'MAGLEV LOOP CHALLENGE', AMBER, '#1c1405'],
-      [5.0, 25.9, '反重力体验', 'ZERO-G OBSERVATORY', CYAN, '#071626'],
+      [0.62, '欢迎莅临霓虹环礁', 'WELCOME TO NEON ATOLL', CYAN, '#071626'],
+      [2.1, '全息导览已上线', 'GUIDE BOT · ONLINE', MAGENTA, '#1c0718'],
+      [3.6, '磁浮环道 420m', 'MAGLEV LOOP CHALLENGE', AMBER, '#071626'],
+      [5.0, '反重力体验', 'ZERO-G OBSERVATORY', CYAN, '#071626'],
     ];
-    for (const [ang, rr, txt, sub, col, bg] of boardDefs) {
-      const x = Math.cos(ang) * rr, z = Math.sin(ang) * rr;
-      const gy = h(x, z);
+    for (const [ang, txt, sub, col, bg] of boardDefs) {
+      const { x, z, yaw, w, d } = shopFronts.reduce((a, b) => angDist(a.angle, ang) < angDist(b.angle, ang) ? a : b);
       const g = new THREE.Group();
-      g.position.set(x, gy, z);
-      g.rotation.y = -ang + Math.PI / 2;
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.0, 0.12), new THREE.MeshStandardMaterial({ color: '#16283c', roughness: 0.4, metalness: 0.6 }));
-      frame.position.y = 2.1;
+      g.position.set(x, h(x, z) + 1.76, z);
+      g.rotation.y = yaw + Math.PI;
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.7, 0.12), darkMetal);
+      frame.position.z = d / 2 + 0.07;
       frame.castShadow = true;
       g.add(frame);
       const tex = makeLabelTexture(txt, { bg, fg: col, sub, w: 768, h: 192, border: col });
-      const face = new THREE.Mesh(new THREE.PlaneGeometry(2.18, 0.88), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.5, emissiveMap: tex }));
-      face.position.set(0, 2.1, 0.07);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.94 - 0.1, 0.6), uniqueMat('#ffffff', { map: tex, roughness: 0.4, emissive: '#ffffff', emissiveIntensity: 0.5, emissiveMap: tex }));
+      face.position.z = d / 2 + 0.135;
       g.add(face);
-      const face2 = face.clone(); face2.position.z = -0.07; face2.rotation.y = Math.PI; g.add(face2);
-      for (const sx of [-0.9, 0.9]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 1.7, 6), M('#1b2a3e', { roughness: 0.42, metalness: 0.65 }));
-        leg.position.set(sx, 0.85, 0);
-        g.add(leg);
-      }
-      bakeStatic(g);
       root.add(g);
     }
 
@@ -1151,7 +1070,7 @@ export function buildNeon() {
       const light = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), new THREE.MeshBasicMaterial({ color: '#fff6d0' }));
       light.position.set(0, 0, 0.66);
       g.add(light);
-      const rr = 26.2 + (i % 2) * 1.6;
+      const rr = 30.2 + (i % 2) * 1.6;
       const y = 11.5 + (i % 3) * 2.2;
       const dir = i % 2 ? 1 : -1;
       g.position.set(Math.cos(i) * rr, y, Math.sin(i) * rr);
@@ -1194,7 +1113,7 @@ export function buildNeon() {
     if (trackMats.glowR) trackMats.glowR.emissiveIntensity = 1.4 + 0.4 * Math.sin(t * 1.7 + 1);
     if (trackMats.pad) trackMats.pad.emissiveIntensity = 1.4 + 0.5 * Math.sin(t * 3.0);
     if (trackMats.beacons) {
-      trackMats.beacons.forEach((m, i) => { m.emissiveIntensity = 1.5 + 0.6 * Math.sin(t * 2.2 + i * 1.1); });
+      trackMats.beacons.forEach((m, i) => { m.emissiveIntensity = 1.03 + 0.5 * Math.sin(t * 2.2 + i * 1.1); });
     }
   });
 

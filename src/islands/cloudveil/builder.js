@@ -5,15 +5,16 @@ import { islandHeightAt } from '../../shared/world/fields.js';
 import {
   createThemeTerrain, createThemeWater, createThemeSky, glowMat, makeLabelTexture,
 } from '../../shared/island-kit/index.js';
+import { applySurface } from '../../shared/core/realMaterials.js';
 import { createRng } from '../../shared/core/rng.js';
 import {
   M, uniqueMat, canvasTex, roofTileTexture, plasterTexture, stoneBrickTexture, plankTexture,
-  rockTexture, groundPathTexture, pavingTexture, bakeStatic, hipRoofGeometry, addRoofDetails,
-  ropeBetween, rockClusterGeometry, ticker,
+  groundPathTexture, pavingTexture, bakeStatic, hipRoofGeometry, octagonalRoofGeometry, addRoofDetails,
+  ropeBetween,
 } from '../../shared/island-kit/kit.js';
 import {
   scatterSpots, createConifers, createBroadleafForest, createBambooGrove,
-  createGrassTufts, createFlowerField, createRockScatter, createCloudBank, makeInstanced,
+  createGrassTufts, createFlowerField, createRockScatter, createCloudBank,
 } from '../../shared/island-kit/nature.js';
 import { lanternExperience, teaExperience, bellExperience } from './experiences.js';
 import { buildRibbon, samplePath } from '../../shared/core/pathBuilder.js';
@@ -25,156 +26,195 @@ import { buildRibbon, samplePath } from '../../shared/core/pathBuilder.js';
 
 const h = (x, z) => islandHeightAt('cloudveil', x, z);
 
-/* 单个中式飞檐构件：墙身 + 门柱 + 窗棂 + 歇山瓦顶 + 匾额 */
-function chineseHall({
-  w = 3.6, d = 3.0, wallH = 2.4, storeys = 1, roofH = 1.5, roofMat, wallMat, woodMat, stoneMat,
-  trimMat, windows = 2, door = true, plaque = null, plaqueTex = null, lanternMat = null, baseH = 0.42, cols = false,
-}) {
-  const g = new THREE.Group();
-  // 台基
-  const base = new THREE.Mesh(new THREE.BoxGeometry(w + 0.9, baseH, d + 0.9), stoneMat);
-  base.position.y = baseH / 2;
-  base.castShadow = true; base.receiveShadow = true;
-  g.add(base);
-  const step = new THREE.Mesh(new THREE.BoxGeometry(Math.min(w * 0.55, 1.8), baseH * 0.55, 0.55), stoneMat);
-  step.position.set(0, baseH * 0.275, d / 2 + 0.66);
-  step.castShadow = true; step.receiveShadow = true;
-  g.add(step);
-  let y = baseH;
-  let curW = w, curD = d;
+// 同一批木料、青瓦和錾石在阁、牌坊与沿街店面复用；不改动全局 M 缓存。
+function heritageMaterials() {
+  const finish = (color, kind, repeat, opts = {}) => applySurface(
+    uniqueMat(color, opts), kind, { repeat, strength: 0.8 },
+  );
+  return {
+    red: finish('#913c2b', 'wood', [1, 2.6]),
+    timber: finish('#63402c', 'wood', [1, 2.2]),
+    dark: finish('#402a21', 'wood', [1, 1.5]),
+    bronze: finish('#b78b4c', 'metal', [1, 1], { metalness: 0.55, roughness: 0.46 }),
+    stone: finish('#bbb5a5', 'stone', [2, 1], { roughness: 0.89 }),
+    masonry: finish('#ede8dc', 'stone', [3, 2], {
+      roughness: 0.94,
+      map: stoneBrickTexture('cvStone', { base: [155, 151, 135], mortar: '#635e52', moss: 0.85, rows: 4, cols: 7 }),
+    }),
+    tile: finish('#deded8', 'rock', [2, 2], {
+      map: roofTileTexture('cvRoof', { base: '#495158', light: '#6c7679', dark: '#272e32' }), roughness: 0.67,
+    }),
+    white: finish('#f5f0e5', 'stone', [2, 1.4], { map: plasterTexture('cvWhite', { base: '#ede3cd' }), roughness: 0.91 }),
+    ochre: finish('#f6eee2', 'stone', [2, 1.4], { map: plasterTexture('cvOchre', { base: '#d6bd97' }), roughness: 0.91 }),
+    paper: uniqueMat('#dfbd86', { emissive: '#f9a44c', emissiveIntensity: 0.36, roughness: 0.9 }),
+    ceramic: M('#375658', { roughness: 0.28 }),
+    clay: M('#955b41', { roughness: 0.82 }),
+  };
+}
+
+const unitBox = new THREE.BoxGeometry();
+function part(parent, geometry, material, x, y, z) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+function block(g, mat, x, y, z, w, height, d) {
+  const mesh = part(g, unitBox, mat, x, y, z);
+  mesh.scale.set(w, height, d);
+  return mesh;
+}
+
+// 局部 +Z 朝外。坐斗承短栱，出跳挑梁托住最上层横枋。
+function bracket(g, m, x, y, z, reach, lift) {
+  block(g, m.dark, x, y - 0.29, z + 0.05, 0.22, 0.15, 0.22);
+  block(g, m.red, x, y - 0.185, z + 0.08, 0.48, 0.09, 0.18);
+  const arm = block(g, m.timber, x, y - 0.105 + lift / 2, z + reach / 2,
+    0.15, 0.14, Math.hypot(reach, lift) + 0.16);
+  arm.rotation.x = -Math.atan2(lift, reach);
+  block(g, m.red, x, y + lift - 0.035, z + reach, 0.38, 0.11, 0.16);
+}
+
+// 窗纸在外框内退进，心屉细棂与加厚的下槛分出虚实。
+function lattice(g, m, x, y, z, w, height, paper, fine) {
+  part(g, new THREE.PlaneGeometry(w, height), paper, x, y, z + 0.015);
+  for (const side of [-1, 1]) {
+    block(g, m.dark, x + side * w / 2, y, z + 0.035, 0.065, height, 0.075);
+    block(g, m.dark, x, y + side * height / 2, z + 0.045, w + 0.14, 0.075, side < 0 ? 0.15 : 0.095);
+  }
+  const n = fine ? 4 : 2;
+  for (let i = 1; i < n; i++) {
+    block(g, m.timber, x + w * (i / n - 0.5), y, z + 0.04, 0.032, height, 0.04);
+  }
+  block(g, m.timber, x, y + height * 0.22, z + 0.04, w, 0.035, 0.042);
+  if (fine) block(g, m.timber, x, y - height * 0.25, z + 0.04, w, 0.032, 0.042);
+}
+
+function turned(profile, segments = 10) {
+  return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segments);
+}
+const lanternShape = turned([[0.55, -1.12], [0.89, -0.8], [1, -0.34], [1, 0.34], [0.89, 0.8], [0.55, 1.12]]);
+const lampCap = new THREE.CylinderGeometry(0.61, 0.61, 0.21, 8);
+function paperLantern(g, m, paper, x, y, z, r, drop) {
+  part(g, lanternShape, paper, x, y, z).scale.setScalar(r);
+  for (const s of [-1, 1]) part(g, lampCap, m.dark, x, y + s * r * 1.13, z).scale.setScalar(r);
+  block(g, m.dark, x, y + 1.2 * r + drop / 2, z, 0.013, drop, 0.013);
+  block(g, m.red, x, y - 1.66 * r, z, 0.036, r, 0.036);
+}
+
+// 檐廊内的木案和高低不同的陶器，不占用街道或门槛。
+function shopGoods(g, m, w, d, wares) {
+  const x = -w * 0.32, z = d / 2 + 0.23, span = w * 0.25;
+  block(g, m.timber, x, 0.56, z, span, 0.065, 0.38);
+  for (const s of [-1, 1]) {
+    block(g, m.dark, x + s * span * 0.39, 0.28, z, 0.06, 0.56, 0.29);
+  }
+  block(g, m.timber, x, 0.18, z, span * 0.82, 0.045, 0.28);
+  const jar = turned([[0.105, 0], [0.14, 0.19], [0.13, 0.26], [0.072, 0.31], [0.085, 0.35], [0.058, 0.35], [0.053, 0.26], [0, 0.26]]);
+  const cup = turned([[0.04, 0], [0.078, 0.09], [0.067, 0.09], [0.04, 0.025], [0, 0.025]], 8);
+  part(g, jar, m.ceramic, x - span * 0.24, 0.592, z);
+  if (wares === 'lamps') {
+    block(g, m.dark, x + 0.11, 0.81, z, 0.025, 0.44, 0.025);
+    block(g, m.dark, x + 0.11, 1.02, z, 0.36, 0.025, 0.025);
+  }
+  for (const i of [0, 1]) {
+    if (wares === 'lamps') paperLantern(g, m, m.cream, x + i * 0.22, 0.84, z, 0.094, 0.07);
+    else if (wares === 'tea') part(g, cup, m.stone, x + i * 0.18 + 0.035, 0.592, z + i * 0.07);
+    else part(g, jar, i ? m.ceramic : m.clay, x + i * 0.23 + 0.04, 0.592, z).scale.setScalar(0.62 + 0.18 * i);
+  }
+  part(g, jar, m.clay, w * 0.33, 0, z).scale.setScalar(1.36);
+  part(g, jar, m.ceramic, w * 0.33 - 0.34, 0, z + 0.04).scale.setScalar(0.85);
+}
+
+function chineseHall(hall, m) {
+  const { x, z, w, rot, storeys, name, wares } = hall;
+  const base = new THREE.Group(), g = new THREE.Group();
+  // 门脸朝向北侧街道，门槛内退给踏步留位，全部留在原碰撞矩形内。
+  base.rotation.y = rot + Math.PI;
+  const d = hall.d - 0.38;
+  g.position.z = -0.19;
+  base.add(g);
+  const ground = (u, v) => {
+    const p = new THREE.Vector3(u, 0, v).applyEuler(base.rotation);
+    return h(x + p.x, z + p.z);
+  };
+  const samples = [];
+  for (const u of [-1, 0, 1]) for (const v of [-1, 0, 1]) {
+    samples.push(ground(u * (w / 2 + 0.28), v * (hall.d / 2 + 0.4)));
+  }
+  const floor = Math.max(...samples) + 0.12, baseH = floor - Math.min(...samples) + 0.24;
+  base.position.set(x, floor, z);
+  block(g, m.masonry, 0, -baseH / 2 - 0.06, -0.1, w + 0.42, baseH, d + 0.28);
+  block(g, m.stone, 0, -0.075, -0.125, w + 0.54, 0.15, d + 0.35);
+  const tread = floor - ground(0, hall.d / 2 + 0.42);
+  const steps = THREE.MathUtils.clamp(Math.ceil(tread / 0.245), 1, 5);
+  for (let i = 0; i < steps; i++) {
+    const top = -tread * i / steps;
+    block(g, m.stone, 0, (top - baseH) / 2, d / 2 + 0.05 + (i + 0.5) * 0.75 / steps,
+      Math.min(w * 0.43, 1.54), baseH + top, 0.75 / steps);
+  }
+  for (const sign of [-1, 1]) {
+    const wing = (w + 0.48 - Math.min(w * 0.43, 1.54)) / 2;
+    const center = sign * (w + 0.48 - wing) / 2;
+    block(g, m.masonry, center, -baseH / 2 - 0.06, d / 2 + 0.22, wing - 0.04, baseH, 0.38);
+    block(g, m.stone, center, -0.075, d / 2 + 0.24, wing, 0.15, 0.38);
+  }
+  const wood = storeys === 2 ? m.red : m.timber;
+  let y = 0;
   for (let s = 0; s < storeys; s++) {
-    const hh = s === 0 ? wallH : wallH * 0.82;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(curW, hh, curD), wallMat);
-    body.position.y = y + hh / 2;
-    body.castShadow = true; body.receiveShadow = true;
-    g.add(body);
-    // 木构框柱与腰枋
+    const width = s ? w * 0.82 : w, depth = s ? d * 0.81 : d;
+    const hh = s ? 2.12 : hall.h, eave = y + hh + 0.13;
+    const upper = s === storeys - 1;
+    block(g, hall.wall, 0, y + hh / 2, 0, width, hh + 0.08, depth);
+    block(g, wood, 0, y + 0.1, 0, width + 0.12, 0.18, depth + 0.12);
+    block(g, wood, 0, y + hh - 0.075, 0, width + 0.18, 0.24, depth + 0.18);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, hh, 8), woodMat);
-      p.position.set(sx * (curW / 2 - 0.04), y + hh / 2, sz * (curD / 2 - 0.04));
-      p.castShadow = true;
-      g.add(p);
+      const px = sx * width / 2, pz = sz * depth / 2;
+      part(g, new THREE.CylinderGeometry(0.086, 0.1, hh, 8), wood, px, y + hh / 2, pz);
+      block(g, s ? m.dark : m.stone, px, y + 0.11, pz, 0.255, 0.22, 0.255);
     }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(curW + 0.22, 0.16, curD + 0.22), woodMat);
-    beam.position.y = y + hh - 0.04;
-    beam.castShadow = true;
-    g.add(beam);
-    // 柱间竖框（正面）
-    const bw = curW / (windows + 1);
-    for (let i = 1; i <= windows; i++) {
-      const vp = new THREE.Mesh(new THREE.BoxGeometry(0.11, hh - 0.2, 0.08), woodMat);
-      vp.position.set(-curW / 2 + i * bw, y + hh / 2, curD / 2 + 0.01);
-      g.add(vp);
-    }
-    // 正窗（发光暖纸）
-    for (let i = 0; i < windows; i++) {
-      const wx = -curW / 2 + (i + 0.5) * bw;
-      const isDoor = door && i === Math.floor(windows / 2) && s === 0;
-      if (isDoor) {
-        const doorway = new THREE.Mesh(new THREE.PlaneGeometry(0.66, Math.min(1.55, hh * 0.68)), uniqueMat('#3a2414', { roughness: 0.85 }));
-        doorway.position.set(wx, y + Math.min(1.55, hh * 0.68) / 2 + 0.04, curD / 2 + 0.03);
-        g.add(doorway);
-        const half1 = new THREE.Mesh(new THREE.PlaneGeometry(0.3, Math.min(1.45, hh * 0.64)), uniqueMat('#8a5a30', { emissive: '#5a3410', emissiveIntensity: 0.4, roughness: 0.7 }));
-        half1.position.set(wx - 0.16, y + Math.min(1.45, hh * 0.64) / 2 + 0.04, curD / 2 + 0.035);
-        g.add(half1);
-        const half2 = half1.clone(); half2.position.x = wx + 0.16; g.add(half2);
-        const doorGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.34), uniqueMat('#ffd9a0', { emissive: '#ffb050', emissiveIntensity: 1.1, roughness: 0.5 }));
-        doorGlow.position.set(wx, y + 1.62, curD / 2 + 0.04);
-        g.add(doorGlow);
-      } else {
-        const winMat = uniqueMat('#ffdca2', { emissive: '#ffb454', emissiveIntensity: 0.95, roughness: 0.45 });
-        const win = new THREE.Mesh(new THREE.PlaneGeometry(0.64, hh * 0.36), winMat);
-        win.position.set(wx, y + hh * 0.58, curD / 2 + 0.03);
-        g.add(win);
-        // 窗棂十字 + 边框
-        for (const xx of [-0.16, 0.16]) {
-          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.04, hh * 0.38, 0.05), woodMat);
-          bar.position.set(wx + xx, y + hh * 0.58, curD / 2 + 0.045);
-          g.add(bar);
+    for (let side = 0; side < 4; side++) {
+      const facade = new THREE.Group();
+      facade.rotation.y = side * Math.PI / 2;
+      g.add(facade);
+      const span = side % 2 ? depth : width, out = (side % 2 ? width : depth) / 2;
+      block(facade, m.dark, 0, eave - 0.095, out + 0.25, span + 0.56, 0.11, 0.13);
+      for (const sign of [-1, 1]) bracket(facade, m, sign * (span / 2 - 0.14), eave - 0.11, out, 0.25, 0.04);
+      if (side) {
+        lattice(facade, m, 0, y + hh * 0.53, out, span * 0.46, hh * 0.39, m.paper, side !== 2);
+        continue;
+      }
+      for (const sign of [-1, 1]) {
+        lattice(g, m, sign * width * 0.323, y + hh * 0.52, out, width * 0.245, hh * 0.42, m.paper, true);
+        block(g, wood, sign * width * 0.173, y + hh / 2, out + 0.05, 0.105, hh, 0.115);
+        paperLantern(g, m, storeys === 2 ? m.scarlet : m.cream, sign * width * 0.39, eave - 0.49, out + 0.29, 0.16, 0.2);
+      }
+      if (s) lattice(g, m, 0, y + hh * 0.52, out, width * 0.26, hh * 0.42, m.paper, true);
+      else {
+        const doorW = Math.min(1.18, width * 0.31);
+        block(g, m.dark, 0, 1, out + 0.03, doorW + 0.105, 2, 0.085);
+        block(g, m.stone, 0, 0.055, out + 0.14, doorW + 0.14, 0.11, 0.28);
+        for (const sign of [-1, 1]) {
+          const dx = sign * doorW * 0.25;
+          block(g, wood, dx, 1, out + 0.075, doorW / 2 - 0.018, 1.85, 0.06);
+          lattice(g, m, dx, 1.42, out + 0.105, doorW * 0.38, 0.72, m.paper, false);
+          block(g, m.bronze, sign * 0.068, 0.9, out + 0.12, 0.045, 0.15, 0.045);
+          block(g, m.dark, dx, 0.24, out + 0.11, doorW / 2 - 0.018, 0.075, 0.04);
         }
-        const barH = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.045, 0.05), woodMat);
-        barH.position.set(wx, y + hh * 0.58, curD / 2 + 0.045);
-        g.add(barH);
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.07, 0.07), woodMat);
-        frame.position.set(wx, y + hh * 0.58 + hh * 0.19, curD / 2 + 0.045);
-        g.add(frame);
-        const frameB = frame.clone(); frameB.position.y = y + hh * 0.58 - hh * 0.19; g.add(frameB);
+        const label = makeLabelTexture(name, { bg: '#30251d', fg: '#ebcf91', w: 384, h: 120, border: '#b79152' });
+        block(g, m.dark, 0, 2.21, out + 0.16, 1.38, 0.435, 0.1);
+        part(g, new THREE.PlaneGeometry(1.3, 0.39), M('#ffffff', { map: label }), 0, 2.21, out + 0.216);
       }
     }
-    // 券门/侧窗（侧面）
-    for (const sx of [-1, 1]) {
-      const w2 = new THREE.Mesh(new THREE.PlaneGeometry(0.5, hh * 0.34), uniqueMat('#ffd396', { emissive: '#ffa848', emissiveIntensity: 0.85, roughness: 0.5 }));
-      w2.rotation.y = sx * Math.PI / 2;
-      w2.position.set(sx * (curW / 2 + 0.012), y + hh * 0.56, 0);
-      g.add(w2);
-    }
-    // 檐口歇山顶（第一层大，二层收分）
-    const eW = curW + (s === 0 ? 2.05 : 1.55), eD = curD + (s === 0 ? 1.85 : 1.35);
-    const rh = s === 0 ? roofH : roofH * 0.76;
-    const roofGeo = hipRoofGeometry(eW, eD, rh, {
-      ridgeRatio: storeys > 1 && s === 0 ? 0.86 : 0.5, curve: 1.35, upturn: 0.55,
-    });
-    const roof = new THREE.Mesh(roofGeo, roofMat);
-    roof.position.y = y + hh + 0.02;
-    roof.castShadow = true; roof.receiveShadow = true;
-    g.add(roof);
-    if (s === storeys - 1) {
-      // 顶层屋脊 + 翘角 + 宝顶
-      const rg = new THREE.Group();
-      rg.position.y = y + hh + 0.02;
-      addRoofDetails(rg, eW, eD, rh, roofMat, {
-        ridgeRatio: 0.5, upturn: 0.55,
-        finial: { geo: new THREE.SphereGeometry(0.3, 12, 10), mat: trimMat, lift: 0.62 },
-      });
-      g.add(rg);
-    } else {
-      // 下层檐口一圈滴水瓦与翘角
-      const rg = new THREE.Group();
-      rg.position.y = y + hh + 0.02;
-      addRoofDetails(rg, eW, eD, rh, roofMat, { ridgeRatio: 0.86, upturn: 0.55 });
-      g.add(rg);
-    }
-    // 二层腰檐下的小斗拱点缀
-    if (s > 0) {
-      for (let i = -2; i <= 2; i++) {
-        const dg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.3), woodMat);
-        dg.position.set(i * (curW / 4 * 0.75), y + 0.32, curD / 2 + 0.1);
-        g.add(dg);
-      }
-    }
-    // 藏檐灯（一圈小灯笼）
-    if (lanternMat) {
-      const n = Math.max(3, Math.floor(curW / 1.1));
-      for (let i = 0; i < n; i++) {
-        const lx = -curW / 2 + (i + 0.5) * (curW / n);
-        const lan = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), lanternMat);
-        lan.scale.y = 1.25;
-        lan.position.set(lx, y + hh - 0.28, curD / 2 + 0.48);
-        g.add(lan);
-        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 4), woodMat);
-        cord.position.set(lx, y + hh - 0.08, curD / 2 + 0.48);
-        g.add(cord);
-      }
-    }
-    y += hh + (s === storeys - 1 ? 0 : 0.5);
-    curW *= 0.74; curD *= 0.74;
+    const roofW = width + 0.84, roofD = depth + 1.12;
+    const rh = upper ? depth * 0.39 : 0.88;
+    const options = { ridgeRatio: 0.48, curve: 1.5, upturn: 0.22, segV: 4, tilePitch: 0.245 };
+    const roof = part(g, hipRoofGeometry(roofW, roofD, rh, options), m.tile, 0, eave, 0);
+    if (upper) addRoofDetails(roof, roofW, roofD, rh, m.tile, options);
+    y += hh + 0.34;
   }
-  // 匾额
-  if (plaqueTex) {
-    const pg = new THREE.Group();
-    const py = baseH + wallH + roofH * 0.74;
-    const pl = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.46), new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.55, side: THREE.DoubleSide }));
-    pl.position.set(0, py, d / 2 + 0.24);
-    pl.rotation.x = -0.12;
-    pg.add(pl);
-    const pb = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.54, 0.07), woodMat);
-    pb.position.set(0, py, d / 2 + 0.2);
-    pb.rotation.x = -0.12;
-    pb.castShadow = true;
-    pg.add(pb);
-    g.add(pg);
-  }
-  return g;
+  shopGoods(g, m, w, d, wares);
+  return base;
 }
 
 /* 河灯（浮在池中） */
@@ -342,79 +382,35 @@ export function buildCloudveil() {
   const riverLanterns = [];
   const kois = [];
   const pondY = h(P.pond.x, P.pond.z) + 1.5;
+  const materials = heritageMaterials();
   {
-    const tileMat = new THREE.MeshStandardMaterial({ map: roofTileTexture('cvRoof', { base: '#3c4654', light: '#67768a', dark: '#1f2630' }), roughness: 0.62, metalness: 0.08, color: '#d8dde4' });
-    const tileGold = new THREE.MeshStandardMaterial({ map: roofTileTexture('cvRoofGold', { base: '#b8892f', light: '#f0c25a', dark: '#6e4e14', accent: 'rgba(255,230,150,0.35)' }), roughness: 0.42, metalness: 0.4, color: '#ffe9b8' });
-    const wallWhite = new THREE.MeshStandardMaterial({ map: plasterTexture('cvWhite', { base: '#f2e9d6', stain: '#c9b48c' }), roughness: 0.88 });
-    const wallOchre = new THREE.MeshStandardMaterial({ map: plasterTexture('cvOchre', { base: '#d9b98a', stain: '#a58356' }), roughness: 0.88 });
-    const woodRed = M('#8f2f26', { roughness: 0.6 });
-    const woodDark = M('#4a2f1e', { roughness: 0.78 });
-    const woodBrown = M('#6d4526', { roughness: 0.8 });
-    const stoneBase = new THREE.MeshStandardMaterial({ map: stoneBrickTexture('cvStone', { base: [168, 160, 146], mortar: '#6a6356', moss: 1.2, rows: 4, cols: 3 }), roughness: 0.92 });
-    const lanternRed = uniqueMat('#ff5a3c', { emissive: '#ff4a26', emissiveIntensity: 1.6, roughness: 0.4 });
-    const lanternWarm = uniqueMat('#ffcf7a', { emissive: '#ffb040', emissiveIntensity: 1.5, roughness: 0.4 });
-    lanternMats.push(lanternRed, lanternWarm);
+    const { tile: tileMat, dark: woodDark, masonry: stoneBase, white, ochre } = materials;
+    for (const mat of [stoneBase, white]) mat.map.wrapS = mat.map.wrapT = THREE.RepeatWrapping;
+    const silk = canvasTex('cvLanternSilk', 256, 128, (ctx, w, height) => {
+      const grad = ctx.createLinearGradient(0, 0, 0, height);
+      grad.addColorStop(0, '#a36b4f'); grad.addColorStop(0.45, '#fff7dd'); grad.addColorStop(1, '#ab7454');
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, height);
+      ctx.fillStyle = 'rgba(69,31,11,0.35)';
+      for (let j = 0; j < height; j += 8) ctx.fillRect(0, j, w, 1.5);
+      for (let i = 0; i < w; i += 32) ctx.fillRect(i, 0, 2, height);
+    });
+    const silkMat = (color, emissive) => uniqueMat(color, { map: silk, emissiveMap: silk, emissive, emissiveIntensity: 0.8, roughness: 0.9 });
+    materials.scarlet = silkMat('#c5412b', '#ec461c');
+    materials.cream = silkMat('#edc48a', '#ff9e41');
+    lanternMats.push(materials.scarlet, materials.cream);
 
-    // 主街：沿街排开的联排商铺（3 座重檐 + 2 座单檐）
     const hallDefs = [
-      { x: 2.6, z: 12.2, w: 4.2, d: 3.2, h: 2.5, storeys: 2, roof: tileMat, wall: wallWhite, rot: 0.16, name: '古街茶肆', icon: '🍵' },
-      { x: 7.4, z: 13.6, w: 3.8, d: 3.1, h: 2.45, storeys: 1, roof: tileMat, wall: wallOchre, rot: -0.1, name: '灯笼坊', icon: '🏮' },
-      { x: -7.6, z: 15.5, w: 4.4, d: 3.3, h: 2.55, storeys: 2, roof: tileMat, wall: wallWhite, rot: -0.2, name: '云阙客栈', icon: '🏯' },
-      { x: -2.4, z: 13.2, w: 4.2, d: 3.2, h: 2.45, storeys: 1, roof: tileMat, wall: wallOchre, rot: 0.34, name: '南渡码头', icon: '⛵' },
-      { x: 18.2, z: 11.6, w: 2.9, d: 2.45, h: 2.3, storeys: 1, roof: tileMat, wall: wallWhite, rot: -0.15, name: '云阙酒家', icon: '🍶' },
+      { x: 2.6, z: 12.2, w: 4.2, d: 3.2, h: 2.68, storeys: 2, wall: white, rot: 0.16, name: '古街茶肆', wares: 'tea' },
+      { x: 7.4, z: 13.6, w: 3.8, d: 3.1, h: 2.61, storeys: 1, wall: ochre, rot: -0.1, name: '灯笼坊', wares: 'lamps' },
+      { x: -7.6, z: 15.5, w: 4.4, d: 3.3, h: 2.78, storeys: 2, wall: white, rot: -0.2, name: '云阙客栈', wares: 'tea' },
+      { x: -2.4, z: 13.2, w: 4.2, d: 3.2, h: 2.65, storeys: 1, wall: ochre, rot: 0.34, name: '南渡码头', wares: 'jars' },
+      { x: 18.2, z: 11.6, w: 2.9, d: 2.45, h: 2.58, storeys: 1, wall: white, rot: -0.15, name: '云阙酒家', wares: 'jars' },
     ];
-    for (const hd of hallDefs) {
-      const gy = h(hd.x, hd.z);
-      const g = chineseHall({
-        w: hd.w, d: hd.d, wallH: hd.h, storeys: hd.storeys, roofH: 1.55, storeys_gap: 0.4,
-        roofMat: hd.roof, wallMat: hd.wall, woodMat: hd.storeys === 2 ? woodRed : woodDark, stoneMat: stoneBase,
-        trimMat: M('#d8a83a', { roughness: 0.32, metalness: 0.55, emissive: '#8a5e10', emissiveIntensity: 0.22 }),
-        windows: hd.storeys === 2 ? 3 : 2, plaqueTex: makeLabelTexture(hd.name, { bg: '#3a2618', fg: '#ffe6a8', w: 384, h: 120, border: '#d8a83a' }),
-        lanternMat: hd.storeys === 2 ? lanternRed : lanternWarm,
-      });
-      g.position.set(hd.x, gy - 0.05, hd.z);
-      g.rotation.y = hd.rot;
-      // 门前石狮/石墩
-      for (const s of [-1, 1]) {
-        const lion = new THREE.Group();
-        const plat = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.36), stoneBase);
-        plat.position.y = 0.14;
-        lion.add(plat);
-        const body = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 7), stoneBase);
-        body.scale.set(0.9, 1.1, 1.2);
-        body.position.set(0, 0.42, 0);
-        lion.add(body);
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 7), stoneBase);
-        head.position.set(0, 0.62, 0.07);
-        lion.add(head);
-        lion.position.set(s * (hd.w / 2 + 0.1), 0.02, hd.d / 2 + 0.5);
-        g.add(lion);
-      }
-      bakeStatic(g);
-      root.add(g);
-
-      // 门前对联灯笼杆（独立发光小灯笼，随主街整体动画）
-      for (const s of [-1, 1]) {
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.2, 6), woodDark);
-        const lx = hd.x + Math.cos(hd.rot) * (s * (hd.w / 2 + 0.35)) + Math.sin(hd.rot) * (hd.d / 2 + 0.7);
-        const lz = hd.z - Math.sin(hd.rot) * (s * (hd.w / 2 + 0.35)) + Math.cos(hd.rot) * (hd.d / 2 + 0.7);
-        const py = h(lx, lz);
-        pole.position.set(lx, py + 1.1, lz);
-        pole.castShadow = true;
-        root.add(pole);
-        const lan = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), lanternRed.clone());
-        lan.scale.set(0.95, 1.15, 0.95);
-        lan.position.set(lx, py + 2.05, lz);
-        root.add(lan);
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.08, 8), M('#e9c46a', { roughness: 0.35, metalness: 0.5 }));
-        cap.position.set(lx, py + 2.33, lz);
-        root.add(cap);
-        const tassel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.24, 5), M('#c0201c', { roughness: 0.6 }));
-        tassel.position.set(lx, py + 1.76, lz);
-        root.add(tassel);
-        lanternMats.push(lan.material);
-      }
-    }
+    const shops = new THREE.Group();
+    shops.name = 'cloudveil-shops';
+    for (const hd of hallDefs) shops.add(chineseHall(hd, materials));
+    bakeStatic(shops);
+    root.add(shops);
 
     // 河灯水池：青石围栏 + 池水 + 锦鲤 + 荷叶 + 漂浮河灯
     const { x: px, z: pz } = P.pond;
@@ -511,23 +507,20 @@ export function buildCloudveil() {
       const g = new THREE.Group();
       g.position.set(fx, fy, fz);
       g.rotation.y = -0.5;
-      const redP = M('#a8322a', { roughness: 0.62 });
-      const stoneP = stoneBase;
+      const redP = materials.red;
+      const stoneP = materials.stone;
       for (const s of [-1, 1]) {
         // 柱础
-        const bs = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.42, 0.56), stoneP);
-        bs.position.set(s * 1.8, 0.21, 0);
-        bs.castShadow = true;
-        g.add(bs);
+        const foot = new THREE.Vector3(s * 1.8, 0, 0).applyEuler(g.rotation);
+        const low = h(fx + foot.x, fz + foot.z) - fy - 0.2;
+        block(g, stoneP, s * 1.8, (0.42 + low) / 2, 0, 0.56, 0.42 - low, 0.56);
         const pill = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 4.4, 12), redP);
         pill.position.set(s * 1.8, 2.6, 0);
         pill.castShadow = true;
         g.add(pill);
-        // 雀替（柱头斜撑）
-        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.62, 4), tileMat);
-        sp.rotation.z = s * 0.6;
-        sp.position.set(s * 1.48, 4.42, 0);
-        g.add(sp);
+        part(g, new THREE.CylinderGeometry(0.18, 0.24, 0.17, 10), stoneP, s * 1.8, 0.49, 0);
+        block(g, woodDark, s * 1.54, 3.72, 0, 0.14, 0.83, 0.16).rotation.z = s * 0.72;
+        bracket(g, materials, s * 1.8, 4.83, 0, 0.4, 0.03);
       }
       // 额枋（上下两道）
       for (const [yy, hh] of [[4.55, 0.24], [4.05, 0.18]]) {
@@ -538,62 +531,39 @@ export function buildCloudveil() {
       }
       // 彩绘枋心
       const caiTex = canvasTex('cvPaiFang', 512, 128, (ctx, w, hh) => {
-        ctx.fillStyle = '#1f4a5e'; ctx.fillRect(0, 0, w, hh);
-        ctx.fillStyle = '#e9c46a';
-        for (let i = 0; i < 8; i++) {
-          ctx.beginPath();
-          ctx.arc(32 + i * 64, hh / 2, 18, 0, 7);
-          ctx.fill();
+        ctx.fillStyle = '#294848'; ctx.fillRect(0, 0, w, hh);
+        ctx.strokeStyle = '#ba9354'; ctx.lineWidth = 4;
+        ctx.strokeRect(5, 5, w - 10, hh - 10);
+        for (let i = 0; i < 6; i++) {
+          ctx.save(); ctx.translate(46 + 84 * i, hh / 2); ctx.rotate(Math.PI / 4);
+          ctx.strokeRect(-24, -24, 48, 48); ctx.strokeRect(-14, -14, 28, 28); ctx.restore();
         }
-        ctx.fillStyle = '#c0392b';
-        ctx.fillRect(0, hh * 0.42, w, hh * 0.16);
       });
+      const bandMat = M('#ffffff', { map: caiTex });
       for (const dir of [1, -1]) {
-        const band = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.34), new THREE.MeshStandardMaterial({ map: caiTex, roughness: 0.6 }));
-        band.position.set(0, 4.3, dir * 0.14);
+        const band = part(g, new THREE.PlaneGeometry(3.4, 0.34), bandMat, 0, 4.3, dir * 0.14);
         if (dir < 0) band.rotation.y = Math.PI;
-        g.add(band);
+        block(g, woodDark, 0, 4.81, dir * 0.39, 4.5, 0.16, 0.16);
       }
-      // 主檐 + 次檐
-      const mainRoof = new THREE.Mesh(hipRoofGeometry(5.4, 1.7, 0.95, { ridgeRatio: 0.66, curve: 1.3, upturn: 0.48, segU: 10, segV: 6 }), tileMat);
-      mainRoof.position.y = 4.85;
-      mainRoof.castShadow = true;
-      g.add(mainRoof);
-      const rg1 = new THREE.Group();
-      rg1.position.y = 4.85;
-      addRoofDetails(rg1, 5.4, 1.7, 0.95, tileMat, { ridgeRatio: 0.66, upturn: 0.48 });
-      g.add(rg1);
-      const topRoof = new THREE.Mesh(hipRoofGeometry(3.6, 1.1, 0.68, { ridgeRatio: 0.6, curve: 1.3, upturn: 0.4, segU: 8, segV: 5 }), tileMat);
-      topRoof.position.y = 5.38;
-      topRoof.castShadow = true;
-      g.add(topRoof);
-      const rg2 = new THREE.Group();
-      rg2.position.y = 5.38;
-      addRoofDetails(rg2, 3.6, 1.1, 0.68, tileMat, { ridgeRatio: 0.6, upturn: 0.4 });
-      g.add(rg2);
+      // 上檐由短楼身托住，不让两层屋面互相穿插。
+      block(g, redP, 0, 5.23, 0, 2.95, 0.61, 0.53);
+      for (const [w, d, rh, y, ratio] of [[5.4, 1.7, 0.53, 4.91, 0.63], [3.65, 1.22, 0.55, 5.56, 0.56]]) {
+        const options = { ridgeRatio: ratio, curve: 1.45, upturn: 0.21, segV: 3, tilePitch: 0.22 };
+        const roof = part(g, hipRoofGeometry(w, d, rh, options), tileMat, 0, y, 0);
+        if (y > 5) addRoofDetails(roof, w, d, rh, tileMat, options);
+      }
       // 匾额
       const board = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.68), new THREE.MeshStandardMaterial({
         map: makeLabelTexture('云阙古洲', { bg: '#3a2618', fg: '#ffe6a8', w: 512, h: 140, border: '#d8a83a' }),
         side: THREE.DoubleSide, roughness: 0.55,
       }));
-      board.position.set(0, 4.72, 0.26);
+      board.position.set(0, 4.3, 0.29);
       g.add(board);
       const bb = new THREE.Mesh(new THREE.BoxGeometry(2.66, 0.8, 0.1), woodDark);
-      bb.position.set(0, 4.72, 0.22);
+      bb.position.set(0, 4.3, 0.22);
       g.add(bb);
-      // 牌坊两侧灯笼
       for (const s of [-1, 1]) {
-        const lan = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), lanternRed.clone());
-        lan.scale.set(0.95, 1.2, 0.95);
-        lan.position.set(s * 1.3, 3.55, 0.28);
-        g.add(lan);
-        lanternMats.push(lan.material);
-        const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 4), woodDark);
-        rope.position.set(s * 1.3, 3.95, 0.28);
-        g.add(rope);
-        const tassel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.26, 5), M('#c0201c', { roughness: 0.6 }));
-        tassel.position.set(s * 1.3, 3.26, 0.28);
-        g.add(tassel);
+        paperLantern(g, materials, materials.scarlet, s * 1.21, 3.47, 0.2, 0.235, 0.23);
       }
       bakeStatic(g);
       root.add(g);
@@ -601,69 +571,50 @@ export function buildCloudveil() {
 
     // 街边灯笼串（沿主街两侧的立柱 + 悬链小灯）
     {
-      const postMat = woodDark;
-      const bulbGeo = new THREE.SphereGeometry(0.11, 8, 6);
-      const bulbMats = ['#ff5a3c', '#ffcf7a', '#ff8a5b'].map((c) => uniqueMat('#fff2d8', { emissive: c, emissiveIntensity: 1.6, roughness: 0.4 }));
-      const dummy = new THREE.Object3D();
-      const spots = [];
-      const line = [[17.2, 7.4], [15.4, 7.0], [13.2, 7.2], [11.2, 8.2], [9.4, 8.8], [7.2, 9.6], [5.0, 10.6], [2.4, 11.6], [0.2, 11.2], [-3, 11.8], [-6.4, 12.8]];
+      const strands = new THREE.Group();
+      strands.name = 'cloudveil-lanterns';
+      const line = [[15.4, 7.0], [13.2, 7.2], [11.2, 8.2], [9.4, 8.8], [7.2, 9.6], [5.0, 10.6], [2.4, 11.6], [0.2, 11.2], [-3, 11.8], [-6.4, 12.8]];
       const anchors = [];
       for (let i = 0; i < line.length; i++) {
         const [x, z] = line[i];
         for (const side of [-1, 1]) {
-          const nx = i < line.length - 1 ? line[i + 1][1] - z : 0;
-          const nz = i < line.length - 1 ? -(line[i + 1][0] - x) : 0;
+          const nx = i < line.length - 1 ? line[i + 1][1] - z : z - line[i - 1][1];
+          const nz = i < line.length - 1 ? x - line[i + 1][0] : line[i - 1][0] - x;
           const len = Math.hypot(nx, nz) || 1;
           const ox = x + (nx / len) * 1.9 * side, oz = z + (nz / len) * 1.9 * side;
-          if (i === 0 && side === -1) continue;
           if (Math.abs(ox) < 0.5 && oz > 9 && oz < 11) continue;
           const gy = h(ox, oz);
           const toPond = Math.hypot(ox - px, oz - pz);
           if (toPond < 2.25) continue;
-          const poleH = toPond < 4.6 ? Math.max(3.1, pondY + 2.68 - gy) : 3.1;
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, poleH, 7), postMat);
-          post.position.set(ox, gy + poleH / 2, oz);
-          post.castShadow = true;
-          root.add(post);
-          const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.56, 5), postMat);
-          arm.rotation.z = Math.PI / 2;
-          arm.position.set(ox, gy + poleH - .02, oz);
-          root.add(arm);
-          anchors.push(new THREE.Vector3(ox, gy + poleH - .1, oz));
+          // 临街侧若已有檐廊，不在墙内重复竖杆。
+          if (hallDefs.some(({ x, z, w, d, rot }) => {
+            const c = Math.cos(rot), s = Math.sin(rot);
+            return Math.abs((ox - x) * c - (oz - z) * s) < w / 2 + 0.46 &&
+              Math.abs((ox - x) * s + (oz - z) * c) < d / 2 + 0.6;
+          })) continue;
+          const poleH = toPond < 4.6 ? Math.max(3.52, pondY + 3.1 - gy) : 3.52;
+          part(strands, new THREE.CylinderGeometry(0.052, 0.077, poleH, 7), woodDark, ox, gy + poleH / 2, oz);
+          block(strands, materials.stone, ox, gy + 0.14, oz, 0.22, 0.32, 0.22);
+          block(strands, materials.timber, ox, gy + poleH - 0.08, oz, 0.43, 0.076, 0.085);
+          anchors.push(new THREE.Vector3(ox, gy + poleH - 0.1, oz));
         }
       }
-      // 相邻锚点悬挂灯串
-      const ropeMat = M('#3a2a1c', { roughness: 0.8 });
-      const bulbLists = bulbMats.map(() => []);
       for (let i = 0; i < anchors.length - 1; i++) {
         const a = anchors[i], b = anchors[i + 1];
-        if (a.distanceTo(b) > 10) continue;
         const dist = a.distanceTo(b);
-        const sag = 0.35 + dist * 0.07;
-        const { mesh: rope } = ropeBetween(a, b, sag, 0.02, ropeMat, 12, 4);
-        root.add(rope);
-        const n = Math.max(3, Math.round(dist / 1.25));
+        if (dist > 10) continue;
+        const sag = Math.min(0.65, 0.22 + dist * 0.06);
+        const { mesh: rope, curve } = ropeBetween(a, b, sag, 0.013, woodDark, 10, 3);
+        strands.add(rope);
+        const n = Math.max(2, Math.round(dist / 1.16));
         for (let k = 1; k < n; k++) {
-          const tt = k / n;
-          const p = new THREE.Vector3().lerpVectors(a, b, tt);
-          p.y -= Math.sin(tt * Math.PI) * sag + 0.16;
-          bulbLists[(i + k) % bulbLists.length].push(p);
+          const p = curve.getPoint(k / n);
+          const lamp = (i + k) % 3 ? materials.scarlet : materials.cream;
+          paperLantern(strands, materials, lamp, p.x, p.y - 0.22, p.z, 0.12, 0.08);
         }
       }
-      bulbLists.forEach((list, idx) => {
-        if (!list.length) return;
-        const im = new THREE.InstancedMesh(bulbGeo, bulbMats[idx], list.length);
-        list.forEach((p, i) => {
-          dummy.position.copy(p);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.set(0.95, 1.2, 0.95);
-          dummy.updateMatrix();
-          im.setMatrixAt(i, dummy.matrix);
-        });
-        im.frustumCulled = false;
-        root.add(im);
-        lanternMats.push(bulbMats[idx]);
-      });
+      bakeStatic(strands);
+      root.add(strands);
     }
   }
 
@@ -880,7 +831,7 @@ export function buildCloudveil() {
   }
 
   // ==================================================================
-  //  3) 云阙阁（北侧高台，八角重檐九层塔）
+  //  3) 云阙阁（北侧高台，八角重檐七层塔）
   // ==================================================================
   {
     const x = P.pagoda.x, z = P.pagoda.z;
@@ -894,131 +845,119 @@ export function buildCloudveil() {
       groundMin = Math.min(groundMin, h(x + Math.cos(a) * 6.3, z + Math.sin(a) * 6.3));
     }
     const skirtH = (y - groundMin) + 1.4;
-    const wallMat = new THREE.MeshStandardMaterial({ map: plasterTexture('pagodaWall', { base: '#f0e4cc', stain: '#c4a878' }), roughness: 0.86 });
-    const redMat = M('#9c2f27', { roughness: 0.62 });
-    const tileMat = new THREE.MeshStandardMaterial({ map: roofTileTexture('pagodaRoof', { base: '#39424f', light: '#65758c', dark: '#1d232b' }), roughness: 0.58, metalness: 0.1, color: '#dbe1e8' });
-    const goldMat = M('#e9c46a', { roughness: 0.3, metalness: 0.6, emissive: '#9a6e14', emissiveIntensity: 0.28 });
-    const stoneMat = new THREE.MeshStandardMaterial({ map: stoneBrickTexture('pagodaStone', { base: [176, 168, 152], mortar: '#6a6356', moss: 1.4, rows: 5, cols: 4 }), roughness: 0.92 });
-    const winMat = uniqueMat('#ffcf7a', { emissive: '#ffb040', emissiveIntensity: 1.0, roughness: 0.45 });
-    // 八角石台（两层须弥座）
-    const base1 = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 7.4, 0.9 + skirtH, 8), stoneMat);
-    base1.position.y = 0.45 - skirtH / 2; base1.rotation.y = Math.PI / 8;
-    base1.receiveShadow = true; base1.castShadow = true;
-    g.add(base1);
-    const base2 = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.3, 0.7, 8), stoneMat);
-    base2.position.y = 1.25; base2.rotation.y = Math.PI / 8;
-    g.add(base2);
-    // 汉白玉栏杆（台基边缘一圈）
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2 + Math.PI / 8;
-      const r = 5.75;
-      if (Math.sin(a) > 0.82) continue; // 正南入口留口
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.72, 0.16), M('#e4dcc8', { roughness: 0.82 }));
-      post.position.set(Math.cos(a) * r, 1.28, Math.sin(a) * r);
-      g.add(post);
-      const a2 = ((i + 1) / 24) * Math.PI * 2 + Math.PI / 8;
-      if (Math.sin(a2) > 0.82) continue;
-      const mx = (Math.cos(a) + Math.cos(a2)) * (r / 2), mz = (Math.sin(a) + Math.sin(a2)) * (r / 2);
-      const len = Math.hypot(Math.cos(a2) - Math.cos(a), Math.sin(a2) - Math.sin(a)) * r;
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(len - 0.08, 0.34, 0.08), M('#ddd4be', { roughness: 0.82 }));
-      panel.position.set(mx, 1.12, mz);
-      panel.rotation.y = -Math.atan2(Math.sin(a2) - Math.sin(a), Math.cos(a2) - Math.cos(a));
-      g.add(panel);
+    g.name = 'cloudveil-pagoda';
+    const { red: redMat, tile: tileMat, bronze: goldMat, masonry: stoneMat, stone, dark, timber } = materials;
+    const winMat = uniqueMat('#c9a778', { emissive: '#ffae56', emissiveIntensity: 0.52, roughness: 0.87 });
+    const angle = Math.PI / 8, apothem = Math.cos(angle), halfFace = Math.sin(angle);
+    function octagon(top, bottom, low, high, mat) {
+      const geo = new THREE.CylinderGeometry(top, bottom, high - low, 8).toNonIndexed();
+      geo.computeVertexNormals(); // 八面平墙，不要圆柱的平滑明暗
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, uv.getX(i) * 8, uv.getY(i) * Math.max(1, (high - low) / 1.4));
+      }
+      part(g, geo, mat, 0, (low + high) / 2, 0).rotation.y = angle;
     }
-    // 九层塔身（七层视觉 + 收分）
+    // 石裙、束腰、挑出的压顶石。每面按直线排栏，柱脚不悬在八角台外。
+    octagon(5.48, 5.86, -skirtH, 0.66, stoneMat);
+    octagon(5.6, 5.47, 0.64, 0.79, stone);
+    octagon(5.68, 5.68, 0.79, 0.92, stone);
+    octagon(4.46, 4.61, 0.92, 1.09, stone);
+    octagon(4.34, 4.42, 1.09, 1.44, stoneMat);
+    octagon(4.53, 4.39, 1.44, 1.6, stone);
+    for (let f = 0; f < 8; f++) {
+      const face = new THREE.Group();
+      face.rotation.y = f * Math.PI / 4;
+      g.add(face);
+      const out = 5.39 * apothem, half = 5.39 * halfFace;
+      for (let i = 0; i < 3; i++) {
+        const u = half * (2 * i / 3 - 1);
+        if (!f && i) continue; // 正南悬钟台开口
+        block(face, stone, u, 1.26, out, 0.14, 0.69, 0.14);
+        block(face, stone, u, 1.59, out, 0.19, 0.09, 0.19);
+        if (!f) continue;
+        block(face, stone, u + half / 3, 1.12, out, half * 2 / 3, 0.29, 0.085);
+        block(face, stone, u + half / 3, 1.47, out, half * 2 / 3, 0.085, 0.11);
+      }
+    }
+    // 塔身各层在腰檐内交接。窗框沿面法线排，角柱与起翘的垂脊同轴。
     let yy = 1.6;
     const floors = 7;
-    const spireG = new THREE.Group();
     for (let i = 0; i < floors; i++) {
-      const w = 3.45 - i * 0.3;
-      const fh = i === 0 ? 2.15 : 1.72;
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.94, w, fh, 8), i % 2 ? redMat : wallMat);
-      body.position.y = yy + fh / 2;
-      body.rotation.y = Math.PI / 8;
-      body.castShadow = true; body.receiveShadow = true;
-      g.add(body);
-      // 每层木柱与阑额
-      const rail = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.99, w * 1.01, 0.16, 8), redMat);
-      rail.position.y = yy + fh - 0.05;
-      rail.rotation.y = Math.PI / 8;
-      g.add(rail);
-      // 每面小窗（八面各一扇）
+      const r = 3.45 - i * 0.3, fh = i ? 1.72 : 2.15;
+      const top = i === floors - 1, eave = yy + fh + 0.06;
+      const overhang = 1.8 - 0.1 * i, out = r * apothem;
+      octagon(r, r, yy - (i ? 0.2 : 0), yy + fh, materials.white);
+      octagon(r + 0.07, r + 0.07, yy, yy + 0.16, dark);
+      octagon(r + 0.12, r + 0.12, yy + fh - 0.22, yy + fh - 0.045, redMat);
+      octagon(r + 0.04, r + 0.04, yy + fh - 0.045, yy + fh + 0.34, dark);
       for (let f = 0; f < 8; f++) {
-        const a = (f / 8) * Math.PI * 2 + Math.PI / 8;
-        if (f % 2 === 0) {
-          const win = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.34, fh * 0.44), winMat);
-          win.position.set(Math.sin(a) * (w * 0.975), yy + fh * 0.56, Math.cos(a) * (w * 0.975));
-          win.rotation.y = a;
-          g.add(win);
-          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.04, fh * 0.46, 0.05), redMat);
-          bar.position.set(Math.sin(a) * (w * 0.985), yy + fh * 0.56, Math.cos(a) * (w * 0.985));
-          bar.rotation.y = a;
-          g.add(bar);
+        const face = new THREE.Group();
+        face.rotation.y = f * Math.PI / 4;
+        face.position.y = yy;
+        g.add(face);
+        const px = -r * halfFace;
+        part(face, new THREE.CylinderGeometry(0.083, 0.099, fh + 0.09, 8), redMat, px, fh / 2, out);
+        block(face, i ? dark : stone, px, 0.12, out, 0.245, 0.24, 0.245);
+        const width = r * halfFace * 1.08;
+        if (!i && !f) {
+          block(face, dark, 0, 0.94, out + 0.02, 1.54, 1.88, 0.13);
+          for (const sign of [-1, 1]) {
+            block(face, redMat, sign * 0.35, 0.92, out + 0.09, 0.68, 1.74, 0.075);
+            lattice(face, materials, sign * 0.35, 1.26, out + 0.125, 0.5, 0.66, winMat, true);
+            block(face, goldMat, sign * 0.12, 0.77, out + 0.15, 0.075, 0.15, 0.045);
+          }
+        } else {
+          lattice(face, materials, 0, fh * 0.47, out, width, fh * 0.45, winMat, i < 3);
         }
+        // 柱头斜出角栱与补间铺作承托外檩。挑出距离随层收分。
+        const reach = overhang * 0.63;
+        const corner = new THREE.Group();
+        corner.rotation.y = -angle;
+        face.add(corner);
+        bracket(corner, materials, 0, fh - 0.12, r, reach, 0.25);
+        bracket(face, materials, 0, fh - 0.12, out, reach * apothem, 0.12);
+        block(face, timber, 0, fh + 0.015, (r + reach) * apothem, 2 * (r + reach) * halfFace + 0.05, 0.115, 0.14);
       }
-      // 八角飞檐
-      const rw = w + 2.0 - i * 0.12;
-      const roofGeo = new THREE.ConeGeometry(rw, 0.95, 8, 2, true);
-      roofGeo.rotateY(Math.PI / 8);
-      const roof = new THREE.Mesh(roofGeo, tileMat);
-      roof.position.y = yy + fh + 0.38;
-      roof.castShadow = true;
-      g.add(roof);
-      // 檐口环 + 翘角
-      const eaveRing = new THREE.Mesh(new THREE.TorusGeometry(rw * 0.985, 0.07, 5, 8), tileMat);
-      eaveRing.rotation.x = Math.PI / 2;
-      eaveRing.rotation.z = Math.PI / 8;
-      eaveRing.position.y = yy + fh + 0.04;
-      g.add(eaveRing);
-      for (let c = 0; c < 8; c++) {
-        const a = (c / 8) * Math.PI * 2 + Math.PI / 8;
-        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.42, 4), tileMat);
-        horn.position.set(Math.cos(a) * rw * 0.95, yy + fh + 0.15, Math.sin(a) * rw * 0.95);
-        horn.rotation.z = -Math.cos(a) * 0.6;
-        horn.rotation.x = Math.sin(a) * 0.6;
-        g.add(horn);
-      }
-      yy += fh + 0.42;
+      const roof = octagonalRoofGeometry(r + overhang, top ? 0.27 : r - 0.43, top ? 1.18 : 0.57, {
+        curve: 1.55, upturn: 0.34 - 0.015 * i, thickness: 0.13, tilePitch: i < 3 ? 0.24 : 0.29, segV: i < 3 || top ? 4 : 3,
+      });
+      part(g, roof, tileMat, 0, eave, 0);
+      yy = top ? eave + 1.12 : yy + fh + 0.42;
     }
-    // 塔刹（覆钵 + 相轮 + 宝珠）
-    const spireBase = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.95, 0.5, 12), goldMat);
-    spireBase.position.y = yy + 0.2;
-    g.add(spireBase);
+    // 覆钵压住顶层内口，相轮从中轴挑出，不留浮空金环。
+    part(g, turned([[0.49, -0.11], [0.49, 0], [0.35, 0.12], [0.26, 0.27], [0.14, 0.29]], 12), goldMat, 0, yy, 0);
+    part(g, new THREE.CylinderGeometry(0.043, 0.17, 2.09, 10), goldMat, 0, yy + 1.26, 0);
     for (let i = 0; i < 5; i++) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58 - i * 0.075, 0.06, 6, 16), goldMat);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = yy + 0.55 + i * 0.28;
-      g.add(ring);
+      const radius = 0.43 - i * 0.056;
+      part(g, new THREE.CylinderGeometry(radius * 0.88, radius, 0.082, 12), goldMat, 0, yy + 0.38 + i * 0.24, 0);
     }
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.32, 2.1, 8), goldMat);
-    spire.position.y = yy + 2.25;
-    spire.castShadow = true;
-    g.add(spire);
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), goldMat);
-    orb.position.y = yy + 3.42;
-    g.add(orb);
+    part(g, new THREE.SphereGeometry(0.155, 10, 7), goldMat, 0, yy + 2.36, 0);
     // 悬钟架（阁前）
     const bellBeam = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.14, 0.24), redMat);
     bellBeam.position.set(0, 3.28, 5.2);
     g.add(bellBeam);
-    const dais = new THREE.Mesh(new THREE.BoxGeometry(2.62, 5.3, 2.64), stoneMat);
-    dais.position.set(0, -1.73, 5.86);
-    g.add(dais);
+    const dais = new THREE.BoxGeometry(2.54, 5.18, 2.56);
+    const uv = dais.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 4);
+    part(g, dais, stoneMat, 0, -1.84, 5.86);
+    block(g, stone, 0, 0.83, 5.86, 2.62, 0.18, 2.64);
+    block(g, stone, 0, 0.54, 5.86, 2.59, 0.09, 2.61);
     for (const s of [-1, 1]) {
       const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 3.2, 8), redMat);
       p.position.set(s * 0.82, 1.65, 5.2);
       p.castShadow = true;
       g.add(p);
-      const roofP = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.5, 4), tileMat);
-      roofP.position.set(s * 0.82, 3.58, 5.2);
+      block(g, stone, s * 0.82, 0.99, 5.2, 0.34, 0.14, 0.34);
+      block(g, dark, s * 0.82, 3.38, 5.2, 0.3, 0.15, 0.53);
       for (const y of [1.08, 3.09]) {
         const collar = new THREE.Mesh(new THREE.CylinderGeometry(.142, .142, .13, 12), goldMat);
         collar.position.set(s * .82, y, 5.2);
         g.add(collar);
       }
-      roofP.rotation.y = Math.PI / 4;
-      g.add(roofP);
     }
+    const hood = part(g, hipRoofGeometry(2.47, 1, 0.39, { ridgeRatio: 0.58, upturn: 0.14, segV: 3, tilePitch: 0.2 }), tileMat, 0, 3.47, 5.2);
+    addRoofDetails(hood, 2.47, 1, 0.39, tileMat, { ridgeRatio: 0.58 });
     // 阁前香炉
     const censer = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.46, 0.56, 8), goldMat);
     censer.position.set(0, 1.2, 4.5);
@@ -1029,12 +968,11 @@ export function buildCloudveil() {
       g.add(leg);
     }
     bakeStatic(g);
-    experiences.cloudveil_bell = bellExperience(g, bellBeam, M('#804221'), redMat);
+    experiences.cloudveil_bell = bellExperience(g, bellBeam, timber, redMat);
     root.add(g);
     // 塔身窗光呼吸
     updatables.push((t) => {
-      winMat.emissiveIntensity = 0.86 + 0.22 * Math.sin(t * 1.3) + 0.06 * Math.sin(t * 3.7);
-      spireG.rotation.y = t * 0.2;
+      winMat.emissiveIntensity = 0.52 + 0.08 * Math.sin(t * 1.3) + 0.035 * Math.sin(t * 3.7);
     });
     // 塔顶金辉（点光）
     const topLight = new THREE.PointLight('#ffd98a', 1.2, 16, 2);
@@ -1205,7 +1143,7 @@ export function buildCloudveil() {
   // 动画：灯笼呼吸 + 河灯漂移 + 锦鲤游弋
   updatables.push((t) => {
     for (let i = 0; i < lanternMats.length; i++) {
-      lanternMats[i].emissiveIntensity = 1.3 + 0.45 * Math.sin(t * 1.7 + i * 0.8);
+      lanternMats[i].emissiveIntensity = 0.81 + 0.13 * Math.sin(t * 1.7 + i * 0.8);
     }
     for (const ll of riverLanterns) {
       const u = ll.group.userData;

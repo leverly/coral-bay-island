@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { applySurface } from '../core/realMaterials.js';
+import { createRng } from '../core/rng.js';
+import { broadleafGeometry, coniferGeometry, leafMaterial } from './foliage.js';
 import { islandHeightAt, islandRadialT } from '../world/fields.js';
 
 /* ================================================================== */
@@ -75,44 +78,22 @@ export function scatterSpots(id, rng, {
 }
 
 /* ------------------------------------------------------------------ */
-/*  阔叶树（雨林/庭院）：弯曲树干 + 多团树冠                             */
+/*  阔叶林与针叶林：木质骨架和透光叶簇分别实例化，树皮不继承叶色。 */
 /* ------------------------------------------------------------------ */
 
-function broadleafCrownGeo(seed, { blobs = 6, radius = 1.5, height = 3.2 } = {}) {
-  let s = seed;
-  const rnd = () => {
-    s = (s * 16807) % 2147483647;
-    return s / 2147483647;
-  };
-  const parts = [];
-  const main = new THREE.IcosahedronGeometry(radius, 1);
-  main.scale(1.15, 0.78, 1.15);
-  main.translate(0, height, 0);
-  parts.push(main);
-  for (let i = 0; i < blobs - 1; i++) {
-    const a = (i / (blobs - 1)) * Math.PI * 2 + rnd() * 0.8;
-    const rr = radius * (0.5 + rnd() * 0.45);
-    const g = new THREE.IcosahedronGeometry(radius * (0.55 + rnd() * 0.3), 1);
-    g.scale(1, 0.82, 1);
-    g.translate(Math.cos(a) * rr, height - radius * 0.2 + rnd() * radius * 0.75, Math.sin(a) * rr);
-    parts.push(g);
-  }
-  return mergeAll(parts);
+function trunkMaterial(color) {
+  return applySurface(new THREE.MeshStandardMaterial({ color, roughness: .9 }), 'bark', { repeat: [1, 1], strength: .8 });
 }
 
 export function createBroadleafForest(id, rng, spots, {
   palette = ['#2f7d3c', '#3d9448', '#4fae52', '#27703a', '#5cb85e'],
   trunkColor = '#5a4030',
-  scale = 1, heightScale = 1, radius = 1.55, height = 3.4, variants = 2, castShadow = true,
+  scale = 1, heightScale = 1, radius = 1.55, height = 3.4, variants = 2, castShadow = true, wind,
 } = {}) {
   const group = new THREE.Group();
-  const trunkGeo = mergeAll([
-    new THREE.CylinderGeometry(0.16, 0.34, height, 7, 3).translate(0, height / 2, 0),
-    new THREE.CylinderGeometry(0.1, 0.18, height * 0.55, 6, 2).rotateZ(0.55).translate(0.45, height * 0.8, 0),
-    new THREE.CylinderGeometry(0.09, 0.16, height * 0.5, 6, 2).rotateZ(-0.6).rotateY(1.1).translate(-0.38, height * 0.76, 0.2),
-  ]);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: trunkColor, roughness: 0.95 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.88, flatShading: true });
+  const { trunk, crowns } = broadleafGeometry(height, radius, variants);
+  const trunkMat = trunkMaterial(trunkColor);
+  const leafMat = leafMaterial({ wind });
   const perVariant = Array.from({ length: variants }, () => []);
   spots.forEach((p, i) => {
     const sc = (p.scale ?? rng.range(0.75, 1.3)) * scale;
@@ -123,11 +104,10 @@ export function createBroadleafForest(id, rng, spots, {
       col: p.col ?? palette[Math.floor(rng() * palette.length)],
     });
   });
-  const trunkIM = makeInstanced(trunkGeo, trunkMat, perVariant.flat(), { castShadow });
+  const trunkIM = makeInstanced(trunk, trunkMat, perVariant.flat(), { castShadow, receiveShadow: true, colorKey: 'woodColor' });
   if (trunkIM) group.add(trunkIM);
   perVariant.forEach((items, vi) => {
-    const geo = broadleafCrownGeo(11 + vi * 37, { blobs: 5 + vi, radius, height });
-    const im = makeInstanced(geo, leafMat, items, { castShadow });
+    const im = makeInstanced(crowns[vi], leafMat, items, { castShadow, receiveShadow: true });
     if (im) group.add(im);
   });
   group.userData.trunkMat = trunkMat;
@@ -136,24 +116,18 @@ export function createBroadleafForest(id, rng, spots, {
 }
 
 /* ------------------------------------------------------------------ */
-/*  针叶/松树：多层锥冠（云阙山岭、浮岛）                                */
+/*  针叶/松树：螺旋轮生枝条（云阙山岭、浮岛）                                */
 /* ------------------------------------------------------------------ */
 
 export function createConifers(id, rng, spots, {
   palette = ['#2f6b4a', '#3a7d52', '#275c44', '#4a8e5e'],
   trunkColor = '#5b4232',
-  scale = 1,
+  scale = 1, wind,
 } = {}) {
   const group = new THREE.Group();
-  const trunkGeo = new THREE.CylinderGeometry(0.1, 0.24, 3.4, 6).translate(0, 1.7, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: trunkColor, roughness: 0.95 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.86, flatShading: true });
-  const tiers = [
-    new THREE.ConeGeometry(1.55, 1.7, 7).translate(0, 3.0, 0),
-    new THREE.ConeGeometry(1.15, 1.55, 7).translate(0, 4.3, 0),
-    new THREE.ConeGeometry(0.78, 1.4, 7).translate(0, 5.5, 0),
-  ];
-  const crownGeo = mergeAll(tiers);
+  const { trunk, crown } = coniferGeometry();
+  const trunkMat = trunkMaterial(trunkColor);
+  const leafMat = leafMaterial({ pine: true, wind });
   const items = spots.map((p) => {
     const sc = (p.scale ?? rng.range(0.7, 1.35)) * scale;
     return {
@@ -162,8 +136,8 @@ export function createConifers(id, rng, spots, {
       col: p.col ?? palette[Math.floor(rng() * palette.length)],
     };
   });
-  const t = makeInstanced(trunkGeo, trunkMat, items);
-  const c = makeInstanced(crownGeo, leafMat, items);
+  const t = makeInstanced(trunk, trunkMat, items, { receiveShadow: true, colorKey: 'woodColor' });
+  const c = makeInstanced(crown, leafMat, items, { receiveShadow: true });
   if (t) group.add(t);
   if (c) group.add(c);
   return group;
@@ -220,23 +194,29 @@ export function createBambooGrove(id, rng, spots, { color = '#7fae5a', leaf = '#
 /* ------------------------------------------------------------------ */
 
 export function bladeClumpGeo(blades = 5, height = 0.55, width = 0.06) {
-  const parts = [];
+  const rand = createRng(813), pos = [], colors = [], uv = [], index = [];
   for (let i = 0; i < blades; i++) {
-    const a = (i / blades) * Math.PI * 2;
-    const hh = height * (0.75 + ((i * 37) % 10) / 33);
-    const g = new THREE.PlaneGeometry(width, hh, 1, 2);
-    // 顶点收尖
-    const pos = g.attributes.position;
-    for (let k = 0; k < pos.count; k++) {
-      const y = pos.getY(k);
-      if (y > hh * 0.2) pos.setX(k, pos.getX(k) * (y > hh * 0.45 ? 0.1 : 0.6));
+    const a = i * 2.4 + rand.range(-.32, .32), ca = Math.cos(a), sa = Math.sin(a);
+    const hh = height * rand.range(.7, 1.15), lean = rand.range(.21, .75);
+    for (const t of [0, .56, 1]) {
+      const d = hh * (.07 + lean * t * t);
+      const y = hh * t * (1 - lean * .54 * t * t);
+      for (const sign of [-1, 1]) {
+        const w = sign * width * .5 * (1 - .98 * t * t);
+        pos.push(ca * d - sa * w, y + w * t * .45, sa * d + ca * w);
+        colors.push(.21 + t * 1.1, .33 + t * .74, .25 + t * .5);
+        uv.push(.5 + sign * .5, t);
+      }
     }
-    g.translate(0, hh / 2, 0);
-    g.rotateY(a);
-    g.rotateZ((i % 2 ? 1 : -1) * 0.12);
-    parts.push(g);
+    for (const j of [6 * i, 6 * i + 2]) index.push(j, j + 1, j + 2, j + 2, j + 1, j + 3);
   }
-  return mergeAll(parts);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 export function createGrassTufts(id, rng, spots, {
@@ -244,7 +224,7 @@ export function createGrassTufts(id, rng, spots, {
   height = 0.55, width = 0.07, scale = 1, wind = true,
 } = {}) {
   const geo = bladeClumpGeo(5, height, width);
-  const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, vertexColors: true, side: THREE.DoubleSide });
   const items = spots.map((p) => {
     const sc = (p.scale ?? rng.range(0.7, 1.35)) * scale;
     return {
@@ -253,7 +233,7 @@ export function createGrassTufts(id, rng, spots, {
       col: p.col ?? palette[Math.floor(rng() * palette.length)],
     };
   });
-  const im = makeInstanced(geo, mat, items, { castShadow: false, receiveShadow: false });
+  const im = makeInstanced(geo, mat, items, { castShadow: false, receiveShadow: true });
   if (im && wind) {
     const windU = { value: 0 };
     mat.onBeforeCompile = (shader) => {
@@ -284,18 +264,24 @@ export function createFlowerField(id, rng, spots, {
 } = {}) {
   const group = new THREE.Group();
   const stemGeo = new THREE.CylinderGeometry(0.014, 0.02, height, 4).translate(0, height / 2, 0);
-  const headParts = [];
-  for (let i = 0; i < 5; i++) {
-    const p = new THREE.SphereGeometry(flowerSize, 6, 5);
-    const a = (i / 5) * Math.PI * 2;
-    p.scale(1, 0.55, 1);
-    p.translate(Math.cos(a) * flowerSize * 0.7, height + Math.sin(a) * flowerSize * 0.4, Math.sin(a) * flowerSize * 0.7);
-    headParts.push(p);
+  // 杯形花瓣保留卷边和中央凹陷，每瓣四面。
+  const pos = [], colors = [], indices = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3, ca = Math.cos(a), sa = Math.sin(a);
+    for (const [r, w, y] of [[0, 0, 0], [.85, -.61, .47], [.85, 0, .23], [.85, .61, .43], [1.63, 0, .56]]) {
+      pos.push((ca * r - sa * w) * flowerSize, height + (y + sa * r * .2) * flowerSize, (sa * r + ca * w) * flowerSize);
+      colors.push(1, r ? .95 : .32, r ? .91 : .07);
+    }
+    const j = 5 * i;
+    indices.push(j, j + 1, j + 2, j, j + 2, j + 3, j + 1, j + 4, j + 2, j + 2, j + 4, j + 3);
   }
-  headParts.push(new THREE.SphereGeometry(flowerSize * 0.55, 6, 5).translate(0, height, 0));
-  const headGeo = mergeAll(headParts);
-  const stemMat = new THREE.MeshStandardMaterial({ color: stemColor, roughness: 0.9 });
-  const headMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7, emissive: '#222222', emissiveIntensity: 0.25 });
+  const headGeo = new THREE.BufferGeometry();
+  headGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  headGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  headGeo.setIndex(indices);
+  headGeo.computeVertexNormals();
+  const stemMat = new THREE.MeshStandardMaterial({ color: stemColor, roughness: .9 });
+  const headMat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .74 });
   const items = spots.map((p) => {
     const sc = p.scale ?? rng.range(0.75, 1.3);
     return {
@@ -304,7 +290,7 @@ export function createFlowerField(id, rng, spots, {
       col: p.col ?? palette[Math.floor(rng() * palette.length)],
     };
   });
-  const s = makeInstanced(stemGeo, stemMat, items, { castShadow: false });
+  const s = makeInstanced(stemGeo, stemMat, items, { castShadow: false, colorKey: 'stemColor' });
   const h = makeInstanced(headGeo, headMat, items, { castShadow: false });
   if (s) group.add(s);
   if (h) group.add(h);
@@ -312,45 +298,82 @@ export function createFlowerField(id, rng, spots, {
 }
 
 /* ------------------------------------------------------------------ */
-/*  岩石：多面体群（可用实例化）                                        */
+/*  岩石：共顶点变形，按断面投影 UV；保留棱线而不逐三角形断裂。 */
 /* ------------------------------------------------------------------ */
 
+export function weatheredRock(seed, detail = 2, cliff = false) {
+  const rand = createRng(seed);
+  const source = new THREE.IcosahedronGeometry(1, detail);
+  source.deleteAttribute('normal');
+  source.deleteAttribute('uv');
+  const g = mergeVertices(source);
+  const p = g.attributes.position;
+  const phase = rand() * 6.28, shear = rand.range(-.21, .18);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    // 超椭球削平顶面与底部，偏斜断层令岩块具有不同朝向的破面。
+    const n = cliff ? 5 : 3.1;
+    const k = (Math.abs(x) ** n + Math.abs(y) ** n + Math.abs(z) ** n) ** (-1 / n);
+    const seam = Math.sin(phase + 4 * x - z * 2 + y) * .095 + Math.cos(phase + z * 6 + y * 3) * .054;
+    const r = k * (1 + seam - y * .11 + rand.range(-.048, .048));
+    const top = .83 - x * .19 + .07 * Math.sin(z * 4 + phase);
+    p.setXYZ(i, x * r + shear * y, Math.min(top, y * k) + seam * .47, z * r + .09 * x);
+  }
+  g.computeVertexNormals();
+  const geo = g.toNonIndexed(), { position, normal } = geo.attributes;
+  const uv = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < position.count; i += 3) {
+    a.fromBufferAttribute(position, i); b.fromBufferAttribute(position, i + 1); c.fromBufferAttribute(position, i + 2);
+    const face = b.sub(a).cross(c.sub(a)).normalize();
+    const top = Math.abs(face.y) > Math.max(Math.abs(face.x), Math.abs(face.z));
+    const side = !top && Math.abs(face.x) > Math.abs(face.z);
+    for (let j = i; j < i + 3; j++) {
+      a.fromBufferAttribute(normal, j).lerp(face, cliff ? .53 : .29).normalize();
+      normal.setXYZ(j, a.x, a.y, a.z);
+      uv.push((side ? position.getZ(j) : position.getX(j)) * .55, top ? position.getZ(j) * .55 : position.getY(j) * (cliff ? 1.35 : .55));
+    }
+  }
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return geo;
+}
+
+export function rockMaterial(color, repeat = [1, 1], roughness = .91) {
+  return applySurface(new THREE.MeshStandardMaterial({ color, roughness }), 'rock', { repeat, strength: .8 });
+}
+
 export function createRockScatter(rng, spots, {
-  color = '#8a8f96', color2 = '#6f747c', flat = true, size = 1,
+  color = '#8a8f96', color2 = '#6f747c', flat = false, size = 1,
 } = {}) {
   const group = new THREE.Group();
-  const geo = new THREE.DodecahedronGeometry(1, 0);
-  // 顶点噪点扰动，避免完美菱形
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const k = 0.78 + ((i * 97) % 31) / 60;
-    pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * (0.62 + (i % 5) * 0.08), pos.getZ(i) * k);
-  }
-  geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.96, flatShading: flat });
+  const mat = rockMaterial('#ffffff');
+  mat.flatShading = flat;
   const items = spots.map((p) => {
     const sc = (p.scale ?? rng.range(0.45, 1.2)) * size;
     return {
-      x: p.x, y: p.y + sc * 0.22, z: p.z, rot: p.rot ?? rng() * Math.PI * 2, rx: rng.range(-0.2, 0.2),
+      x: p.x, y: p.y + sc * 0.09, z: p.z, rot: p.rot ?? rng() * Math.PI * 2, rx: rng.range(-0.2, 0.2),
       sx: sc * rng.range(0.85, 1.5), sy: sc * rng.range(0.55, 1.0), sz: sc * rng.range(0.85, 1.4),
       col: p.col ?? (rng() > 0.5 ? color : color2),
     };
   });
-  const im = makeInstanced(geo, mat, items, { castShadow: true, receiveShadow: true });
-  if (im) group.add(im);
+  for (let i = 0; i < 2; i++) {
+    const batch = items.filter((_, j) => j % 2 === i);
+    if (!batch.length) continue;
+    const geo = weatheredRock(27 + i * 85, 1);
+    const { position } = geo.attributes, tint = [];
+    for (let j = 0; j < position.count; j++) {
+      const f = THREE.MathUtils.smoothstep(position.getY(j), -.26, .77);
+      tint.push(.47 + f * .65, .51 + f * .6, .48 + f * .52);
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
+    mat.vertexColors = true;
+    group.add(makeInstanced(geo, mat, batch, { castShadow: true, receiveShadow: true }));
+  }
   return group;
 }
 
 /** 手工摆放的大石（单块，写入静态合并） */
 export function bigRock(geoRng, scale = 1, color = '#7d8389') {
-  const geo = new THREE.DodecahedronGeometry(1, 1);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const k = 0.82 + geoRng() * 0.35;
-    pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k, pos.getZ(i) * k);
-  }
-  geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.95, flatShading: true }));
+  const m = new THREE.Mesh(weatheredRock(Math.floor(geoRng() * 65536)), rockMaterial(color));
   m.scale.set(scale * geoRng.range(0.9, 1.4), scale * geoRng.range(0.6, 1.0), scale * geoRng.range(0.9, 1.4));
   m.rotation.set(geoRng() * 0.4, geoRng() * 6.28, geoRng() * 0.4);
   m.castShadow = true;

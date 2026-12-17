@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { bakeStatic, canvasTex, cylBetween, uniqueMat } from '../../shared/island-kit/kit.js';
+import { applySurface } from '../../shared/core/realMaterials.js';
+import { crystalGeom, crystalMaterial } from './minerals.js';
 
 const { clamp, damp, smoothstep } = THREE.MathUtils;
 function add(group, geo, mat, x, y, z) {
@@ -10,7 +12,7 @@ function add(group, geo, mat, x, y, z) {
 }
 
 // 三簇晶石嵌在树根朝东的岩面，避开南侧入口牌和外圈晶柱。
-export function crystalChords(tree, crystalGeom, core, rings) {
+export function crystalChords(tree, core, rings) {
   const stones = new THREE.Group();
   stones.rotation.y = 1.08;
   tree.add(stones);
@@ -18,13 +20,11 @@ export function crystalChords(tree, crystalGeom, core, rings) {
     const group = new THREE.Group();
     group.position.set((i - 1) * 1.38, 0.32, i === 1 ? 2.4 : 2.05);
     stones.add(group);
-    const mat = uniqueMat(color, { emissive: color, emissiveIntensity: 0.18, metalness: 0.35, roughness: 0.14 });
+    const mat = crystalMaterial(color);
     const height = [1.73, 2.16, 1.9][i];
-    const gem = add(group, crystalGeom(0.44, height), mat, 0, 0, 0);
-    const cuts = new THREE.LineSegments(new THREE.EdgesGeometry(gem.geometry), new THREE.LineBasicMaterial({ color: '#ffefea' }));
-    group.add(cuts);
+    add(group, crystalGeom(0.44, height), mat, 0, 0, 0);
     for (const s of [-1, 1]) {
-      add(group, crystalGeom(0.23, height * 0.63, 5), mat, s * 0.28, 0, 0.2).rotation.z = -s * 0.39;
+      add(group, crystalGeom(0.23, height * 0.63), mat, s * 0.28, 0, 0.2).rotation.z = -s * 0.39;
     }
     bakeStatic(group);
     const halo = add(group, new THREE.TorusGeometry(0.38, 0.023, 6, 32), new THREE.MeshBasicMaterial({ color }), 0, height - 0.16, 0);
@@ -44,7 +44,7 @@ export function crystalChords(tree, crystalGeom, core, rings) {
         const rise = step === 3 ? smoothstep(t - last, 0.25, 2.12) : 0;
         for (const [i, { mat, halo, height }] of gems.entries()) {
           const burst = i === step - 1 ? Math.exp(-3 * (t - last)) : 0;
-          mat.emissiveIntensity = i < step ? 1 + burst * 2 : i === step ? 0.64 + 0.34 * Math.sin(5 * t) : 0.12;
+          mat.emissiveIntensity = i < step ? 0.28 + burst * 0.62 : i === step ? 0.23 + 0.13 * Math.sin(5 * t) : 0.035;
           halo.visible = i <= step;
           halo.position.y = height - 0.22 + 0.12 * Math.sin(t * 3 + i) + burst * 0.4;
           halo.scale.setScalar(i === step ? 1.18 : 0.7 + burst);
@@ -56,11 +56,52 @@ export function crystalChords(tree, crystalGeom, core, rings) {
         return step === 3 && t - last > 4.4;
       },
       stop() {
-        for (const { mat, halo } of gems) { mat.emissiveIntensity = 0.18; halo.visible = false; }
+        for (const { mat, halo } of gems) { mat.emissiveIntensity = 0.035; halo.visible = false; }
         for (const obj of [core, ...rings]) obj.scale.setScalar(1);
       },
     };
   };
+}
+
+// 共用一片纵裁布及包边，沿经线缝合；下端开口，裙口接承力绳。
+function addEnvelope(balloon, brass) {
+  const cloth = ['#cd526c', '#ffe4b3', '#826194', '#58989e'].map(c =>
+    applySurface(uniqueMat(c, { roughness: 0.83, side: THREE.DoubleSide }), 'fabric', { repeat: [1, 6], strength: 0.8 }));
+  const tape = uniqueMat('#713d47', { roughness: 0.86 });
+  const profile = new THREE.CatmullRomCurve3([
+    [0.55, -2.94], [0.67, -2.48], [1.62, -1.55], [2.31, -0.55], [2.57, 0.51],
+    [2.4, 1.54], [1.93, 2.28], [1.23, 2.8], [0.42, 3.02],
+  ].map(([r, y]) => new THREE.Vector3(r, y, 0)));
+  const positions = [], uv = [], indices = [], seam = [];
+  const rows = 24, cols = 6, span = Math.PI / 8;
+  for (let j = 0; j <= rows; j++) {
+    const v = j / rows;
+    const { x: radius, y } = profile.getPointAt(v);
+    seam.push(new THREE.Vector3(0, y, radius));
+    for (let i = 0; i <= cols; i++) {
+      const u = i / cols;
+      const r = radius * (1 + 0.036 * Math.sin(u * Math.PI) * Math.sin(v * Math.PI));
+      positions.push(r * Math.sin(u * span), y, r * Math.cos(u * span));
+      uv.push(u, v);
+      if (i && j) {
+        const b = j * (cols + 1) + i, a = b - cols - 2;
+        indices.push(a, a + 1, b, a, b, b - 1);
+      }
+    }
+  }
+  const panel = new THREE.BufferGeometry();
+  panel.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  panel.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  panel.setIndex(indices); panel.computeVertexNormals();
+  const binding = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seam), rows, 0.017, 4);
+  for (let i = 0; i < 16; i++) {
+    add(balloon, panel, cloth[i % 4], 0, 0, 0).rotation.y = span * i;
+    add(balloon, binding, tape, 0, 0, 0).rotation.y = span * i;
+  }
+  add(balloon, new THREE.CylinderGeometry(0.42, 0.45, 0.055, 32), cloth[1], 0, 3.02, 0);
+  for (const [r, y, material] of [[0.42, 3.03, tape], [0.55, -2.94, brass], [0.67, -2.48, tape]]) {
+    add(balloon, new THREE.TorusGeometry(r, 0.038, 6, 32), material, 0, y, 0).rotation.x = Math.PI / 2;
+  }
 }
 
 export function makeBalloon(root, updatables, launch, castle) {
@@ -68,33 +109,45 @@ export function makeBalloon(root, updatables, launch, castle) {
   balloon.position.copy(launch);
   const heading = Math.atan2(launch.x - castle.x, launch.z - castle.z);
   balloon.rotation.y = heading;
-  const fabrics = ['#f369a3', '#ffe3a4', '#9360cf', '#74dada'].map(c => uniqueMat(c, { emissive: c, emissiveIntensity: 0.22 }));
-  for (let i = 0; i < 16; i++) {
-    const panel = add(balloon, new THREE.SphereGeometry(2.6, 5, 20, i * Math.PI / 8, Math.PI / 8), fabrics[i % 4], 0, 0, 0);
-    panel.scale.y = 1.22;
-  }
-  const weave = canvasTex('dream-weave', 256, 128, ctx => {
-    ctx.fillStyle = '#5a3028'; ctx.fillRect(0, 0, 256, 128);
-    for (let i = 0; i < 16; i++) for (let j = -1; j < 8; j++) {
-      const x = 32 * j + (i % 2) * 16, y = i * 8;
-      ctx.fillStyle = i % 3 ? '#c4804b' : '#ad6942'; ctx.fillRect(x, y, 31, 7);
-      ctx.fillStyle = '#e6a769'; ctx.fillRect(x + 2, y + 1, 27, 2);
+  const brass = uniqueMat('#cd995e', { metalness: 0.66, roughness: 0.35 });
+  const wood = applySurface(uniqueMat('#915534', { roughness: 0.61 }), 'wood', { repeat: [2, 1], strength: 0.8 });
+  const rope = uniqueMat('#d1ac7c', { roughness: 0.92 });
+  addEnvelope(balloon, brass);
+  // 交错压住竖篾的藤条，以同一织纹产生近景凹凸。
+  const weave = canvasTex('dream-wicker', 512, 256, ctx => {
+    ctx.fillStyle = '#45261e'; ctx.fillRect(0, 0, 512, 256);
+    for (let x = 0; x < 512; x += 32) {
+      ctx.fillStyle = '#965633'; ctx.fillRect(x + 1, 0, 8, 256);
+      ctx.fillStyle = '#dfac6a'; ctx.fillRect(x + 3, 0, 2, 256);
+    }
+    for (let i = 0; i < 32; i++) {
+      const y = i * 8;
+      const fiber = ctx.createLinearGradient(0, y, 0, y + 8);
+      fiber.addColorStop(0, '#a26339'); fiber.addColorStop(0.32, i % 3 ? '#ebbc7d' : '#dca66a');
+      fiber.addColorStop(1, '#693820'); ctx.fillStyle = fiber;
+      for (let j = -1; j < 8; j++) ctx.fillRect(64 * j + (i % 2) * 32 + 9, y, 56, 7.7);
     }
   });
-  const wicker = uniqueMat('#ffffff', { map: weave });
-  const wood = uniqueMat('#643033'), brass = uniqueMat('#e9ae60', { metalness: 0.45, roughness: 0.3 });
-  const rope = uniqueMat('#f5d298');
-  add(balloon, new THREE.BoxGeometry(2, 0.14, 2), wood, 0, -6.35, 0);
+  const wicker = uniqueMat('#f3dfc9', { map: weave, bumpMap: weave, bumpScale: 0.008, roughness: 0.86 });
+  add(balloon, new THREE.BoxGeometry(1.95, 0.14, 1.95), wood, 0, -6.35, 0);
   for (let i = 0; i < 4; i++) {
     const side = new THREE.Group(); side.rotation.y = i * Math.PI / 2; balloon.add(side);
-    add(side, new THREE.BoxGeometry(1.94, 0.82, 0.09), wicker, 0, -5.88, -0.96);
-    add(side, new THREE.BoxGeometry(2.03, 0.12, 0.16), wood, 0, -5.43, -0.96);
-    for (const x of [-0.8, -0.4, 0.4, 0.8]) add(side, new THREE.BoxGeometry(0.055, 0.135, 0.18), brass, x, -5.43, -0.96);
-    add(side, new THREE.CylinderGeometry(0.08, 0.08, 1.22, 8), brass, 0.96, -5.82, -0.96);
-    side.add(cylBetween(new THREE.Vector3(0.96, -5.25, -0.96), new THREE.Vector3(1.26, -2.2, -1.26), 0.032, 0.04, rope));
-    side.add(cylBetween(new THREE.Vector3(1.12, -3.53, -1.12), new THREE.Vector3(0, -3.95, 0), 0.035, 0.035, brass));
+    add(side, new THREE.BoxGeometry(1.85, 0.83, 0.095), wicker, 0, -5.88, -0.94);
+    for (const y of [-5.44, -6.29]) {
+      add(side, new THREE.CylinderGeometry(0.077, 0.077, 1.88, 10), wood, 0, y, -0.94).rotation.z = Math.PI / 2;
+      for (const x of [-0.74, -0.35, 0.35, 0.74]) {
+        add(side, new THREE.CylinderGeometry(0.084, 0.084, 0.054, 10), brass, x, y, -0.94).rotation.z = Math.PI / 2;
+      }
+    }
+    add(side, new THREE.CylinderGeometry(0.092, 0.092, 1.08, 10), wood, 0.94, -5.86, -0.94);
+    add(side, new THREE.CylinderGeometry(0.098, 0.098, 0.13, 10), brass, 0.94, -5.32, -0.94);
+    const joint = new THREE.Vector3(0.76, -3.96, -0.76);
+    side.add(cylBetween(new THREE.Vector3(0.94, -5.32, -0.94), joint, 0.036, 0.044, brass));
+    side.add(cylBetween(joint, new THREE.Vector3(0.39, -2.94, -0.39), 0.029, 0.029, rope));
+    side.add(cylBetween(joint, new THREE.Vector3(0, -3.96, 0), 0.031, 0.031, brass));
+    add(side, new THREE.BoxGeometry(1.55, 0.054, 0.061), brass, 0, -3.96, -0.76);
   }
-  add(balloon, new THREE.CylinderGeometry(0.3, 0.2, 0.26, 16), brass, 0, -3.95, 0);
+  add(balloon, new THREE.CylinderGeometry(0.29, 0.2, 0.26, 16), brass, 0, -3.95, 0);
   bakeStatic(balloon);
   const flame = add(balloon, new THREE.ConeGeometry(0.16, 0.55, 10), uniqueMat('#ffe29c', { emissive: '#ff8428', emissiveIntensity: 2.2 }), 0, -3.56, 0);
   root.add(balloon);

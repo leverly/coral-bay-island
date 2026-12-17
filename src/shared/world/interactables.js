@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applySurface } from '../core/realMaterials.js';
 import { makeSignTexture } from './textures.js';
 
 /**
@@ -70,9 +71,11 @@ export function createMarker({
   const group = new THREE.Group();
   group.position.set(x, groundY, z);
 
-  const poleMat = new THREE.MeshStandardMaterial({ color: '#3b4250', roughness: 0.5, metalness: 0.3 });
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, height, 8), poleMat);
-  pole.position.y = height / 2;
+  // 铸铁底座、锥形杆与固定环一体车削，避免在斜坡上悬空。
+  const poleMat = applySurface(new THREE.MeshStandardMaterial({ color: '#46524f', roughness: 0.54, metalness: 0.52 }), 'metal', { repeat: [1, 4], strength: 0.58 });
+  const profile = [[0.145,-0.32],[0.145,0.065],[0.118,0.09],[0.085,0.105],[0.073,0.24],
+    [0.08,0.25],[0.08,0.28],[0.058,0.3],[0.044,height-0.44],[0.065,height-0.43],[0.065,height-0.38],[0.048,height-0.37],[0.048,height]];
+  const pole = new THREE.Mesh(new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(...p)), 14), poleMat);
   pole.castShadow = true;
   group.add(pole);
 
@@ -93,15 +96,18 @@ export function createMarker({
   signPivot.position.y = height + 0.32 * signScale;
   group.add(signPivot);
   const sign = new THREE.Mesh(new THREE.CircleGeometry(0.62 * signScale, 40), signMat);
-  sign.position.y = 0;
+  sign.position.z = 0.045;
   sign.castShadow = true;
   signPivot.add(sign);
 
   const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.63 * signScale, 0.06, 8, 40),
-    new THREE.MeshStandardMaterial({ color: ring, roughness: 0.35, metalness: 0.2, emissive: ring, emissiveIntensity: 0.15 })
+    new THREE.TorusGeometry(0.61 * signScale, 0.026, 8, 48),
+    new THREE.MeshStandardMaterial({ color: ring, emissive: ring, emissiveIntensity: 0, roughness: 0.37, metalness: 0.55 })
   );
-  rim.position.y = 0;
+  const back = new THREE.Mesh(new THREE.CylinderGeometry(0.625 * signScale, 0.625 * signScale, 0.08, 48), poleMat);
+  back.rotation.x = Math.PI / 2;
+  signPivot.add(back);
+  rim.position.z = 0.04;
   signPivot.add(rim);
 
   // 记录小徽章（由 main 通过 setRecord 更新，显示个人最佳/次数）
@@ -140,29 +146,13 @@ export function createMarker({
   }
   signPivot.rotation.y = faceYaw ?? 0;
 
-  // 地面光圈
-  const ringGeo = new THREE.RingGeometry(radius - 0.32, radius - 0.14, 48);
-  ringGeo.rotateX(-Math.PI / 2);
-  const ringMat = new THREE.MeshBasicMaterial({ color: ring, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
-  const groundRing = new THREE.Mesh(ringGeo, ringMat);
-  groundRing.position.y = 0.14;
-  groundRing.renderOrder = 3;
-  group.add(groundRing);
-
-  const discGeo = new THREE.CircleGeometry(radius - 0.32, 40);
-  discGeo.rotateX(-Math.PI / 2);
-  const discMat = new THREE.MeshBasicMaterial({ color: ring, transparent: true, opacity: 0.1, depthWrite: false });
-  const disc = new THREE.Mesh(discGeo, discMat);
-  disc.position.y = 0.13;
-  disc.renderOrder = 3;
-  group.add(disc);
-
+  // 用牌边反光表示已进入交互距离，不在斜坡和海面上铺悬空光盘。
+  let nearby = false;
   const phase = (x * 0.7 + z * 0.3) % 6.28;
   const marker = {
     key,
     group,
     sign, signMat, rim,
-    groundRing, ringMat, discMat,
     baseY: groundY,
     position: new THREE.Vector3(x, groundY, z),
     radius,
@@ -178,8 +168,8 @@ export function createMarker({
       const on = marker.enabled;
       group.visible = on;
       if (!on) return;
-      ringMat.opacity = 0.3 + 0.4 * p;
-      signMat.emissiveIntensity = 0.25 + 0.25 * p;
+      signMat.emissiveIntensity = nearby ? 0.30 + 0.12 * p : 0.17;
+      rim.material.emissiveIntensity = nearby ? 0.45 + p * 0.45 : 0;
       // 圆牌保持固定高度与垂直，不做上下晃动/摇摆（保留呼吸式发光与地面光圈提示）
       signPivot.position.y = height + 0.32 * signScale;
       signPivot.rotation.z = 0;
@@ -187,6 +177,7 @@ export function createMarker({
     },
     /** 平滑转向面对玩家（每帧由 main 调用） */
     trackPlayer(px, pz, dt) {
+      nearby = Math.hypot(px - x, pz - z) < radius;
       const tx = Math.atan2(px - x, pz - z);
       const cur = signPivot.rotation.y;
       let d = tx - cur;

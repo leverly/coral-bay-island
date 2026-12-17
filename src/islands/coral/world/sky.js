@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { cloudGLSL, skyUniforms } from '../../../shared/core/realMaterials.js';
 import { getSharedNoise } from '../../../shared/core/noiseTexture.js';
 
 const vertexShader = /* glsl */ `
   varying vec3 vDir;
   void main() {
     vDir = normalize(position);
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vec4 mv = vec4(mat3(viewMatrix) * position, 1.0);
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -20,6 +21,7 @@ const fragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uNight;
   uniform sampler2D uNoise;
+  ${cloudGLSL}
   varying vec3 vDir;
 
   void main() {
@@ -44,10 +46,11 @@ const fragmentShader = /* glsl */ `
     // 海平面以下延续地平线色
     col = mix(uHorizon * 0.94, col, smoothstep(-0.03, 0.012, h));
 
+    col = realSky(col, dir, uSunDir, mix(0.83, 0.41, night));
     // 太阳光晕 + 日轮（低太阳：更克制，把亮度留给后期 bloom）
     float glow = pow(sd, 8.0) * 0.16 + pow(sd, 42.0) * 0.34 + pow(sd, 260.0) * 0.9;
     col += uSunGlow * glow;
-    float disc = smoothstep(0.99915, 0.99962, sd);
+    float disc = smoothstep(0.99986, 0.99996, sd);
     col = mix(col, vec3(1.0, 0.96, 0.84) * 1.9, disc * (1.0 - 0.35 * night));
 
     // 夜空中稀疏的星点（黄昏时段淡入）
@@ -78,7 +81,7 @@ const fragmentShader = /* glsl */ `
       shade = mix(shade, uSunGlow * 1.08, pow(sd, 3.5) * 0.46);
       shade = mix(shade, shade * vec3(0.68, 0.64, 0.86), night * 0.65);
       float fade = smoothstep(0.012, 0.20, h);
-      col = mix(col, shade, cloud * fade * 0.78);
+      col = mix(col, shade, cloud * fade * mix(0.78, 0.10, uCloudMix));
     }
 
     gl_FragColor = vec4(col, 1.0);
@@ -90,6 +93,7 @@ const fragmentShader = /* glsl */ `
 export function createSky() {
   const noise = getSharedNoise();
   const uniforms = {
+    ...skyUniforms(),
     uTop: { value: new THREE.Color('#2a5cbc') },
     uMid: { value: new THREE.Color('#e9a98c') },
     uHorizon: { value: new THREE.Color('#ffc07a') },

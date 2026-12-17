@@ -447,6 +447,7 @@ export function createIslandHome({ getState, getCurrent, onEnter } = {}) {
   function show() {
     if (openState) return;
     openState = true;
+    root.inert = false;
     enteredId = null;
     root.classList.add('is-open');
     document.body.classList.add('home-open');
@@ -469,6 +470,7 @@ export function createIslandHome({ getState, getCurrent, onEnter } = {}) {
   function hide() {
     if (!openState) return;
     openState = false;
+    root.inert = true;
     root.classList.remove('is-open');
     document.body.classList.remove('home-open');
     cancelAnimationFrame(raf);

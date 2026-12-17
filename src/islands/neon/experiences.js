@@ -134,13 +134,32 @@ export function gravityPod(tower, floor, dark, metal, updatables) {
   const pod = new THREE.Group();
   pod.position.set(0, 3.8, 3.86);
   tower.add(pod);
+  // 导轨与承托梁固定在塔侧；滑靴随舱体移动，全部避开朝向泄湖的视野。
+  const guide = new THREE.Group();
+  tower.add(guide);
+  for (const x of [-0.48, 0.48]) {
+    mesh(guide, new THREE.BoxGeometry(0.12, 16, 0.12), metal, x, 11.3, 2.29);
+    for (let i = 0; i < 6; i++) {
+      const y = 3.8 + i * 3.2;
+      const anchor = 2.05 - (y - 1) / 21;
+      mesh(guide, new THREE.BoxGeometry(0.16, 0.19, 2.29 - anchor), dark, x, y, (2.29 + anchor) / 2);
+    }
+    for (const y of [0, 3.1]) {
+      mesh(pod, new THREE.BoxGeometry(0.23, 0.25, 0.4), dark, x, y, -1.43);
+    }
+  }
+  bakeStatic(guide);
   const trim = light(cyan), caution = light(gold);
-  const windowMat = light('#7aefff', { transparent: true, opacity: 0.075, side: THREE.DoubleSide, depthWrite: false });
-  mesh(pod, new THREE.CylinderGeometry(1.4, 1.4, 3.1, 40, 1, true), windowMat, 0, 1.55);
+  const windowMat = new THREE.MeshStandardMaterial({ color: '#a2d7e6', roughness: 0.12, metalness: 0.1,
+    transparent: true, opacity: 0.105, side: THREE.DoubleSide, depthWrite: false });
+  mesh(pod, new THREE.CylinderGeometry(1.4, 1.4, 3.1, 48, 1, true), windowMat, 0, 1.55);
   for (const y of [0, 3.1]) {
     mesh(pod, new THREE.CylinderGeometry(1.46, 1.46, 0.17, 32), dark, 0, y);
     mesh(pod, new THREE.CylinderGeometry(1.24, 1.24, 0.21, 32), floor, 0, y);
-    rim(pod, 1.44, 0.033, trim, y);
+    const edge = y === 0 ? 0.16 : 2.94;
+    rim(pod, 1.4, 0.082, metal, edge);
+    rim(pod, 1.4, 0.038, dark, edge + (y === 0 ? 0.08 : -0.08));
+    rim(pod, 1.46, 0.024, trim, y);
     rim(pod, 1.09, 0.021, trim, y === 0 ? 0.11 : 2.99);
   }
   for (let i = 0; i < 6; i++) {

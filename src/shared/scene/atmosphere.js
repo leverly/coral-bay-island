@@ -15,21 +15,21 @@ const TIME_DEFS = {
     hemiSky: '#cfeeff', hemiGround: '#8fae86', hemiIntensity: 0.85,
     skyTop: '#1673d9', skyMid: '#4fb4f2', horizon: '#c4ebff', horizonWarm: '#ffe3bd',
     sunGlow: '#fff0c2',
-    deep: '#0a5f9e', shallow: '#12a9c0', lagoon: '#4fe6d2', skyTint: '#bfe9ff',
+    deep: '#0a5f9e', shallow: '#12a9c0', lagoon: '#55c9b2', skyTint: '#bfe9ff',
     fog: '#c4e8ff', fogDensity: 0.0030,
     exposure: 0.92,
-    grade: { wb: [1.03, 1.0, 0.95], sat: 1.06, contrast: 0.18, lift: 0.006, vig: 0.16, bloom: 0.18, bloomThreshold: 0.98, veil: 0.05, streak: 0.04, halation: 0.04, mist: [0.30, 0.34, 0.38], mistK: 0.0 },
+    grade: { wb: [1.03, 1.0, 0.95], sat: 0.94, contrast: 0.10, lift: 0.006, vig: 0.08, bloom: 0.11, bloomThreshold: 0.98, veil: 0.05, streak: 0.015, halation: 0.04, mist: [0.30, 0.34, 0.38], mistK: 0.0 },
   },
   golden: {
     sunDir: [-0.76, 0.255, 0.48],
-    sunColor: '#ffc282', sunIntensity: 2.2,
-    hemiSky: '#ffd8b4', hemiGround: '#7c7288', hemiIntensity: 0.66,
-    skyTop: '#2a5cbc', skyMid: '#e9a98c', horizon: '#ffc07a', horizonWarm: '#ffe0ae',
+    sunColor: '#ffdaae', sunIntensity: 2.45,
+    hemiSky: '#e4e5e3', hemiGround: '#867c6c', hemiIntensity: 0.77,
+    skyTop: '#416fa0', skyMid: '#acd0df', horizon: '#f5ce9e', horizonWarm: '#ffe0ae',
     sunGlow: '#ffd08a',
-    deep: '#0b4a80', shallow: '#1a9db0', lagoon: '#63dcc8', skyTint: '#ffc9a2',
+    deep: '#0b4a80', shallow: '#1a9db0', lagoon: '#63bda8', skyTint: '#ffc9a2',
     fog: '#eeb48c', fogDensity: 0.0034,
     exposure: 0.94,
-    grade: { wb: [1.04, 1.0, 0.95], sat: 1.08, contrast: 0.22, lift: 0.010, vig: 0.20, bloom: 0.20, bloomThreshold: 0.97, veil: 0.11, streak: 0.09, halation: 0.10, mist: [0.62, 0.42, 0.28], mistK: 0.40 },
+    grade: { wb: [1.04, 1.0, 0.95], sat: 0.96, contrast: 0.14, lift: 0.010, vig: 0.095, bloom: 0.12, bloomThreshold: 0.97, veil: 0.11, streak: 0.025, halation: 0.10, mist: [0.62, 0.42, 0.28], mistK: 0.12 },
   },
   dusk: {
     sunDir: [-0.82, 0.13, 0.42],
@@ -40,7 +40,7 @@ const TIME_DEFS = {
     deep: '#16386a', shallow: '#2f6f9a', lagoon: '#5fa8bf', skyTint: '#e0a3a2',
     fog: '#d98774', fogDensity: 0.0040,
     exposure: 0.90,
-    grade: { wb: [1.04, 0.98, 0.98], sat: 1.04, contrast: 0.26, lift: 0.014, vig: 0.26, bloom: 0.36, bloomThreshold: 0.92, veil: 0.08, streak: 0.08, halation: 0.12, mist: [0.44, 0.34, 0.46], mistK: 0.55 },
+    grade: { wb: [1.04, 0.98, 0.98], sat: 0.94, contrast: 0.16, lift: 0.014, vig: 0.14, bloom: 0.21, bloomThreshold: 0.92, veil: 0.08, streak: 0.026, halation: 0.12, mist: [0.44, 0.34, 0.46], mistK: 0.18 },
   },
 };
 
@@ -197,6 +197,19 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
   let lastEnvK = 1;
   let themeWater = null;
   let themeSky = null;
+  let skyPixels = null;
+  const W = 256, H = 128;
+
+  // 全景只读取一次。后续换岛按主光的经度与仰角重新取样，给幕墙、金属和水晶提供云层反射。
+  function readSky(image) {
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H / 2;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0, W, H / 2);
+    const bytes = ctx.getImageData(0, 0, W, H / 2).data;
+    skyPixels = Float32Array.from(bytes, n => (n / 255) ** 2.2);
+    envDirty = true;
+  }
   if (renderer && (!renderer.extensions || renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'))) {
     try {
       pmrem = new THREE.PMREMGenerator(renderer);
@@ -208,7 +221,8 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     if (!pmrem) return;
     let tex;
     try {
-      const W = 64, H = 32;
+      const sunU = Math.atan2(cur.sunDir.z, cur.sunDir.x) / (Math.PI * 2);
+      const sunV = Math.asin(THREE.MathUtils.clamp(cur.sunDir.y, 0.02, 0.98)) * 2 / Math.PI;
       const data = new Uint16Array(W * H * 4);
       const half = THREE.DataUtils.toHalfFloat;
       const top = cur.skyTop, mid = cur.skyMid, hor = cur.horizon, sunC = cur.sunGlow;
@@ -216,6 +230,9 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
       for (let y = 0; y < H; y++) {
         const v = (y + 0.5) / H;
         const el = (v - 0.5) * Math.PI;
+        const h = v * 2 - 1;
+        const skyV = h < sunV ? h * 0.533 / sunV : 0.533 + (h - sunV) * 0.467 / (1 - sunV);
+        const row = Math.floor((1 - skyV) * H / 2) * W;
         for (let x = 0; x < W; x++) {
           const u = (x + 0.5) / W;
           const az = (u - 0.5) * Math.PI * 2;
@@ -229,6 +246,14 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
             r = hor.r + (mid.r - hor.r) * t1 + (top.r - mid.r) * t2;
             g = hor.g + (mid.g - hor.g) * t1 + (top.g - mid.g) * t2;
             b = hor.b + (mid.b - hor.b) * t1 + (top.b - mid.b) * t2;
+            if (skyPixels) {
+              const px = (row + Math.floor((u - sunU + 1) * W) % W) * 4;
+              const brightness = (r + g + b) / 3;
+              const blend = 0.64 * THREE.MathUtils.smoothstep(dy, 0.006, 0.12);
+              r += (skyPixels[px] * (brightness + Math.sqrt(r)) - r) * blend;
+              g += (skyPixels[px + 1] * (brightness + Math.sqrt(g)) - g) * blend;
+              b += (skyPixels[px + 2] * (brightness + Math.sqrt(b)) - b) * blend;
+            }
             const sd = dx * cur.sunDir.x + dy * cur.sunDir.y + dz * cur.sunDir.z;
             const glow = (Math.pow(Math.max(0, sd), 8) * 0.35 + Math.pow(Math.max(0, sd), 64) * 2.2) * cur.sunIntensity / 2.2;
             r += sunC.r * glow; g += sunC.g * glow; b += sunC.b * glow;
@@ -253,7 +278,7 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
       tex.needsUpdate = true;
       envRT = pmrem.fromEquirectangular(tex, envRT);
       scene.environment = envRT.texture;
-      scene.environmentIntensity = 0.26;
+      scene.environmentIntensity = 0.36;
     } catch {
       /* 环境贴图不可用时仍保留主光与补光 */
     } finally {
@@ -357,6 +382,7 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     scene.fog.density = cur.fogDensity;
 
     // 换岛立即更新；时段渐变只在光照明显变化和最终稳定时烘焙，避免尾段连续重算。
+    if (pmrem && !skyPixels && su.uCloudMap?.value?.image) readSky(su.uCloudMap.value.image);
     const timeChanged = !envOverride && k !== lastEnvK && (Math.abs(k - lastEnvK) >= 0.45 || k === targetK);
     if (envDirty || timeChanged) {
       buildEnvironment();

@@ -102,7 +102,13 @@ export function createWorldManager(scene, { builders, onTravelRequest } = {}) {
       // 主题岛的圆牌由各岛统一更新，潜航场景仅在隧道内更新。
       const station = stations[activeIsland];
       station?.update?.(t);
-      if (activeIsland === 'coral') station?.marker?.update(t);
+      if (activeIsland === 'coral' && station?.marker) {
+        station.marker.group.visible = !!playerPos;
+        if (playerPos) {
+          station.marker.trackPlayer(playerPos.x, playerPos.z, dt);
+          station.marker.update(t);
+        }
+      }
       if (activeIsland && activeIsland !== 'coral') {
         const mod = islands[activeIsland];
         if (mod?.built) {

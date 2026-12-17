@@ -1,19 +1,20 @@
 import * as THREE from 'three';
 import { createZiplineWorld } from './extreme.js';
 import { ZIP_EYE_Y, ZIP_LANE_SCALE, ziplinePoint } from './sport.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { applySurface } from '../../shared/core/realMaterials.js';
+import { ancientTreeGeometry, hangingSprays, shrubGeometry, leafMaterial } from '../../shared/island-kit/foliage.js';
 import { islandHeightAt } from '../../shared/world/fields.js';
 import {
   createThemeTerrain, createThemeWater, createThemeSky, glowMat, makeLabelTexture,
 } from '../../shared/island-kit/index.js';
 import { createRng } from '../../shared/core/rng.js';
 import {
-  M, uniqueMat, canvasTex, thatchTexture, plankTexture, barkTexture, rockTexture,
+  M, uniqueMat, canvasTex, thatchTexture, plankTexture, barkTexture,
   groundPathTexture, bakeStatic, ticker, cylBetween,
 } from '../../shared/island-kit/kit.js';
 import {
   scatterSpots, createBroadleafForest, createConifers, createGrassTufts, createFlowerField,
-  createRockScatter, createCloudBank, makeInstanced,
+  createRockScatter, createCloudBank, makeInstanced, weatheredRock, rockMaterial,
 } from '../../shared/island-kit/nature.js';
 import { buildRibbon, samplePath } from '../../shared/core/pathBuilder.js';
 import { plantUnderstory, springExperience, canopyExperience, craterExperience } from './experiences.js';
@@ -119,13 +120,15 @@ export function buildEmerald() {
   }
 
   // ---------------- 雨林植被（全岛批量实例） ----------------
+  const wind = { value: 0 };
+  updatables.push(t => { wind.value = t; });
   const forestSpots = scatterSpots('emerald', rng, {
     count: 250, minH: 1.3, maxH: 11.5, minR: 7, maxR: 1.0, avoid: avoidSpots, minGap: 1.9,
     reject: (x, z, hh) => nearPath(x, z, 2.2) || (hh > 9 && rng() < 0.45),
   });
   root.add(createBroadleafForest('emerald', rng, forestSpots, {
-    palette: ['#1f6f38', '#2a8244', '#36944c', '#22753a', '#4aa858', '#1b6434'],
-    trunkColor: '#4f3a2a', scale: 1.05, heightScale: 1.15, radius: 1.75, height: 3.9, variants: 3,
+    palette: ['#456e38', '#527d3e', '#689345', '#385f39', '#799f53', '#3c6942'],
+    trunkColor: '#6c5540', wind, scale: 1.05, heightScale: 1.15, radius: 1.75, height: 3.9, variants: 3,
   }));
 
   // 高海拔松林（火山肩部）
@@ -133,7 +136,7 @@ export function buildEmerald() {
     count: 42, minH: 10, maxH: 15.8, minR: 10, maxR: 0.85, avoid: avoidSpots, minGap: 1.8,
     reject: (x, z) => nearPath(x, z, 2.0),
   });
-  root.add(createConifers('emerald', rng, pineSpots, { palette: ['#255f45', '#2f6f4e', '#1e5540', '#3a7a54'], scale: 0.92 }));
+  root.add(createConifers('emerald', rng, pineSpots, { palette: ['#366048', '#497557', '#355744', '#557a4c'], wind, scale: 0.92 }));
 
   // 灌木丛
   const bushSpots = scatterSpots('emerald', rng, {
@@ -141,26 +144,16 @@ export function buildEmerald() {
     reject: (x, z) => nearPath(x, z, 1.6),
   });
   {
-    const parts = [];
-    for (let i = 0; i < 4; i++) {
-      const s = 0.5 + (i % 3) * 0.16;
-      const g = new THREE.IcosahedronGeometry(s, 1);
-      g.scale(1.15, 0.8, 1.15);
-      g.translate(Math.cos(i * 1.7) * 0.42, s * 0.55, Math.sin(i * 1.7) * 0.42);
-      parts.push(g);
-    }
-    const geo = mergeGeometries(parts, false);
-    parts.forEach((g) => g.dispose());
-    const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, flatShading: true });
+    const geo = shrubGeometry(), mat = leafMaterial({ wind });
     const items = bushSpots.map((p) => {
       const sc = rng.range(0.55, 1.15);
       return {
         x: p.x, y: p.y, z: p.z, rot: rng() * 6.28,
         sx: sc * rng.range(0.85, 1.2), sy: sc * rng.range(0.7, 1.0), sz: sc * rng.range(0.85, 1.2),
-        col: ['#2c7a40', '#3d914d', '#4fa85a', '#256b39'][Math.floor(rng() * 4)],
+        col: ['#4e7c39', '#5c8a3b', '#739743', '#3c6536'][Math.floor(rng() * 4)],
       };
     });
-    const im = makeInstanced(geo, mat, items, { castShadow: true });
+    const im = makeInstanced(geo, mat, items, { castShadow: true, receiveShadow: true });
     if (im) root.add(im);
   }
 
@@ -170,7 +163,7 @@ export function buildEmerald() {
     reject: (x, z) => nearPath(x, z, 1.0),
   });
   const grassIM = createGrassTufts('emerald', rng, grassSpots, {
-    palette: ['#4f9c48', '#62b056', '#3f8a41', '#74c066', '#589f4c'],
+    palette: ['#66843e', '#7a954b', '#567a3e', '#95a956', '#83934d'],
     height: 0.62, width: 0.08, scale: 1.15,
   });
   if (grassIM) {
@@ -193,7 +186,7 @@ export function buildEmerald() {
     count: 66, minH: 1.2, maxH: 16, minR: 6, maxR: 0.96, avoid: avoidSpots, minGap: 1.5,
     reject: (x, z) => nearPath(x, z, 1.6),
   });
-  root.add(createRockScatter(rng, rockSpots, { color: '#7f868d', color2: '#666d75', size: 0.9 }));
+  root.add(createRockScatter(rng, rockSpots, { color: '#88857b', color2: '#696b60', size: 0.9 }));
   // 海岸礁石（沿水线一圈）
   const shoreRocks = [];
   for (let i = 0; i < 48; i++) {
@@ -209,7 +202,7 @@ export function buildEmerald() {
     if (Math.hypot(x - 20.5, z - 17.5) < 5) continue;
     shoreRocks.push({ x, z, y: h(x, z), scale: rng.range(0.55, 1.35) });
   }
-  root.add(createRockScatter(rng, shoreRocks, { color: '#6f7680', color2: '#59606a', size: 1.0 }));
+  root.add(createRockScatter(rng, shoreRocks, { color: '#717471', color2: '#555a57', size: 1.0 }));
 
   // ==================================================================
   //  1) 雨林驿站（南侧台地，登岛点）
@@ -429,26 +422,26 @@ export function buildEmerald() {
     // —— 冷泉池：下沉石砌池 + 池水 + 岩石池沿 ——
     const poolG = new THREE.Group();
     poolG.position.set(px, gy + 0.02, pz);
-    const poolWaterMat = uniqueMat('#46e0d2', { roughness: 0.1, metalness: 0.25, emissive: '#1b9aa0', emissiveIntensity: 0.42, transparent: true, opacity: 0.86 });
+    const poolWaterMat = uniqueMat('#419c92', { roughness: 0.14, metalness: 0.06, emissive: '#24695f', emissiveIntensity: 0.32, transparent: true, opacity: 0.86 });
     const pool = new THREE.Mesh(new THREE.CircleGeometry(1.9, 40), poolWaterMat);
     pool.rotation.x = -Math.PI / 2;
     pool.position.y = 0.14;
     poolG.add(pool);
-    const poolStoneMat = new THREE.MeshStandardMaterial({ map: rockTexture('poolStone', { base: '#8a9088', dark: '#555c58', light: '#b7bcb2', moss: 1.2 }), roughness: 0.95 });
+    const poolStoneMat = rockMaterial('#536966', [5, 2], .67);
     const bed = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.28, 1.9, 32), poolStoneMat);
     bed.position.y = -0.86;
     bed.receiveShadow = true;
     poolG.add(bed);
-    const rimGeo = new THREE.DodecahedronGeometry(1, 0);
-    const rimMat = new THREE.MeshStandardMaterial({ color: '#8e938c', roughness: 0.95, flatShading: true });
+    const rimGeo = [weatheredRock(842), weatheredRock(924), weatheredRock(46)];
+    const rimMat = rockMaterial('#787b6d', [1, 1], .68);
     for (let i = 0; i < 26; i++) {
       const a = (i / 26) * Math.PI * 2 + rng.range(-0.06, 0.06);
       const rr = 1.98 + rng.range(-0.1, 0.14);
-      const m = new THREE.Mesh(rimGeo, rimMat);
+      const m = new THREE.Mesh(rimGeo[i % rimGeo.length], rimMat);
       const s = rng.range(0.2, 0.36);
       m.position.set(Math.cos(a) * rr, 0.1 + s * 0.2, Math.sin(a) * rr);
-      m.scale.set(s * 1.45, s * 0.72, s * 1.1);
-      m.rotation.set(rng() * 3, rng() * 6, rng() * 3);
+      m.scale.set(s * 1.45, s * .84, s * 1.1);
+      m.rotation.set(rng.range(-.25, .25), -a + 1.57 + rng.range(-.29, .29), rng.range(-.16, .16));
       m.castShadow = true; m.receiveShadow = true;
       poolG.add(m);
     }
@@ -469,77 +462,46 @@ export function buildEmerald() {
     experiences.emerald_spring = springExperience(poolG, pool.position.y);
     root.add(poolG);
 
-    // —— 火山岩绝壁（北侧，深灰棱柱玄武岩错落成崖） ——
+    // 崖侧保留干燥的块状断层，落水处以颜色较深的湿岩托住水口。
     const wallG = new THREE.Group();
-    const wx = px + 0.24, wz = pz - 3.1;
-    wallG.position.set(wx, gy - 0.2, wz);
-    const basaltMat = new THREE.MeshStandardMaterial({ map: rockTexture('fallBasalt', { base: '#5a5f60', dark: '#2f3334', light: '#8b9090', moss: 1.5 }), roughness: 0.95, color: '#d4d8d2' });
-    const rockA = () => {
-      const g = new THREE.CylinderGeometry(rng.range(0.55, 0.95), rng.range(0.8, 1.25), rng.range(2.8, 5.2), 6, 3);
-      const pos = g.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const k = 0.88 + rng() * 0.24;
-        pos.setXYZ(i, pos.getX(i) * k, pos.getY(i), pos.getZ(i) * k);
-      }
-      g.computeVertexNormals();
-      return g;
-    };
-    // 主崖体：一大组棱柱堆叠成直壁（正面朝向 +z，即面向冷泉）
-    const cols = [
-      [-2.3, 0, 1.05, 4.6], [-1.35, 0.15, 1.2, 5.4], [-0.35, -0.1, 1.3, 4.4], [0.7, 0.1, 1.2, 5.6], [1.7, 0, 1.05, 4.8], [2.6, -0.2, 0.9, 3.9],
-    ];
-    for (const [cx, cz, cr, ch] of cols) {
-      const m = new THREE.Mesh(rockA(), basaltMat);
-      m.scale.set(cr, ch / 4.2, cr);
-      m.position.set(cx, ch / 2, cz - 0.4);
-      m.rotation.y = rng() * 0.5;
-      m.castShadow = true; m.receiveShadow = true;
-      wallG.add(m);
-    }
-    // 崖顶后倾的二层岩台
-    for (const [cx, cz, cr, ch, cy] of [[-1.4, -0.9, 1.15, 2.2, 4.7], [0.2, -1.0, 1.3, 2.4, 4.9], [1.8, -0.9, 1.05, 2.0, 4.4]]) {
-      const m = new THREE.Mesh(rockA(), basaltMat);
-      m.scale.set(cr, ch / 4.2, cr);
-      m.position.set(cx, cy, cz);
-      m.rotation.y = rng() * 0.4;
-      m.castShadow = true; m.receiveShadow = true;
-      wallG.add(m);
-    }
-    // 崖壁两侧碎岩与散石
-    for (const [sx, sy, sz, ss] of [[-3.1, 0.4, 0.4, 1.0], [3.3, 0.35, 0.3, 0.9], [-2.9, 1.6, -0.2, 0.75], [3.0, 1.35, -0.1, 0.7], [0.5, 0.25, 0.4, 0.5]]) {
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 1), basaltMat);
-      rock.scale.set(ss * 1.1, ss * 0.9, ss);
-      rock.position.set(sx, sy, sz);
-      rock.rotation.set(rng() * 3, rng() * 6, rng() * 3);
-      rock.castShadow = true; rock.receiveShadow = true;
+    const wx = px + .24, wz = pz - 3.1;
+    wallG.position.set(wx, gy - .2, wz);
+    const basaltMat = rockMaterial('#585952', [1, 1]);
+    const wetMat = rockMaterial('#3c4844', [1, 1], .52);
+    const wallRng = createRng(426);
+    function outcrop(x, y, z, w, hh, d, wet = false) {
+      const rock = new THREE.Mesh(weatheredRock(wallRng.int(1, 99999), hh > 1.5 ? 4 : 2, hh > 1.5), wet ? wetMat : basaltMat);
+      rock.scale.set(w, hh, d);
+      rock.position.set(x, y, z);
+      rock.rotation.set(wallRng.range(-.06, .06), wallRng.range(-.28, .28), wallRng.range(-.1, .1));
       wallG.add(rock);
     }
-    // 崖顶与岩缝植被（小灌木 + 垂挂藤蔓）
-    const ivyMat = new THREE.MeshStandardMaterial({ color: '#2e7a40', roughness: 0.9, flatShading: true });
-    for (const [bx, by, bz, bs] of [[-1.9, 5.55, -0.5, 0.55], [-0.5, 6.1, -0.6, 0.62], [1.0, 6.35, -0.55, 0.58], [2.4, 5.4, -0.4, 0.5]]) {
-      const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(bs, 1), ivyMat);
-      bush.scale.y = 0.72;
-      bush.position.set(bx, by, bz);
-      bush.castShadow = true;
-      wallG.add(bush);
+    for (const [x, z, r, height] of [
+      [-2.3, 0, 1.05, 4.6], [-1.35, .15, 1.2, 5.4], [-.35, -.1, 1.3, 4.4],
+      [.7, .1, 1.2, 5.6], [1.7, 0, 1.05, 4.8], [2.6, -.2, .9, 3.9],
+    ]) {
+      outcrop(x, height * .45 - .24, z - .53, r, height * .61 + .2, r, Math.abs(x) < 1);
     }
-    for (let i = 0; i < 9; i++) {
-      const len = rng.range(0.9, 2.2);
-      const x = rng.range(-2.4, 2.4);
-      const z = rng.range(0.55, 0.85);
-      const y0 = rng.range(3.5, 5.4);
-      const vine = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.02, len, 4), ivyMat);
-      vine.position.set(x, y0 - len / 2, z);
-      wallG.add(vine);
-      const leaves = Math.max(2, Math.floor(len * 2.2));
-      for (let k = 0; k < leaves; k++) {
-        const lf = new THREE.Mesh(new THREE.SphereGeometry(0.09 + rng() * 0.06, 5, 4), ivyMat);
-        lf.scale.set(1.4, 0.6, 0.8);
-        lf.position.set(x + (rng() - 0.5) * 0.22, y0 - k * (len / leaves), z + 0.08);
-        wallG.add(lf);
-      }
-    }
+    for (const slab of [
+      [-1.4, 4.7, -.9, 1.18, 1.33, 1.15], [.2, 4.9, -1, 1.37, 1.36, 1.3], [1.8, 4.4, -.9, 1.2, 1.13, 1.1],
+      [.05, 4.14, .38, .98, .42, .58, true], [-.86, 3.43, .47, .51, .37, .58, true], [.91, 3.08, .51, .42, .37, .5, true],
+      [-3.1, .22, .4, 1.1, 1.12, 1], [3.3, .19, .3, 1, 1.04, .88], [-2.9, 1.6, -.2, .82, .66, .75],
+      [3, 1.35, -.1, .76, .67, .7], [.5, .25, .4, .54, .6, .5, true],
+    ]) outcrop(...slab);
     bakeStatic(wallG);
+    // 烘焙后沿崖面采样藤根，防止藤叶离岩悬空。
+    const ray = new THREE.Raycaster(), anchors = [];
+    for (const [x, y] of [[-2.73, 3.14], [-2.22, 4], [-1.85, 4.5], [-1.23, 3.2], [-1.55, 2.22],
+      [-.91, 5.14], [.46, 5], [1.43, 4.42], [1.63, 3.6], [2.08, 3.75], [2.76, 2.65], [2.41, 1.6]]) {
+      ray.set(new THREE.Vector3(x, y, 3), new THREE.Vector3(0, 0, -1));
+      const hit = ray.intersectObjects(wallG.children, false)[0];
+      if (hit) anchors.push([x, y, hit.point.z, wallRng.range(.64, 1.94)]);
+    }
+    if (anchors.length) {
+      const ivy = new THREE.Mesh(hangingSprays(anchors), leafMaterial({ color: '#63803a', wind }));
+      ivy.castShadow = ivy.receiveShadow = true;
+      wallG.add(ivy);
+    }
     root.add(wallG);
 
     // —— 叠瀑水帘（三层，独立透明网格 + 滚动贴图） ——
@@ -556,15 +518,15 @@ export function buildEmerald() {
         ctx.fillStyle = g;
         ctx.fillRect(x0 - bw, 0, bw * 2, hh);
       }
-      // 顶部水口亮带与底部水花
-      const tg = ctx.createLinearGradient(0, 0, 0, 50);
-      tg.addColorStop(0, 'rgba(255,255,255,0.85)');
-      tg.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = tg; ctx.fillRect(0, 0, w, 50);
-      const bg = ctx.createLinearGradient(0, hh - 70, 0, hh);
-      bg.addColorStop(0, 'rgba(255,255,255,0)');
-      bg.addColorStop(1, 'rgba(255,255,255,0.75)');
-      ctx.fillStyle = bg; ctx.fillRect(0, hh - 70, w, 70);
+      // 循环的泡沫细丝；跨上下边界重复绘制，避免整道横带随滚动穿过水帘。
+      for (let i = 0; i < 310; i++) {
+        const x = wallRng() * w, y = wallRng() * hh;
+        const width = wallRng.range(.3, 1.65), len = wallRng.range(3, 31);
+        ctx.fillStyle = `rgba(234,250,248,${wallRng.range(.09, .58)})`;
+        for (const dy of [-hh, 0, hh]) {
+          ctx.beginPath(); ctx.ellipse(x, y + dy, width, len, .012 * Math.sin(i), 0, 6.29); ctx.fill();
+        }
+      }
     });
     fallTex.wrapS = fallTex.wrapT = THREE.RepeatWrapping;
     const falls = [];
@@ -579,7 +541,7 @@ export function buildEmerald() {
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(1, 0.8);
       const m = new THREE.MeshStandardMaterial({
-        color: '#eafdff', emissive: '#a8ecff', emissiveIntensity: 0.7, transparent: true, opacity: fd.op,
+        color: '#cfe6e3', emissive: '#b6dcdf', emissiveIntensity: 0.26, transparent: true, opacity: fd.op,
         roughness: 0.15, side: THREE.DoubleSide, depthWrite: false, map: tex,
       });
       m.emissiveMap = tex;
@@ -587,7 +549,7 @@ export function buildEmerald() {
       const { position, uv } = veil.attributes;
       for (let i = 0; i < position.count; i++) {
         const k = 1 - uv.getY(i), u = uv.getX(i);
-        position.setZ(i, 0.85 * Math.sqrt(k) + 0.06 * Math.sin(20 * u + k * 3));
+        position.setZ(i, 1.41 * Math.sqrt(k) - .51 + .074 * Math.sin(20 * u + k * 3));
         position.setX(i, position.getX(i) * (1 + k * 0.14));
       }
       veil.computeVertexNormals();
@@ -625,16 +587,18 @@ export function buildEmerald() {
     root.add(lightPatch);
 
     // 泉边踏石与木桥头灯
-    const stoneMat = new THREE.MeshStandardMaterial({ map: rockTexture('springStone', { base: '#8d9188', dark: '#5c6058', light: '#b6b9ad', moss: 1 }), roughness: 0.95 });
+    const stones = new THREE.Group();
+    const stoneMat = rockMaterial('#8a897a');
     for (let i = 0; i < 5; i++) {
-      const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 0.14, 9), stoneMat);
-      stone.position.set(px - 2.5 - i * 0.08, 0, pz + 1.55 + i * 0.68);
-      stone.position.y = h(stone.position.x, stone.position.z) + 0.09;
-      stone.rotation.y = i * 0.7;
-      stone.scale.z = 0.8;
-      stone.receiveShadow = true;
-      root.add(stone);
+      const stone = new THREE.Mesh(rimGeo[i % rimGeo.length], stoneMat);
+      stone.position.set(px - 2.5 - i * .08, 0, pz + 1.55 + i * .68);
+      stone.position.y = h(stone.position.x, stone.position.z) + .033;
+      stone.rotation.y = i * .7;
+      stone.scale.set(.47, .145, .34);
+      stones.add(stone);
     }
+    bakeStatic(stones);
+    root.add(stones);
 
     updatables.push((t) => {
       for (const f of falls) {
@@ -664,97 +628,19 @@ export function buildEmerald() {
     const ty = h(tx, tz);
     const g = new THREE.Group();
     g.position.set(tx, ty, tz);
-    const barkMat = new THREE.MeshStandardMaterial({ map: barkTexture('emeraldGiant', { base: '#5f4530', dark: '#342419', light: '#8f6c48' }), roughness: 0.95 });
-    barkMat.map = barkMat.map.clone();
-    barkMat.map.wrapS = barkMat.map.wrapT = THREE.RepeatWrapping;
-    barkMat.map.repeat.set(2, 3);
-    barkMat.map.needsUpdate = true;
-    const leafMats = [
-      new THREE.MeshStandardMaterial({ color: '#2e7a42', roughness: 0.85, flatShading: true }),
-      new THREE.MeshStandardMaterial({ color: '#3c8f4f', roughness: 0.85, flatShading: true }),
-      new THREE.MeshStandardMaterial({ color: '#256b3a', roughness: 0.85, flatShading: true }),
-    ];
-    // 板根
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.3;
-      const root = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.3, 5), barkMat);
-      root.position.set(Math.cos(a) * 1.5, 0.8, Math.sin(a) * 1.5);
-      root.rotation.z = Math.cos(a) * 0.5;
-      root.rotation.x = -Math.sin(a) * 0.5;
-      root.scale.set(1.1, 1, 0.55);
-      root.castShadow = true;
-      root.receiveShadow = true;
-      g.add(root);
+    const barkMat = applySurface(new THREE.MeshStandardMaterial({ color: '#6c5641', roughness: .93 }), 'bark', { repeat: [1, 1], strength: .8 });
+    const { trunk, crown } = ancientTreeGeometry((x, z) => h(tx + x, tz + z) - ty);
+    const tree = new THREE.Mesh(trunk, barkMat);
+    const canopy = new THREE.Mesh(crown, leafMaterial({ color: '#547e39', wind }));
+    for (const mesh of [tree, canopy]) {
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.userData.noBake = true; // 已合批，保留索引和树梢明暗属性。
+      g.add(mesh);
     }
     plantUnderstory(g, [0.1, 0.65, 1.33, 1.78, 2.8, 3.05, 4.35, 5.2].map(a => {
       const x = 2.85 * Math.cos(a), z = 2.85 * Math.sin(a);
       return [x, h(tx + x, tz + z) - ty, z];
     }));
-    // 主干
-    for (const [x, y, z, r0, hh, r1] of [
-      [0, 1.6, 0, 1.55, 2.5, 1.25],
-      [0.25, 3.8, -0.1, 1.2, 1.9, 1.2],
-      [-0.15, 5.2, 0.15, 0.95, 1.3, 1.0],
-    ]) {
-      const t = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, hh, 10, 3), barkMat);
-      t.position.set(x, y, z);
-      t.castShadow = true;
-      g.add(t);
-    }
-    // 主枝 + 树冠
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.5;
-      const len = 5.4 + (i % 2) * 0.9;
-      const base = new THREE.Vector3(0, 5.7, 0);
-      const mid = new THREE.Vector3(Math.cos(a) * len * 0.5, 7.5 + (i % 2) * 0.4, Math.sin(a) * len * 0.5);
-      const tip = new THREE.Vector3(Math.cos(a) * len, 8.4 + (i % 3) * 0.35, Math.sin(a) * len);
-      const curve = new THREE.CatmullRomCurve3([base, mid, tip]);
-      const limb = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.36, 6, false), barkMat);
-      limb.castShadow = true;
-      g.add(limb);
-      const tip2 = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.36, 1.8, 6), barkMat);
-      tip2.position.copy(tip).add(new THREE.Vector3(Math.cos(a) * 0.5, 0.35, Math.sin(a) * 0.5));
-      tip2.rotation.z = -Math.cos(a) * 0.9;
-      tip2.rotation.x = Math.sin(a) * 0.9;
-      tip2.castShadow = true;
-      g.add(tip2);
-      for (let k = 0; k < 3; k++) {
-        const s = 2.35 - k * 0.5;
-        const canopy = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 1), leafMats[(i + k) % 3]);
-        canopy.scale.set(1.15, 0.64, 1.15);
-        canopy.position.set(
-          Math.cos(a) * (len - 0.4 + k * 0.55) + (rng() - 0.5) * 0.8,
-          8.7 + k * 0.5 + (rng() - 0.5) * 0.5,
-          Math.sin(a) * (len - 0.4 + k * 0.55) + (rng() - 0.5) * 0.8
-        );
-        canopy.castShadow = true;
-        g.add(canopy);
-      }
-    }
-    for (let i = 0; i < 4; i++) {
-      const top = new THREE.Mesh(new THREE.IcosahedronGeometry(2.5 - i * 0.25, 1), leafMats[i % 3]);
-      top.scale.set(1.2, 0.66, 1.2);
-      top.position.set((rng() - 0.5) * 1.8, 10.3 + i * 0.55, (rng() - 0.5) * 1.8);
-      top.castShadow = true;
-      g.add(top);
-    }
-    // 垂藤
-    const vineMat = new THREE.MeshStandardMaterial({ color: '#3f7f44', roughness: 0.9 });
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + rng();
-      const rr = 3.2 + rng() * 2.8;
-      const len = 1.6 + rng() * 2.4;
-      const y0 = 8.0 + rng() * 0.8;
-      const vine = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, len, 4), vineMat);
-      vine.position.set(Math.cos(a) * rr, y0 - len / 2, Math.sin(a) * rr);
-      g.add(vine);
-      for (let k = 0; k < 3; k++) {
-        const lf = new THREE.Mesh(new THREE.SphereGeometry(0.11, 5, 4), vineMat);
-        lf.scale.set(1.2, 0.6, 0.8);
-        lf.position.set(vine.position.x + (rng() - 0.5) * 0.2, y0 - k * (len / 3.2), vine.position.z + (rng() - 0.5) * 0.2);
-        g.add(lf);
-      }
-    }
     // 观景木平台（环形甲板 + 立柱 + 护栏 + 螺旋梯）
     const deckR0 = 1.95, deckR1 = 4.1, deckY = 4.55;
     const deckTex = plankTexture('canopyDeck', { base: '#a8794a', dark: '#62401f', light: '#c99862', planks: 14 });
@@ -918,7 +804,9 @@ export function buildEmerald() {
     lavaLight.position.set(lx, ly + 1.4, lz);
     root.add(lavaLight);
     // 火山口焦岩一圈
-    const basaltMat = new THREE.MeshStandardMaterial({ map: rockTexture('basalt', { base: '#4c4643', dark: '#221f1d', light: '#736a63', moss: 0.3 }), roughness: 0.96, color: '#b9b2aa' });
+    const basaltMat = rockMaterial('#504943', [10, 3]);
+    const charred = rockMaterial('#554b43');
+    const rim = new THREE.Group();
     const cone = new THREE.Mesh(new THREE.CylinderGeometry(4.35, 7.2, 6, 36), basaltMat);
     cone.scale.z = 0.8;
     cone.position.set(lx, lava.position.y - 3.03, lz);
@@ -926,15 +814,17 @@ export function buildEmerald() {
     for (let i = 0; i < 20; i++) {
       const a = (i / 20) * Math.PI * 2;
       const rr = 4.5 + rng.range(-0.25, 0.3);
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 1), basaltMat);
+      const rock = new THREE.Mesh(weatheredRock(771 + i), charred);
       const s = rng.range(0.42, 0.72) * (i % 2 ? 0.85 : 1.1);
       if (Math.sin(a) > 0.72) continue; // 面向观景台方向留出缺口
       rock.position.set(lx + Math.cos(a) * rr, ly + 0.12 + s * 0.2, lz + Math.sin(a) * rr * 0.82);
       rock.scale.set(s * 1.25, s * 0.8, s * 1.1);
       rock.rotation.set(rng() * 3, rng() * 6, rng() * 3);
       rock.castShadow = true; rock.receiveShadow = true;
-      root.add(rock);
+      rim.add(rock);
     }
+    bakeStatic(rim);
+    root.add(rim);
     // 烟雾柱
     const smoke = [];
     for (let i = 0; i < 9; i++) {

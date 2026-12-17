@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { islandHeightAt } from '../world/fields.js';
 import { createOceanGrid, waveGLSL } from '../core/waterSurface.js';
+import { cloudGLSL, skyUniforms } from '../core/realMaterials.js';
 import { addGroundDetail } from '../core/surfaceDetail.js';
 import { getSharedNoise } from '../core/noiseTexture.js';
 import { buildRibbon, samplePath } from '../core/pathBuilder.js';
@@ -70,8 +71,8 @@ function paintTerrain(id, SIZE, TEX) {
       gg2 = gg2 + (rk[1] + (n3 - 0.5) * 24 - gg2) * rockK;
       b = b + (rk[2] + (n3 - 0.5) * 24 - b) * rockK;
       // 雪线（翡翠/星梦/云阙高山）
-      if (id !== 'neon') {
-        const snowStart = id === 'emerald' ? 14.6 : id === 'dream' ? 8.8 : 11.5;
+      if (id !== 'neon' && id !== 'emerald') {
+        const snowStart = id === 'dream' ? 10.8 : 18.0;
         const snowy = Math.min(1, Math.max(0, (h - snowStart + (n2 - 0.5) * 1.6) / 3.2));
         r += (238 - r) * snowy; gg2 += (240 - gg2) * snowy; b += (246 - b) * snowy;
       }
@@ -80,7 +81,7 @@ function paintTerrain(id, SIZE, TEX) {
         // 发光电路网格（只在陆地上）
         const gx = Math.abs(((x + 1000) % 6) - 3), gz = Math.abs(((z + 1000) % 6) - 3);
         const grid = Math.max(0, 1 - Math.min(gx, gz) / 0.55) * landK;
-        r += grid * 10; gg2 += grid * 60; b += grid * 74;
+        r += grid * 10; gg2 += grid * 23; b += grid * 31;
         // 平台金属感：大块暗色分区
         const plate = Math.floor((x + 200) / 9) + Math.floor((z + 200) / 9);
         if (plate % 2 === 0 && landK > 0.5) { r -= 8; gg2 -= 8; b -= 8; }
@@ -143,7 +144,7 @@ export function createThemeTerrain(id, { size = 132, seg = 260, texSize = 768 } 
     emissiveIntensity: id === 'neon' ? 0.35 : 0,
     emissiveMap: id === 'neon' ? map : null,
   });
-  addGroundDetail(mat, geo);
+  addGroundDetail(mat, geo, id);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.name = `${id}-terrain`;
@@ -158,6 +159,7 @@ export function createThemeWater(id, {
   const noise = getSharedNoise();
   const geo = createOceanGrid(size, seg, 172, 5);
   const uniforms = {
+    ...skyUniforms(),
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(-0.45, 0.55, 0.5).normalize() },
     uFogDensity: { value: 0.0036 },
@@ -200,6 +202,7 @@ export function createThemeWater(id, {
       uniform float uTime;
       uniform vec3 uDeep, uShallow, uLagoon, uFoam, uSunColor, uSkyTop, uSkyMid, uHorizon;
       uniform sampler2D uNoise;
+      ${cloudGLSL}
       varying vec3 vW;
       varying vec3 vN;
       varying float vCrest;
@@ -241,6 +244,7 @@ export function createThemeWater(id, {
         vec3 rd=normalize(R);
         vec3 sky=mix(uHorizon,mix(uSkyMid,uHorizon,0.45),smoothstep(0.0,0.22,rd.y));
         sky=mix(sky,uSkyTop,smoothstep(0.16,0.62,rd.y));
+        sky=realSky(sky,rd,L,0.56);
         col=mix(col,sky,clamp(fres*0.72+0.05,0.0,0.84));
         // 太阳波光带
         vec2 R2=normalize(R.xz+1e-5);
@@ -288,6 +292,7 @@ export function createThemeSky({
 } = {}) {
   const noise = getSharedNoise();
   const uniforms = {
+    ...skyUniforms(),
     uTop: { value: new THREE.Color(top) },
     uMid: { value: new THREE.Color(mid) },
     uHorizon: { value: new THREE.Color(horizon) },
@@ -314,16 +319,18 @@ export function createThemeSky({
       uniform vec3 uTop,uMid,uHorizon,uSun,uSunDir,uCloudColor,uAuroraColor;
       uniform float uTime,uClouds,uStars,uAurora,uBands,uRing;
       uniform sampler2D uNoise;
+      ${cloudGLSL}
       varying vec3 vDir;
       void main(){
         vec3 d=normalize(vDir);
         float h=d.y;
         vec3 col=mix(uHorizon,uMid,smoothstep(0.0,0.28,h));
         col=mix(col,uTop,smoothstep(0.20,0.78,h));
+        col=realSky(col,d,uSunDir,mix(0.84,0.39,clamp(uStars+uAurora,0.0,1.0)));
         // 风格化色带（星梦）
         if(uBands>0.01 && h>0.0){
           float b=sin(h*22.0+uTime*0.15)*0.5+0.5;
-          col=mix(col,col*1.18+uHorizon*0.10,b*uBands*0.5*smoothstep(0.0,0.3,h));
+          col=mix(col,col*1.18+uHorizon*0.10,b*uBands*0.12*smoothstep(0.0,0.3,h));
         }
         // 极光（霓虹）
         if(uAurora>0.01 && h>0.03){
@@ -337,10 +344,10 @@ export function createThemeSky({
         // 光环（星梦双月环/未来日环）
         if(uRing>0.01){
           float rd=abs(h-0.34);
-          col+=uSun*uRing*(1.0-smoothstep(0.0,0.035,rd))*0.7;
+          col+=uSun*uRing*(1.0-smoothstep(0.0,0.035,rd))*0.14;
         }
         float sd=max(dot(d,normalize(uSunDir)),0.0);
-        col+=uSun*(pow(sd,12.0)*0.24+pow(sd,180.0)*1.0);
+        col+=uSun*(pow(sd,12.0)*0.09+pow(sd,360.0)*0.62+smoothstep(0.99986,0.99996,sd)*2.4);
         // 星空
         if(uStars>0.01 && h>0.06){
           vec3 n=floor(d*220.0);
@@ -355,7 +362,7 @@ export function createThemeSky({
           float cover=1.0-uClouds*0.45;
           c=smoothstep(cover,cover+0.24,c)*smoothstep(0.01,0.16,h)*(1.0-smoothstep(0.7,0.95,h));
           vec3 cc=mix(uCloudColor,uSun,0.18*pow(sd,4.0));
-          col=mix(col,cc,c*0.82);
+          col=mix(col,cc,c*mix(0.82,0.14,uCloudMix));
         }
         col=mix(uHorizon*0.92,col,smoothstep(-0.03,0.015,h));
         gl_FragColor=vec4(col,1.0);

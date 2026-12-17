@@ -3,19 +3,20 @@ import { createSkygliderWorld } from './extreme.js';
 import { glidePoint, GLIDE_SCALE } from './sport.js';
 import { islandHeightAt } from '../../shared/world/fields.js';
 import {
-  createThemeTerrain, createThemeWater, createThemeSky, glowMat, makeLabelTexture,
+  createThemeTerrain, createThemeWater, createThemeSky, makeLabelTexture,
 } from '../../shared/island-kit/index.js';
 import { createRng } from '../../shared/core/rng.js';
 import {
-  M, uniqueMat, canvasTex, roofTileTexture, plasterTexture, stoneBrickTexture, plankTexture,
-  rockTexture, groundPathTexture, pavingTexture, bakeStatic, hipRoofGeometry, addRoofDetails,
-  ropeBetween, rockClusterGeometry, ticker,
+  M, uniqueMat, roofTileTexture, plasterTexture, stoneBrickTexture, plankTexture,
+  rockTexture, pavingTexture, bakeStatic, hipRoofGeometry,
 } from '../../shared/island-kit/kit.js';
 import {
   scatterSpots, createConifers, createBroadleafForest, createGrassTufts,
-  createFlowerField, createRockScatter, createCloudBank, makeInstanced, bigRock,
+  createFlowerField, createRockScatter, createCloudBank, bigRock,
 } from '../../shared/island-kit/nature.js';
 import { buildRibbon, samplePath } from '../../shared/core/pathBuilder.js';
+import { applySurface } from '../../shared/core/realMaterials.js';
+import { createMinerals, crystalGeom } from './minerals.js';
 import { crystalChords, makeBalloon, moonLake } from './experiences.js';
 
 /* ================================================================== */
@@ -25,49 +26,16 @@ import { crystalChords, makeBalloon, moonLake } from './experiences.js';
 
 const h = (x, z) => islandHeightAt('dream', x, z);
 
-/* 水晶几何：尖顶六棱晶柱（带晶面明暗） */
-function crystalGeom(radius, height, sides = 6) {
-  // 共用棱线，不留内部封盖；逐面法线让斜切面在近处也能分辨。
-  const vertices = [];
-  const point = (i, scale, y) => {
-    const a = i * Math.PI * 2 / sides;
-    return [radius * scale * Math.sin(a), height * y, radius * scale * Math.cos(a)];
-  };
-  for (let i = 0; i < sides; i++) {
-    const a = point(i, 1, 0), b = point(i + 1, 1, 0);
-    const c = point(i, 0.68, 0.76), d = point(i + 1, 0.68, 0.76);
-    vertices.push(...a, ...b, ...c, ...c, ...b, ...d, ...c, ...d, 0, height, 0, ...b, ...a, 0, 0, 0);
-  }
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  merged.computeVertexNormals();
-  return merged;
-}
-
-/* 漂浮小浮岛（倒锥岩盘 + 草皮顶 + 少量水晶体/树） */
-function makeFloatingIsle(rng, {
-  radius = 3.2, depth = 2.6, color = '#6b5a9a', grassColor = '#6fae68', crystals = 0, crystalColors = ['#b78cff', '#ff8ad8'], tree = false,
-} = {}) {
+/* 漂浮小岛与王城使用同一套下锥岩层。 */
+function makeFloatingIsle(rng, minerals, {
+  radius, depth, crystals, crystalColors, tree = false,
+}) {
   const g = new THREE.Group();
-  const rockMat = new THREE.MeshStandardMaterial({ color, roughness: 0.92, flatShading: true, map: rockTexture('floatRock', { base: '#5f5590', dark: '#3a3166', light: '#8a80bc', moss: 0.4 }) });
-  // 倒锥岩体
-  const under = new THREE.Mesh(new THREE.ConeGeometry(radius, depth, 7), rockMat);
-  under.rotation.x = Math.PI;
-  under.position.y = -depth / 2 + 0.18;
-  under.castShadow = true; under.receiveShadow = true;
-  g.add(under);
-  // 参差倒石
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2 + rng() * 0.6;
-    const s = radius * rng.range(0.28, 0.5);
-    const rk = new THREE.Mesh(new THREE.ConeGeometry(s * 0.8, depth * rng.range(0.6, 1.1), 5), rockMat);
-    rk.rotation.x = Math.PI;
-    rk.position.set(Math.cos(a) * radius * 0.46, -depth * 0.62 - rng() * depth * 0.25, Math.sin(a) * radius * 0.46);
-    rk.castShadow = true;
-    g.add(rk);
-  }
+  const rock = minerals.bedrock(radius, depth, rng.int(1, 100000));
+  rock.position.y = 0.15;
+  g.add(rock);
   // 顶面草皮圆盘（略隆起）
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.97, radius * 0.99, 0.34, 9), new THREE.MeshStandardMaterial({ color: grassColor, roughness: 0.92 }));
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.97, radius * 0.99, 0.34, 9), M('#77a575', { roughness: 0.92 }));
   top.position.y = 0.2;
   top.receiveShadow = true; top.castShadow = true;
   g.add(top);
@@ -75,7 +43,7 @@ function makeFloatingIsle(rng, {
   for (let i = 0; i < crystals; i++) {
     const a = rng() * Math.PI * 2, rr = rng() * radius * 0.55;
     const ch = radius * rng.range(0.45, 0.95);
-    const c = new THREE.Mesh(crystalGeom(radius * 0.1, ch, 5), glowMat(crystalColors[i % crystalColors.length], 1.3));
+    const c = new THREE.Mesh(crystalGeom(radius * 0.14, ch), minerals.quartz(crystalColors[i % crystalColors.length]));
     c.position.set(Math.cos(a) * rr, 0.34, Math.sin(a) * rr);
     c.rotation.z = (rng() - 0.5) * 0.4;
     c.rotation.x = (rng() - 0.5) * 0.4;
@@ -92,6 +60,7 @@ function makeFloatingIsle(rng, {
       g.add(crown);
     }
   }
+  bakeStatic(g);
   return g;
 }
 
@@ -100,7 +69,7 @@ export function buildDream() {
   root.name = 'island-dream';
   const updatables = [];
   const rng = createRng(5503);
-  const crystalMats = [];
+  const minerals = createMinerals();
   const experiences = {};
   const walkDecks = [];
 
@@ -266,27 +235,24 @@ export function buildDream() {
     const g = new THREE.Group();
     g.position.set(tx, ty, tz);
     // 根部岩台（按地形落地）
-    const rootRock = new THREE.Mesh(new THREE.DodecahedronGeometry(3.3, 1), new THREE.MeshStandardMaterial({ map: rockTexture('crystalRoot', { base: '#6a5f96', dark: '#3f3668', light: '#9a8fc8', moss: 0.5 }), roughness: 0.94, color: '#d8d0f0' }));
+    const matrix = applySurface(uniqueMat('#9185af', { roughness: 0.94 }), 'rock', { repeat: [5, 3], strength: 0.8 });
+    const rootRock = new THREE.Mesh(new THREE.DodecahedronGeometry(3.3, 1), matrix);
     rootRock.scale.set(1.15, 0.45, 1.15);
     rootRock.position.y = -0.4;
     rootRock.receiveShadow = true;
     g.add(rootRock);
-    // 水晶树干（发光的晶体主干 + 分叉）
-    const trunkMat = uniqueMat('#b8a8ff', { emissive: '#7a5ce8', emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.25 });
-    crystalMats.push(trunkMat);
-    const trunk = new THREE.Mesh(crystalGeom(1.15, 7.2, 6), trunkMat);
+    // 石英主晶与共生晶簇
+    const trunk = new THREE.Mesh(crystalGeom(1.15, 7.2), minerals.quartz('#b8a8ff'));
     trunk.position.y = -0.2;
     trunk.castShadow = true;
     g.add(trunk);
-    // 主枝晶（五条大晶棱向外斜出）
+    // 六条主枝沿树干向外斜出
     const cols = ['#b78cff', '#ff8ad8', '#7fe4ff', '#ffe08a', '#c8f5ff'];
-    const branchMats = [];
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.4;
-      const bm = uniqueMat(cols[i % cols.length], { emissive: cols[i % cols.length], emissiveIntensity: 0.95, roughness: 0.22, metalness: 0.18 });
-      branchMats.push(bm);
+      const bm = minerals.quartz(cols[i % cols.length]);
       const len = 3.4 + (i % 3) * 1.1;
-      const br = new THREE.Mesh(crystalGeom(0.5 + (i % 2) * 0.14, len, 5), bm);
+      const br = new THREE.Mesh(crystalGeom(0.5 + (i % 2) * 0.14, len), bm);
       br.position.set(Math.cos(a) * 0.7, 4.2 + (i % 2) * 0.6, Math.sin(a) * 0.7);
       br.rotation.z = -Math.cos(a) * 0.72;
       br.rotation.x = Math.sin(a) * 0.72;
@@ -294,22 +260,17 @@ export function buildDream() {
       g.add(br);
       // 枝头小晶簇（3 颗）
       for (let k = 0; k < 3; k++) {
-        const sub = new THREE.Mesh(crystalGeom(0.18 + rng() * 0.12, 0.8 + rng() * 0.7, 5), bm);
+        const sub = new THREE.Mesh(crystalGeom(0.18 + rng() * 0.12, 0.8 + rng() * 0.7), bm);
         const aa = a + (k - 1) * 0.55;
-        const rr = len * 0.82;
-        sub.position.set(
-          Math.cos(a) * 0.7 + Math.cos(a) * rr * 0.66 + Math.cos(aa) * 0.5,
-          4.2 + (i % 2) * 0.6 + rr * 0.66,
-          Math.sin(a) * 0.7 + Math.sin(a) * rr * 0.66 + Math.sin(aa) * 0.5
-        );
+        sub.position.set(Math.cos(aa) * 0.26, len * (0.55 + k * 0.09), Math.sin(aa) * 0.26)
+          .applyQuaternion(br.quaternion).add(br.position);
         sub.rotation.z = -Math.cos(aa) * 0.5;
         sub.rotation.x = Math.sin(aa) * 0.5;
         g.add(sub);
       }
     }
     // 树心悬浮晶体 + 环
-    const coreMat = uniqueMat('#ffe9ff', { emissive: '#ff9ae8', emissiveIntensity: 1.6, roughness: 0.2 });
-    crystalMats.push(coreMat);
+    const coreMat = uniqueMat('#ffe9ff', { emissive: '#ff9ae8', emissiveIntensity: 0.42, roughness: 0.16, flatShading: true });
     const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.45, 0), coreMat);
     core.position.y = 8.3;
     core.userData.noBake = true;
@@ -330,13 +291,18 @@ export function buildDream() {
       const cx = tx + Math.cos(a) * rr, cz = tz + Math.sin(a) * rr;
       const cy = h(cx, cz) - ty;
       const col = cols[i % cols.length];
-      const m = new THREE.Mesh(crystalGeom(0.3 + rng() * 0.28, 1.2 + rng() * 1.7, 5), glowMat(col, 1.15));
+      const m = new THREE.Mesh(crystalGeom(0.3 + rng() * 0.28, 1.2 + rng() * 1.7), minerals.quartz(col));
       m.position.set(Math.cos(a) * rr, cy - 0.15, Math.sin(a) * rr);
       m.rotation.z = (rng() - 0.5) * 0.5;
       m.rotation.x = (rng() - 0.5) * 0.5;
       m.castShadow = true;
       g.add(m);
-      crystalMats.push(m.material);
+      for (const sign of [-1, 1]) {
+        const sibling = new THREE.Mesh(crystalGeom(0.17 + (i % 3) * 0.05, 0.86 + (i % 4) * 0.16), m.material);
+        sibling.position.copy(m.position); sibling.position.x += sign * 0.22;
+        sibling.rotation.set(m.rotation.x + sign * 0.22, a, -sign * 0.48);
+        g.add(sibling);
+      }
     }
     // 晶簇基座小石
     for (let i = 0; i < 10; i++) {
@@ -351,29 +317,30 @@ export function buildDream() {
     plat.position.set(0, 0.1, 2.9);
     g.add(plat);
     bakeStatic(g, { except: [core, ...rings] });
-    experiences.dream_crystal = crystalChords(g, crystalGeom, core, rings);
+    experiences.dream_crystal = crystalChords(g, core, rings);
     root.add(g);
     // 林间小水晶簇（散布在周边）
     const clusterSpots = scatterSpots('dream', rng, {
       count: 26, minH: 3.6, maxH: 9, minR: 3, maxR: 0.9, avoid: avoidSpots, minGap: 1.8,
       reject: (x, z) => nearTrail(x, z, 1.6),
     });
+    const outcrops = new THREE.Group();
     clusterSpots.forEach((p, i) => {
       const col = cols[i % cols.length];
-      const cm = new THREE.Mesh(crystalGeom(0.22 + (i % 3) * 0.1, 0.9 + (i % 4) * 0.35, 5), glowMat(col, 1.25));
+      const cm = new THREE.Mesh(crystalGeom(0.22 + (i % 3) * 0.1, 0.9 + (i % 4) * 0.35), minerals.quartz(col));
       cm.position.set(p.x, h(p.x, p.z) - 0.1, p.z);
       cm.rotation.set(rng.range(-0.3, 0.3), rng() * 6, rng.range(-0.3, 0.3));
-      root.add(cm);
-      crystalMats.push(cm.material);
+      outcrops.add(cm);
     });
-    void crystalMats;
+    bakeStatic(outcrops);
+    root.add(outcrops);
 
-    // 浮空小晶岛（绕水晶树缓缓旋转的三个小浮岛，带晶簇）
+    // 浮空小晶岛（绕水晶树缓缓旋转，带晶簇）
     const floaters = [];
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + 0.7;
       const rr = 8.5 + (i % 2) * 2.5;
-      const isle = makeFloatingIsle(rng, { radius: 1.4 + (i % 2) * 0.5, depth: 1.7, crystals: 3, crystalColors: cols, tree: i % 2 === 0 });
+      const isle = makeFloatingIsle(rng, minerals, { radius: 1.4 + (i % 2) * 0.5, depth: 1.7, crystals: 3, crystalColors: cols, tree: i % 2 === 0 });
       const fx = tx + Math.cos(a) * rr, fz = tz + Math.sin(a) * rr;
       const fy = ty + 12.5 + (i % 3) * 1.8;
       isle.position.set(fx, fy, fz);
@@ -385,20 +352,14 @@ export function buildDream() {
     updatables.push((t) => {
       core.rotation.y = t * 0.55;
       core.position.y = 8.3 + Math.sin(t * 1.1) * 0.28;
-      coreMat.emissiveIntensity = 1.45 + 0.35 * Math.sin(t * 2.1);
+      coreMat.emissiveIntensity = 0.42 + 0.14 * Math.sin(t * 2.1);
       rings[0].rotation.z = t * 0.35;
       rings[1].rotation.z = -t * 0.28;
-      for (const bm of branchMats) bm.emissiveIntensity = 0.8 + 0.25 * Math.sin(t * 1.6 + bm.uuid.length * 0.01);
       for (const f of floaters) {
         const u = f.userData;
         const aa = u.a + t * u.sp;
         f.position.set(u.cx + Math.cos(aa) * u.rr, u.fy + Math.sin(t * 0.5 + u.ph) * 0.6, u.cz + Math.sin(aa) * u.rr);
         f.rotation.y = aa + 0.4;
-      }
-      for (let i = 0; i < crystalMats.length; i++) {
-        const m = crystalMats[i];
-        if (m === coreMat || m === trunkMat || branchMats.includes(m)) continue;
-        m.emissiveIntensity = 1.0 + 0.4 * Math.sin(t * 1.5 + i * 0.7);
       }
     });
     // 林间光尘（上升的小光点）
@@ -442,24 +403,29 @@ export function buildDream() {
     ];
     const goldM = M('#ffd166', { roughness: 0.3, metalness: 0.6, emissive: '#9a6e14', emissiveIntensity: 0.3 });
     const winMat = uniqueMat('#ffd98a', { emissive: '#ffb44a', emissiveIntensity: 1.15, roughness: 0.4 });
-    // 悬浮基座：双层倒锥岩盘（下层岩石 + 上层石砌广场）
-    const underside = new THREE.Mesh(new THREE.ConeGeometry(7.6, 7.2, 9), new THREE.MeshStandardMaterial({ map: rockTexture('castleUnder', { base: '#5a4a88', dark: '#372b60', light: '#8878b8', moss: 0.3 }), roughness: 0.94, color: '#e0d8f4', flatShading: true }));
-    underside.position.y = -3.0; underside.rotation.y = Math.PI / 9;
-    underside.castShadow = true;
+    // 广场底面在 0.6，整块岩盘上缘嵌入砌体，底部偏心收尖。
+    const underside = minerals.bedrock(7.35, 7.2, 238);
+    underside.position.y = 0.71;
     g.add(underside);
-    // 倒挂碎岩
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
-      const rk = new THREE.Mesh(new THREE.ConeGeometry(1.1, 3.4, 5), underside.material);
-      rk.rotation.x = Math.PI;
-      rk.position.set(Math.cos(a) * 3.6, -6.2 - (i % 2), Math.sin(a) * 3.6);
-      rk.castShadow = true;
-      g.add(rk);
+    const deckGeo = new THREE.CylinderGeometry(7.2, 6.4, 1.5, 9);
+    const { uv, normal } = deckGeo.attributes;
+    for (let i = 0; i < uv.count; i++) {
+      if (Math.abs(normal.getY(i)) < 0.9) uv.setX(i, uv.getX(i) * 12);
+      else uv.setXY(i, uv.getX(i) * 5, uv.getY(i) * 5);
     }
-    const deck = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 6.4, 1.5, 9), stoneMat);
+    const deckMap = stoneMat.map.clone();
+    deckMap.wrapS = deckMap.wrapT = THREE.RepeatWrapping;
+    deckMap.needsUpdate = true;
+    const deck = new THREE.Mesh(deckGeo, uniqueMat('#e8e0ee', { map: deckMap, roughness: 0.86 }));
     deck.position.y = 1.35; deck.rotation.y = Math.PI / 9;
     deck.receiveShadow = true; deck.castShadow = true;
     g.add(deck);
+    const coping = applySurface(uniqueMat('#e5deef', { roughness: 0.77 }), 'stone', { repeat: [9, 1], strength: 0.8 });
+    for (const [r, elevation] of [[6.65, 0.85], [7.26, 1.98]]) {
+      const course = new THREE.Mesh(new THREE.CylinderGeometry(r, r - 0.05, 0.2, 9), coping);
+      course.position.y = elevation; course.rotation.y = deck.rotation.y;
+      g.add(course);
+    }
     // 广场外圈垛墙（九边城垛 + 入口留缺）
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2 + Math.PI / 9;
@@ -490,7 +456,7 @@ export function buildDream() {
     }
     // 主楼屋顶 + 旗杆
     const keepRoof = new THREE.Mesh(hipRoofGeometry(4.9, 4.4, 2.7, { ridgeRatio: 0.2, curve: 1.45, upturn: 0.18 }), roofMats[0]);
-    keepRoof.position.y = 8.82; keepRoof.rotation.y = Math.PI / 4; keepRoof.castShadow = true;
+    keepRoof.position.y = 8.82; keepRoof.castShadow = true;
     g.add(keepRoof);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.4, 5), goldM);
     pole.position.y = 12.3; g.add(pole);
@@ -518,9 +484,10 @@ export function buildDream() {
       // 长窗
       for (let k = 0; k < 3; k++) {
         const wy = 1.6 + th * (0.38 + k * 0.24);
-        const wa = k * 2.2 + 0.4;
+        const wa = (k * 4 + 0.5) * Math.PI / 6;
+        const wr = tr * (1.04 - 0.14 * (0.38 + k * 0.24)) * Math.cos(Math.PI / 12) + 0.025;
         const win = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.72), winMat);
-        win.position.set(dx + Math.sin(wa) * tr * 0.98, wy, dz + Math.cos(wa) * tr * 0.98);
+        win.position.set(dx + Math.sin(wa) * wr, wy, dz + Math.cos(wa) * wr);
         win.rotation.y = wa;
         g.add(win);
       }
@@ -547,7 +514,7 @@ export function buildDream() {
     // 主楼正面窗
     for (const [dx, dy2] of [[-1.2, 4.6], [0, 5.0], [1.2, 4.6], [0, 8.0]]) {
       const w2 = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.86), winMat);
-      w2.position.set(dx, dy2, 2.03);
+      w2.position.set(dx, dy2, dy2 > 6.2 ? 1.51 : 2.01);
       g.add(w2);
     }
     // 塔楼间连桥（悬浮小拱桥）
@@ -570,10 +537,11 @@ export function buildDream() {
     root.add(halo2);
     // 王城底部垂落的浮石（绕城缓慢漂浮的小石块）
     const floatRocks = [];
+    const rubble = applySurface(uniqueMat('#9186b0', { roughness: 0.9, flatShading: true }), 'rock', { repeat: [1, 1], strength: 0.8 });
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2 + rng() * 0.4;
       const rr = 8.2 + rng() * 2.4;
-      const rk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.35 + rng() * 0.4, 0), new THREE.MeshStandardMaterial({ color: '#6a5a96', roughness: 0.92, flatShading: true }));
+      const rk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.35 + rng() * 0.4, 0), rubble);
       rk.position.set(x + Math.cos(a) * rr, y - 3 - rng() * 4, z + Math.sin(a) * rr);
       rk.userData = { a, rr, y0: rk.position.y, ph: rng() * 6 };
       root.add(rk);
@@ -583,11 +551,11 @@ export function buildDream() {
     // 起飞点在互动牌上方偏东南，整个球囊避开王城外光环。
     const launch = new THREE.Vector3(P.balloon.x + 1.5, h(P.balloon.x, P.balloon.z) + 13, P.balloon.z + 1.6);
     experiences.dream_balloon = makeBalloon(root, updatables, launch, new THREE.Vector3(x, y + 7, z));
-    // 王城广场两座灯柱
+    // 王城广场灯柱与铺面齐平
     const lampMat = uniqueMat('#ffe6b0', { emissive: '#ffb44a', emissiveIntensity: 1.7, roughness: 0.4 });
     const lamps = [];
     for (const [lx, lz] of [[-4.6, 3.6], [4.6, 3.6], [-1.9, 5.0], [1.9, 5.0]]) {
-      const px = x + lx, pz = z + lz, py = h(px, pz);
+      const px = x + lx, pz = z + lz, py = g.position.y + 2.1;
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 2.8, 8), M('#3d2f66', { roughness: 0.5, metalness: 0.4 }));
       pole.position.set(px, py + 1.4, pz);
       pole.castShadow = true;
@@ -653,8 +621,7 @@ export function buildDream() {
     // 湖心小浮岛（一棵发光小树 + 月光石）
     {
       const ix = x + 0.25, iz = z - 1.72;
-      const isle = makeFloatingIsle(rng, { radius: 1.15, depth: 1.2, crystals: 2, crystalColors: ['#ff8ad8', '#8fe4ff'], tree: true });
-      // 注意：湖心岛在这里是「露出水面」的，改用石盘 + 草顶
+      const isle = makeFloatingIsle(rng, minerals, { radius: 1.15, depth: 1.2, crystals: 2, crystalColors: ['#ff8ad8', '#8fe4ff'], tree: true });
       isle.position.set(ix, lakeY + 0.42, iz);
       isle.scale.setScalar(0.82);
       root.add(isle);
@@ -825,7 +792,7 @@ export function buildDream() {
     const glideRocks = [];
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 + 0.4;
-      const rk = makeFloatingIsle(rng, { radius: 0.9 + (i % 2) * 0.35, depth: 1.1, crystals: 1 + (i % 2), crystalColors: ['#8fe4ff', '#ff8ad8'] });
+      const rk = makeFloatingIsle(rng, minerals, { radius: 0.9 + (i % 2) * 0.35, depth: 1.1, crystals: 1 + (i % 2), crystalColors: ['#8fe4ff', '#ff8ad8'] });
       rk.position.set(x + Math.cos(a) * (7.0 + i * 0.8), y + 3.5 + (i % 3) * 1.6, z + Math.sin(a) * (6.0 + i * 0.6));
       rk.scale.setScalar(0.85);
       rk.userData = { bx: rk.position.x, by: rk.position.y, bz: rk.position.z, ph: i * 1.3 };

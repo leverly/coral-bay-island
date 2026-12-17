@@ -112,8 +112,8 @@ const GradeShader = {
       // 暗部偏冷、高光偏暖的电影感分离色调
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
       float lumT = lum / (lum + 0.18);
-      vec3 cool = vec3(0.94, 0.98, 1.08);
-      vec3 warm = mix(vec3(1.03, 1.0, 0.95), vec3(1.07, 0.95, 0.88), uNight);
+      vec3 cool = vec3(0.982, 0.994, 1.026);
+      vec3 warm = mix(vec3(1.015, 1.0, 0.987), vec3(1.03, 0.98, 0.95), uNight);
       col *= mix(cool, warm, smoothstep(0.30, 0.90, lumT));
 
       // ---- 输出到显示空间前，这里按 linear→sRGB 手动做一次以支持饱和度/对比/抬黑 ----
@@ -136,7 +136,7 @@ const GradeShader = {
 
       // 细微胶片颗粒（低对比、静态 4×4 块状抖动避免高光闪烁）
       float g = hash(floor(vUv * vec2(960.0, 540.0)) + floor(uTime * 12.0) * 7.0) - 0.5;
-      col += g * 0.010;
+      col += g * 0.003;
 
       gl_FragColor = vec4(col, 1.0);
     }

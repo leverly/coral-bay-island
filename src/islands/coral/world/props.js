@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mergeStatic } from '../../../shared/core/mergeStatic.js';
-import { woodTexture } from '../../../shared/core/materials.js';
+import { applySurface } from '../../../shared/core/realMaterials.js';
+import { flowerGeometry, rockGeometry, shrubGeometry } from './palms.js';
 import { TAU } from '../../../config.js';
 import { heightAt, radialT } from '../terrain.js';
 import { createRng } from '../../../shared/core/rng.js';
@@ -9,6 +11,54 @@ import { catmullRom2D } from '../../../shared/core/pathBuilder.js';
 import { zoneIdAt } from '../zoneMap.js';
 
 const std = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0, ...opts });
+
+// mergeStatic 会跳过贴图或重建材质；此处按原材质合并，保留扫描纹理、顶点色和编译钩子。
+export function batchStaticParts(root, except = []) {
+  root.updateMatrixWorld(true);
+  const inverse = root.matrixWorld.clone().invert();
+  const buckets = new Map();
+  root.traverse(obj => {
+    if (!obj.isMesh || obj.isInstancedMesh || except.includes(obj)) return;
+    if (!buckets.has(obj.material)) buckets.set(obj.material, []);
+    buckets.get(obj.material).push(obj);
+  });
+  for (const [material, parts] of buckets) {
+    if (parts.length < 2) continue;
+    const indexed = parts.every(obj => obj.geometry.index);
+    const geometries = parts.map(obj => {
+      const src = obj.geometry;
+      const geo = !indexed && src.index ? src.toNonIndexed() : src.clone();
+      return geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, obj.matrixWorld));
+    });
+    const merged = mergeGeometries(geometries, false);
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.castShadow = parts.some(obj => obj.castShadow);
+    mesh.receiveShadow = parts.some(obj => obj.receiveShadow);
+    for (const obj of parts) obj.removeFromParent();
+    root.add(mesh);
+  }
+}
+
+// 每面按实际米数取样，纵向木纹顺长边走，错开相邻板的纹理起点。
+export function board(parent, mat, size, center, rotation = [0, 0, 0]) {
+  const geometry = new THREE.BoxGeometry(...size);
+  const { uv } = geometry.attributes;
+  const [w, h, d] = size;
+  const offset = center[0] * 0.74 + center[1] * 0.53 + center[2] * 1.37;
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i), v = uv.getY(i);
+    const x = i < 8 ? d : w, y = i >= 8 && i < 16 ? d : h;
+    if (x > y) uv.setXY(i, (1 - v) * y + offset, u * x);
+    else uv.setXY(i, u * x + offset, v * y);
+  }
+  const mesh = new THREE.Mesh(geometry, mat);
+  mesh.position.set(...center);
+  mesh.rotation.set(...rotation);
+  mesh.castShadow = mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
 
 /* ------------------------------------------------------------------ */
 /*  园林灯                                                             */
@@ -124,6 +174,7 @@ export function createLamps({ zone = null } = {}) {
     const lamps = mergeStatic(proto).map(({ geometry, material }) => {
       const instances = new THREE.InstancedMesh(geometry, material, zoneSpots.length);
       instances.castShadow = material.emissiveIntensity <= 1;
+      if (instances.castShadow) applySurface(material, 'metal', { repeat: [1, 2], strength: 0.8 });
       group.add(instances);
       return instances;
     });
@@ -235,9 +286,10 @@ export function createEntranceArch({ zone = null } = {}) {
   group.position.set(x, heightAt(x, z), z);
   group.rotation.y = rot;
 
-  const postMat = std('#fff6e6', { roughness: 0.65 });
-  const trimMat = std('#ff6b5e', { roughness: 0.6 });
-  const tealMat = std('#2ec4b6', { roughness: 0.6 });
+  const postMat = applySurface(std('#d9ccaf'), 'stone', { repeat: [1.2, 3], strength: 0.8 });
+  const trimMat = applySurface(std('#a84d38'), 'metal', { repeat: [2, 1], strength: 0.8 });
+  const tealMat = applySurface(std('#396c68'), 'metal', { repeat: [2, 1], strength: 0.8 });
+  const brass = std('#ae844c', { roughness: 0.46, metalness: 0.55 });
   const halfSpan = 2.6;
   const postH = 4.1;
 
@@ -248,17 +300,21 @@ export function createEntranceArch({ zone = null } = {}) {
     group.add(post);
     // 柱身彩带
     for (let k = 0; k < 3; k++) {
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.265, 0.265, 0.3, 12), k % 2 === 0 ? trimMat : tealMat);
+      const radius = 0.31 - k * 0.017;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.13, 12), k % 2 === 0 ? trimMat : tealMat);
       band.position.set(s * halfSpan, 0.8 + k * 1.15, 0);
       group.add(band);
     }
     const ball = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32, 14, 10),
-      new THREE.MeshStandardMaterial({ color: '#ffd166', roughness: 0.3, metalness: 0.4, emissive: '#ffb300', emissiveIntensity: 0.25 })
+      new THREE.SphereGeometry(0.245, 14, 10), brass
     );
     ball.position.set(s * halfSpan, postH + 0.22, 0);
     ball.castShadow = true;
     group.add(ball);
+    const shoe = new THREE.Mesh(new THREE.CylinderGeometry(0.325, 0.34, 0.36, 12), tealMat);
+    shoe.position.set(s * halfSpan, 0.18, 0);
+    group.add(shoe);
+    board(group, brass, [0.055, 0.94, 0.055], [s * 1.46, postH + 1.67, -0.075]);
   }
 
   // 弧形拱梁（半圆环）
@@ -285,19 +341,20 @@ export function createEntranceArch({ zone = null } = {}) {
   group.add(signBack);
 
   // 拱门两侧向下的三角彩旗
-  const flagColors = ['#ff6b5e', '#ffd166', '#2ec4b6', '#ff7aa2', '#63c7ff', '#9b6bff'];
-  const flagGeo = new THREE.ConeGeometry(0.18, 0.45, 3);
+  const flags = ['#bd6248', '#c9984f', '#477f76', '#e5d2ac'].map(c => std(c, { side: THREE.DoubleSide }));
+  const flagGeo = new THREE.CircleGeometry(0.23, 3, Math.PI / 2);
   for (let i = 0; i < 12; i++) {
     const t = i / 11;
     const a = Math.PI * (0.08 + 0.84 * t);
-    const fx = Math.cos(a) * (halfSpan - 0.15);
-    const fy = postH + Math.sin(a) * (halfSpan - 0.15) - 0.25;
-    const flag = new THREE.Mesh(flagGeo, std(flagColors[i % flagColors.length], { side: THREE.DoubleSide, roughness: 0.6 }));
+    const fx = Math.cos(a) * (halfSpan - 0.225);
+    const fy = postH + Math.sin(a) * (halfSpan - 0.225);
+    const flag = new THREE.Mesh(flagGeo, flags[i % flags.length]);
     flag.position.set(fx, fy, 0.1);
-    flag.rotation.x = Math.PI;
+    flag.rotation.z = a + Math.PI / 2;
     group.add(flag);
   }
 
+  batchStaticParts(group);
   group.userData.colliders = [-1, 1].map((s) => ({
     t: 'c',
     x: x + Math.cos(rot) * halfSpan * s,
@@ -321,7 +378,7 @@ function makeArchSignTexture() {
   ctx.arcTo(30, 228, 30, 28, r);
   ctx.arcTo(30, 28, 994, 28, r);
   ctx.closePath();
-  ctx.fillStyle = '#ff6b5e';
+  ctx.fillStyle = '#9f4836';
   ctx.fill();
   ctx.lineWidth = 14;
   ctx.strokeStyle = '#fff6e6';
@@ -354,24 +411,19 @@ export function createPier({ zone = null } = {}) {
   group.name = 'pier';
   if (zone && zone !== 'harbor') return group;
   const pts = catmullRom2D(LAYOUT.pier, 4);
-  const deckY = 0.62;
+  const deckY = 0.64; // 顶面 0.68，与 walkProfile 对齐
   const halfW = 1.35;
-
-  const plankMats = [
-    new THREE.MeshStandardMaterial({ map: woodTexture('#b07a4e', '#7a4d2c', { grain: 2.2 }), roughness: 0.86 }),
-    new THREE.MeshStandardMaterial({ map: woodTexture('#9c6a42', '#5f3c20', { grain: 1.8 }), roughness: 0.88 }),
-    new THREE.MeshStandardMaterial({ map: woodTexture('#bd8757', '#8a5a34', { grain: 2.5 }), roughness: 0.84 }),
-  ];
-  const postMat = new THREE.MeshStandardMaterial({ map: woodTexture('#7c5334', '#4c2f1a', { grain: 3 }), roughness: 0.9 });
-  const ropeMat = std('#e8d8b8', { roughness: 0.9 });
-
-  const details = new THREE.Group();
-  const bandMat = std('#237c87', { roughness: 0.46, metalness: 0.28 });
-  const boltMat = std('#4d4541', { roughness: 0.42, metalness: 0.54 });
-  const orange = std('#ff6541');
-  const boltGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.014, 6);
-  const bandGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.072, 12);
-  const windingGeo = new THREE.TorusGeometry(0.119, 0.018, 6, 12);
+  const rng = createRng(815);
+  const plankMats = ['#b39879', '#a48b70', '#b89c79'].map(color => applySurface(
+    std(color, { roughness: 0.87 }), 'wood', { repeat: [1.15, 0.58], strength: 0.8 }
+  ));
+  const postMat = applySurface(std('#76604a', { roughness: 0.88 }), 'wood', { repeat: [1, 1], strength: 0.8 });
+  const ropeMat = std('#c1af8b', { roughness: 0.94 });
+  const bandMat = applySurface(std('#374944', { roughness: 0.54, metalness: 0.43 }), 'metal', { repeat: [1, 1], strength: 0.8 });
+  const orange = std('#cc562f');
+  const boltGeo = new THREE.CylinderGeometry(0.014, 0.016, 0.008, 6);
+  const bandGeo = new THREE.CylinderGeometry(0.119, 0.119, 0.074, 12);
+  const windingGeo = new THREE.TorusGeometry(0.119, 0.016, 5, 12);
   windingGeo.rotateX(Math.PI / 2);
   function addLifeRing(x, y, z, yaw) {
     const ring = new THREE.Group();
@@ -383,7 +435,7 @@ export function createPier({ zone = null } = {}) {
       tape.rotation.z = i * Math.PI / 2 - 0.17;
       ring.add(tape);
     }
-    details.add(ring);
+    group.add(ring);
   }
 
   const total = pts.length;
@@ -393,31 +445,22 @@ export function createPier({ zone = null } = {}) {
     const dx = x2 - x1, dz = z2 - z1;
     const len = Math.hypot(dx, dz);
     const yaw = Math.atan2(dx, dz);
-    // 每 0.55m 一块木板
-    const n = Math.max(1, Math.round(len / 0.55));
+    // 防腐横板留排水缝，下承三道连续纵梁。
+    const n = Math.max(1, Math.round(len / 0.19));
     for (let k = 0; k < n; k++) {
       const t = (k + 0.5) / n;
       const px = x1 + dx * t, pz = z1 + dz * t;
-      const plank = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2 + (k % 3 === 0 ? 0.14 : 0), 0.1, len / n - 0.04), plankMats[(i + k) % 3]);
-      plank.position.set(px, deckY + Math.sin(i * 0.7) * 0.015, pz);
-      plank.rotation.y = yaw;
-      plank.castShadow = true;
-      plank.receiveShadow = true;
-      group.add(plank);
+      board(group, rng.pick(plankMats), [halfW * 2 + rng.range(-0.016, 0.016), 0.08, len / n - 0.009], [px, deckY, pz], [0, yaw, 0]);
       for (const side of [-1, 1]) {
-        const bolt = new THREE.Mesh(boltGeo, boltMat);
-        bolt.position.set(px + side * 1.1 * Math.cos(yaw), plank.position.y + 0.054, pz - side * 1.1 * Math.sin(yaw));
-        details.add(bolt);
+        const bolt = new THREE.Mesh(boltGeo, bandMat);
+        bolt.position.set(px + side * 1.1 * Math.cos(yaw), deckY + 0.042, pz - side * 1.1 * Math.sin(yaw));
+        group.add(bolt);
       }
     }
-    // 纵梁
-    for (const s of [-1, 1]) {
+    for (const s of [-1, 0, 1]) {
       const nx = Math.cos(yaw) * s * (halfW - 0.25);
       const nz = -Math.sin(yaw) * s * (halfW - 0.25);
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, len + 0.1), postMat);
-      beam.position.set(cx + nx, deckY - 0.12, cz + nz);
-      beam.rotation.y = yaw;
-      group.add(beam);
+      board(group, postMat, [0.145, 0.2, len + 0.012], [cx + nx, deckY - 0.14, cz + nz], [0, yaw, 0]);
     }
   }
 
@@ -429,6 +472,11 @@ export function createPier({ zone = null } = {}) {
     const j = Math.min(total - 1, i + 1);
     const prev = pts[Math.max(0, i - 1)];
     const yaw = Math.atan2(pts[j][0] - prev[0], pts[j][1] - prev[1]);
+    const bent = new THREE.Group();
+    bent.position.set(x, deckY, z);
+    bent.rotation.y = yaw;
+    board(bent, postMat, [2.92, 0.18, 0.19], [0, -0.33, 0]);
+    group.add(bent);
     for (const s of [-1, 1]) {
       const px = x + Math.cos(yaw) * s * halfW;
       const pz = z - Math.sin(yaw) * s * halfW;
@@ -437,13 +485,17 @@ export function createPier({ zone = null } = {}) {
       post.castShadow = true;
       group.add(post);
       posts.push({ s, x: px, z: pz });
+      board(bent, postMat, [0.115, 0.86, 0.12], [s * 1.055, -0.69, 0], [0, 0, s * 0.74]);
+      const shoe = new THREE.Mesh(bandGeo, bandMat);
+      shoe.position.set(px, deckY + 0.16, pz);
+      group.add(shoe);
       const band = new THREE.Mesh(bandGeo, bandMat);
       band.position.set(px, deckY + 0.86, pz);
-      details.add(band);
+      group.add(band);
       for (const height of [0.97, 1.01, 1.05]) {
         const winding = new THREE.Mesh(windingGeo, ropeMat);
         winding.position.set(px, deckY + height, pz);
-        details.add(winding);
+        group.add(winding);
       }
       if ((s === 1 && i === 4) || (s === -1 && i === 12)) {
         addLifeRing(px - s * 0.19 * Math.cos(yaw), deckY + 0.62, pz + s * 0.19 * Math.sin(yaw), yaw + Math.PI / 2);
@@ -454,44 +506,59 @@ export function createPier({ zone = null } = {}) {
   for (const s of [-1, 1]) {
     const row = posts.filter((p) => p.s === s);
     for (let i = 0; i < row.length - 1; i++) {
-      const a = new THREE.Vector3(row[i].x, deckY + 1.05, row[i].z);
-      const b = new THREE.Vector3(row[i + 1].x, deckY + 1.05, row[i + 1].z);
-      const mid = a.clone().lerp(b, 0.5);
-      mid.y -= 0.22;
-      const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.035, 6, false), ropeMat);
-      details.add(tube);
+      for (const level of [0.56, 1.02]) {
+        const a = new THREE.Vector3(row[i].x, deckY + level, row[i].z);
+        const b = new THREE.Vector3(row[i + 1].x, deckY + level, row[i + 1].z);
+        const mid = a.clone().lerp(b, 0.5);
+        mid.y -= a.distanceTo(b) * 0.115;
+        const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+        group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 7, level > 1 ? 0.025 : 0.017, 6), ropeMat));
+      }
     }
   }
 
-  // 栈桥尽头的小凉亭（四柱 + 金字塔顶）
-  const end = pts[total - 1];
+  // 端亭沿栈桥朝向布置，亭前半截直接使用原桥面，避免重叠。木构穿枋和斜撑托起四坡屋面。
+  const end = pts[total - 1], prev = pts[total - 2];
   const hut = new THREE.Group();
-  const hutCol = std('#fff3df');
-  const hutRoof = std('#2ec4b6');
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.6, 8), hutCol);
-    col.position.set(sx * 1.05, 1.3, sz * 1.05);
-    col.castShadow = true;
-    hut.add(col);
+  hut.position.set(end[0], deckY, end[1]);
+  hut.rotation.y = Math.atan2(end[0] - prev[0], end[1] - prev[1]);
+  group.add(hut);
+  const roofMat = applySurface(std('#486c65', { metalness: 0.26 }), 'metal', { repeat: [3, 1], strength: 0.8 });
+  for (let i = 0; i < 7; i++) {
+    board(hut, rng.pick(plankMats), [2.7, 0.08, 0.181], [0, 0, (i + 0.5) * 0.19]);
   }
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(1.95, 1.25, 4), hutRoof);
+  for (const sx of [-1, 1]) {
+    board(hut, postMat, [0.15, 0.2, 1.32], [sx * 1.1, -0.14, 0.67]);
+    board(hut, postMat, [0.16, 0.19, 3.02], [sx * 1.17, 2.48, 0]);
+    board(hut, postMat, [3.02, 0.17, 0.14], [0, 2.52, sx * 1.12]);
+    for (const sz of [-1, 1]) {
+      board(hut, postMat, [0.15, 4.5, 0.15], [sx * 1.17, 0.24, sz * 1.12]);
+      board(hut, bandMat, [0.166, 0.22, 0.166], [sx * 1.17, 0.15, sz * 1.12]);
+      board(hut, postMat, [0.09, 0.7, 0.09], [sx * 0.93, 2.22, sz * 1.12], [0, 0, sx * 0.79]);
+      board(hut, postMat, [0.09, 0.7, 0.09], [sx * 1.17, 2.22, sz * 0.88], [sz * -0.79, 0, 0]);
+    }
+  }
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.26, 0.93, 4), roofMat);
   roof.rotation.y = Math.PI / 4;
-  roof.position.y = 3.2;
+  roof.position.y = 3.055;
   roof.castShadow = true;
   hut.add(roof);
-  const hutFloor = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 2.6), new THREE.MeshStandardMaterial({ map: woodTexture('#a8744c', '#6b4528'), roughness: 0.85 }));
-  hutFloor.position.y = -0.02;
-  hutFloor.receiveShadow = true;
-  hut.add(hutFloor);
+  for (let i = 0; i < 4; i++) {
+    const eave = new THREE.Group();
+    eave.rotation.y = i * Math.PI / 2;
+    board(eave, roofMat, [3.2, 0.105, 0.075], [0, 2.585, 1.57]);
+    const ridge = board(eave, bandMat, [0.065, 0.062, 2.46], [0.8, 3.055, 0.8], [0, Math.PI / 4, 0]);
+    ridge.rotateX(Math.atan2(0.93, 2.26));
+    hut.add(eave);
+  }
   const lantern = new THREE.Mesh(
-    new THREE.SphereGeometry(0.16, 10, 8),
+    new THREE.CylinderGeometry(0.12, 0.115, 0.26, 8),
     new THREE.MeshStandardMaterial({ color: '#fff3d0', emissive: '#ffc45e', emissiveIntensity: 1.8, roughness: 0.4 })
   );
-  lantern.position.y = 2.45;
+  lantern.position.y = 2.33;
   hut.add(lantern);
-  hut.position.set(end[0], deckY + 0.06, end[1]);
-  group.add(hut);
+  board(hut, bandMat, [0.3, 0.14, 0.3], [0, 2.52, 0]);
+  board(hut, bandMat, [0.26, 0.035, 0.26], [0, 2.2, 0]);
 
   // 报名圆牌两侧的系缆桩和救生圈，为海滩登艇点留一条直通起跑线的视线。
   for (const side of [-1, 1]) {
@@ -502,17 +569,16 @@ export function createPier({ zone = null } = {}) {
     group.add(bollard);
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.09, 12), bandMat);
     cap.position.set(x, y + 1.2, z);
-    details.add(cap);
+    group.add(cap);
     for (let i = 0; i < 4; i++) {
       const turn = new THREE.Mesh(windingGeo, ropeMat);
       turn.scale.setScalar(1.23);
       turn.position.set(x, y + 0.88 + i * 0.045, z);
-      details.add(turn);
+      group.add(turn);
     }
     addLifeRing(x, y + 0.6, z - 0.21, 0);
   }
-  mergeStatic(details, { singleMaterial: true });
-  group.add(details);
+  batchStaticParts(group);
   return group;
 }
 
@@ -528,11 +594,12 @@ export function createLighthouse({ zone = null } = {}) {
   const baseY = heightAt(x, z) - 0.02;
   group.position.set(x, baseY, z);
 
-  const whiteMat = std('#f7f3ea', { roughness: 0.62 });
-  const redMat = std('#e6483d', { roughness: 0.58 });
-  const ironMat = std('#3b4250', { roughness: 0.42, metalness: 0.45 });
-  const goldMat = std('#ffd166', { roughness: 0.3, metalness: 0.55 });
-  const rockMat = std('#8f959e', { roughness: 0.95, flatShading: true });
+  const whiteMat = std('#e9e4d8', { roughness: 0.77 });
+  const redMat = std('#b64434', { roughness: 0.74 });
+  const ironMat = applySurface(std('#374346', { roughness: 0.5, metalness: 0.45 }), 'metal', { repeat: [2, 1], strength: 0.8 });
+  const goldMat = std('#b3935c', { roughness: 0.44, metalness: 0.55 });
+  const rockMat = applySurface(std('#a49f95', { roughness: 0.95, vertexColors: true }), 'rock', { repeat: [1, 1], strength: 0.8 });
+  const stoneMat = applySurface(std('#c5bcaa'), 'stone', { repeat: [5, 1], strength: 0.8 });
   const windowMat = new THREE.MeshStandardMaterial({
     color: '#ffe6a8', emissive: '#ffb84d', emissiveIntensity: 0.85, roughness: 0.35,
   });
@@ -543,7 +610,7 @@ export function createLighthouse({ zone = null } = {}) {
     const a = (i / 11) * TAU + rng.range(-0.12, 0.12);
     const rad = i % 2 === 0 ? 2.3 : 1.95;
     const sc = i % 2 === 0 ? 0.8 : 0.52;
-    const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), rockMat);
+    const rock = new THREE.Mesh(rockGeometry(i), rockMat);
     rock.position.set(Math.cos(a) * rad, 0.04 + sc * 0.18, Math.sin(a) * rad);
     rock.scale.set(sc * 1.3, sc * 0.6, sc * 1.0);
     rock.rotation.set(rng() * 0.5, rng() * TAU, rng() * 0.35);
@@ -552,12 +619,12 @@ export function createLighthouse({ zone = null } = {}) {
     group.add(rock);
   }
   // 石砌塔基
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.78, 0.7, 24), std('#d9d2c4', { roughness: 0.85 }));
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.78, 0.7, 24), stoneMat);
   plinth.position.y = 0.35;
   plinth.castShadow = true;
   plinth.receiveShadow = true;
   group.add(plinth);
-  const plinthTop = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.55, 0.18, 24), std('#c9c1b0', { roughness: 0.85 }));
+  const plinthTop = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.55, 0.18, 24), stoneMat);
   plinthTop.position.y = 0.79;
   group.add(plinthTop);
 
@@ -709,6 +776,7 @@ export function createLighthouse({ zone = null } = {}) {
   const light = new THREE.PointLight('#ffd98a', 26, 30, 1.8);
   light.position.set(0, y + 1.35, 0);
   group.add(light);
+  batchStaticParts(group, [core, glass]);
   group.userData.beacon = { glassMat, light, core };
   // 塔基与礁石基座：圆形碰撞（半径覆盖石砌塔基）
   group.userData.colliders = [{ t: 'c', x, z, r: 1.95 }];
@@ -723,7 +791,7 @@ export function createBalloons({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'balloons';
   const rng = createRng(808);
-  const colors = ['#ff6b5e', '#ffd166', '#2ec4b6', '#ff7aa2', '#63c7ff', '#9b6bff', '#ff9f43'];
+  const colors = ['#c46251', '#dead56', '#559d90', '#d98991', '#629ab4', '#9283a9', '#d68143'];
   const allAnchors = [
     [8.6, 8.6], [4.2, 13.6], [-5.6, 14.6], [-8.6, 9.2], [10.4, 13.4],
     [-9.6, -1.6], [-13.4, -5.6], [2.8, -8.2],
@@ -746,7 +814,7 @@ export function createBalloons({ zone = null } = {}) {
       const b = new THREE.Group();
       const body = new THREE.Mesh(
         balloonGeo,
-        new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.05, emissive: color, emissiveIntensity: 0.12 })
+        new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.03 })
       );
       body.scale.set(1, 1.22, 1);
       body.castShadow = true;
@@ -786,11 +854,12 @@ export function createBenchesAndPlanters({ zone = null } = {}) {
   if (zone && zone !== 'plaza') return group;
   group.name = 'benches';
   const { plaza } = LAYOUT;
-  const wood = new THREE.MeshStandardMaterial({ map: woodTexture('#b07a4e', '#7a4d2c'), roughness: 0.82 });
-  const iron = std('#2f3a45', { roughness: 0.5, metalness: 0.4 });
-  const leaf = std('#46a758', { roughness: 0.85 });
-  const flowerCols = ['#ff6b8b', '#ffd166', '#ff8a5b', '#ffffff', '#c58bff'];
-  const flowerMats = flowerCols.map((c) => std(c, { roughness: 0.6, emissive: c, emissiveIntensity: 0.12 }));
+  const wood = applySurface(std('#977557', { roughness: 0.82 }), 'wood', { repeat: [1.1, 0.64], strength: 0.8 });
+  const iron = applySurface(std('#374646', { roughness: 0.57, metalness: 0.45 }), 'metal', { repeat: [1, 1], strength: 0.8 });
+  const leaf = std('#ffffff', { vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
+  const foliage = shrubGeometry(702, 7);
+  const flower = flowerGeometry();
+  const flowerMats = ['#ce695a', '#edbb65', '#fbdfb7'].map(c => std(c, { vertexColors: true, roughness: 0.78, side: THREE.DoubleSide }));
   const colliders = [];
 
   // 广场外侧朝内摆放的 4 张长椅
@@ -801,20 +870,16 @@ export function createBenchesAndPlanters({ zone = null } = {}) {
     const z = plaza.z + Math.sin(a) * r;
     const y = heightAt(x, z);
     const bench = new THREE.Group();
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 0.55), wood);
-    seat.position.y = 0.52;
-    seat.castShadow = true;
-    bench.add(seat);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.5, 0.09), wood);
-    back.position.set(0, 0.86, -0.27);
-    back.rotation.x = -0.14;
-    back.castShadow = true;
-    bench.add(back);
-    for (const sx of [-0.75, 0.75]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.52, 0.5), iron);
-      leg.position.set(sx, 0.26, 0);
-      leg.castShadow = true;
-      bench.add(leg);
+    for (let i = 0; i < 5; i++) {
+      board(bench, wood, [1.9, 0.048, 0.098], [0, 0.447, 0.22 - i * 0.11]);
+    }
+    for (let i = 0; i < 3; i++) {
+      board(bench, wood, [1.9, 0.105, 0.042], [0, 0.606 + i * 0.12, -0.23 - i * 0.017], [-0.14, 0, 0]);
+    }
+    for (const sx of [-0.73, 0.73]) {
+      for (const sz of [-0.2, 0.2]) board(bench, iron, [0.064, 0.4, 0.064], [sx, 0.2, sz]);
+      board(bench, iron, [0.068, 0.06, 0.55], [sx, 0.395, 0]);
+      board(bench, iron, [0.05, 0.54, 0.052], [sx, 0.624, -0.28], [-0.14, 0, 0]);
     }
     // 面朝广场中心
     const benchRot = Math.atan2(plaza.x - x, plaza.z - z);
@@ -831,35 +896,43 @@ export function createBenchesAndPlanters({ zone = null } = {}) {
     const x = plaza.x + Math.cos(a) * r;
     const z = plaza.z + Math.sin(a) * r;
     const y = heightAt(x, z);
-    const box = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.5, 0.5), wood);
-    box.position.set(x, y + 0.25, z);
+    const box = new THREE.Group();
     const boxRot = -a + Math.PI / 2;
+    box.position.set(x, y, z);
     box.rotation.y = boxRot;
-    box.castShadow = true;
-    box.receiveShadow = true;
     group.add(box);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 4; i++) {
+        board(box, wood, [1.25, 0.118, 0.04], [0, 0.063 + i * 0.125, side * 0.23]);
+      }
+      board(box, wood, [0.05, 0.5, 0.42], [side * 0.6, 0.25, 0]);
+      board(box, iron, [0.038, 0.5, 0.51], [side * 0.5, 0.25, 0]);
+    }
+    board(box, iron, [1.16, 0.02, 0.42], [0, 0.425, 0]);
     colliders.push({ t: 'r', x, z, hx: 0.66, hz: 0.3, rot: boxRot });
     for (let k = 0; k < 5; k++) {
       const t = (k + 0.5) / 5 - 0.5;
       const px = x + Math.cos(a + Math.PI / 2) * t * 1.1;
       const pz = z + Math.sin(a + Math.PI / 2) * t * 1.1;
-      const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 1), leaf);
+      const bush = new THREE.Mesh(foliage, leaf);
       bush.position.set(px, y + 0.6, pz);
-      bush.scale.y = 0.8;
+      bush.scale.set(0.24, 0.34, 0.24);
+      bush.rotation.y = k * 2.4;
       bush.castShadow = true;
       group.add(bush);
       for (let f = 0; f < 2; f++) {
-        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), flowerMats[(k + idx2(f)) % flowerMats.length]);
+        const fl = new THREE.Mesh(flower, flowerMats[(k + f) % flowerMats.length]);
         fl.position.set(px + rng.range(-0.16, 0.16), y + 0.76 + rng.range(0, 0.08), pz + rng.range(-0.16, 0.16));
+        fl.rotation.set(0.35, t * 4.7, f * 0.45);
         group.add(fl);
       }
     }
   });
 
+  batchStaticParts(group);
   group.userData.colliders = colliders;
   return group;
 }
-function idx2(f) { return f * 2 + 1; }
 
 /* ------------------------------------------------------------------ */
 /*  摩天轮登乘平台 + 排队护栏（附带）                                    */
@@ -870,8 +943,8 @@ export function createWheelQueue({ zone = null } = {}) {
   if (zone && zone !== 'wheel') return group;
   group.name = 'wheelQueue';
   const { x, z } = LAYOUT.wheel;
-  const wood = new THREE.MeshStandardMaterial({ map: woodTexture('#c7a06c', '#8a6238'), roughness: 0.85 });
-  const post = std('#e9dcc0', { roughness: 0.6 });
+  const wood = applySurface(std('#a08261', { roughness: 0.85 }), 'wood', { repeat: [4, 4], strength: 0.8 });
+  const post = applySurface(std('#b1ad9b', { metalness: 0.3 }), 'metal', { repeat: [1, 1], strength: 0.8 });
   const y = heightAt(x, z);
   // 一个圆形木平台（摩天轮基座周围）
   const deck = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.3, 0.24, 36), wood);
@@ -907,6 +980,7 @@ export function createWheelQueue({ zone = null } = {}) {
     rail.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
     group.add(rail);
   }
+  batchStaticParts(group);
   return group;
 }
 

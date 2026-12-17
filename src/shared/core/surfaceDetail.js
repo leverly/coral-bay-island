@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyLandscape, applySurface } from './realMaterials.js';
 import { getSharedNoise } from './noiseTexture.js';
 
 let grainNormal;
@@ -35,7 +36,7 @@ function getGrainNormal() {
   return grainNormal;
 }
 
-export function addGroundDetail(material, geo) {
+export function addGroundDetail(material, geo, island = 'coral') {
   // 法线只改变 UV 变换，共享同一份像素及 mip 链，不重复生成整岛大图。
   material.normalMap = getGrainNormal().clone();
   material.normalMap.repeat.setScalar(geo.parameters.width / 4.6);
@@ -58,6 +59,7 @@ export function addGroundDetail(material, geo) {
   roughness.minFilter = roughness.magFilter = THREE.LinearFilter;
   roughness.needsUpdate = true;
   material.roughnessMap = roughness;
+  applyLandscape(material, geo, island);
 }
 
 export function addPavingDetail(material) {
@@ -65,4 +67,6 @@ export function addPavingDetail(material) {
   material.normalMap = getGrainNormal();
   material.normalScale.setScalar(material.metalness > 0 ? 0.12 : 0.23);
   material.needsUpdate = true;
+  const industrial = material.metalness > 0.2;
+  applySurface(material, industrial ? 'metal' : 'paving', { repeat: [1, 2], strength: industrial ? 0.57 : 0.83 });
 }
