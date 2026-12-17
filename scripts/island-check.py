@@ -1,0 +1,161 @@
+"""Run against a local Vite preview: python3 scripts/island-check.py URL /tmp/island-shots [island ...]."""
+from pathlib import Path
+import sys
+from playwright.sync_api import sync_playwright
+
+url, dest, *islands = sys.argv[1:]
+out = Path(dest)
+out.mkdir(parents=True, exist_ok=True)
+errors = []
+
+# Advance the real game loop without submitting hundreds of intermediate GPU frames.
+# Between batches normal rendering is restored, including for all screenshots.
+setup = """() => {
+  const p = window.__park, id = p.getCurrentIsland(), v = p.visitor;
+  const island = p.worldManager.getIsland(id), origin = island?.root.position || new p.THREE.Vector3();
+  const inter = island?.inter || p.interact.inter;
+  const spawn = v.visitor.pos.clone();
+  if (!v.canStand(spawn.x,spawn.z)) throw Error('invalid spawn');
+  const G = p.game.G;
+  G.points = 1500;
+  if (!island) p.buyTicket();
+  const key = (code, down=true) => window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code}));
+  const press = code => { key(code); key(code,false); };
+  function advance(n) {
+    const draw = p.post.render;
+    p.post.render = () => {};
+    try { p.stepFrames(n, 1/30); } finally { p.post.render = draw; }
+    if (![...p.camera.position, ...p.camera.quaternion, p.camera.fov].every(Number.isFinite)) throw Error('NaN camera');
+  }
+  const keys = island ? island.data.projects.map(p=>p.key) : Object.keys(p.game.RIDE_COSTS);
+  const spots = {};
+  // Flood-fill the player's walkable surface from spawn, not isolated spots inside walls.
+  const q = [[0,0]], visited = new Set([0]);
+  const todo = new Set([...keys,'tunnel-'+id]);
+  for (let i=0; i<q.length && todo.size; i++) {
+    const [ix,iz] = q[i], x = spawn.x + ix*0.35, z = spawn.z + iz*0.35;
+    const here = inter.update({x:x-origin.x,z:z-origin.z});
+    if (here && todo.delete(here.key)) spots[here.key] = [x,z];
+    for(const [a,b] of [[ix+1,iz],[ix-1,iz],[ix,iz+1],[ix,iz-1]]) {
+      const k=a*4096+b;
+      if(visited.has(k)) continue;
+      visited.add(k);
+      if(v.canStand(spawn.x+a*0.35,spawn.z+b*0.35)) q.push([a,b]);
+    }
+  }
+  window.check = {p, G, key, press, advance, origin, enter(name) {
+    if(!spots[name]) throw Error('inaccessible '+name);
+    const [x,z] = spots[name];
+    v.teleport(x,z,0); advance(2);
+    if(inter.getActive()?.key !== name) throw Error('wrong marker '+name);
+    press('KeyE'); advance(39);
+    if(p.getMode() !== name && p.getMode() !== 'experience') throw Error('failed entry '+name);
+    if(p.getMode()==='experience' && G.world.projects[name]) throw Error('premature award '+name);
+    const offset=p.camera.position.clone().sub(origin);
+    if (offset.length()>125) throw Error('camera off island '+offset.toArray());
+    // Capture an action frame, not just the static starting pose.
+    const moment = {emerald_spring: 42, emerald_canopy: 147, emerald_crater: 65,
+      cloudveil_lantern: 64, cloudveil_tea: 56, cloudveil_bell: 48,
+      dream_balloon: 157, neon_tower: 154, dream_crystal: 24, neon_starport: 24};
+    if (moment[name]) { press('KeyE'); advance(moment[name]); }
+    if (['wheel','coaster','ship','pendulum','carousel'].includes(name)) advance(150);
+    if (name==='jetski') { key('KeyW'); advance(85); key('KeyW', false); }
+    if (island && p.getMode()===name) advance(20);
+    return offset.toArray().map(n=>+n.toFixed(1));
+  }};
+  return {keys, unreachable:[...todo], nodes:q.length};
+}"""
+finish = """name => {
+  const {p, G, advance, key, press, origin} = check;
+  if (p.getMode()==='experience') {
+    const prev = G.points;
+    if(name==='dream_moon') {
+      const pos=p.camera.position.clone().sub(origin);
+      const lake=p.worldManager.getIsland('dream').data.root;
+      let water;
+      lake.traverse(o=>{if(o.material?.uniforms?.moons)water=o});
+      const base=p.camera.rotation.clone().setFromQuaternion(p.camera.quaternion,'YXZ');
+      let yaw=base.y, pitch=base.x;
+      for(const moon of water.material.uniforms.moons.value){
+        const d=water.position.clone().add(new p.THREE.Vector3(moon.x,0,moon.y)).sub(pos);
+        const y=Math.atan2(-d.x,-d.z), x=Math.atan2(d.y, Math.hypot(d.x,d.z));
+        const pan = (code, frames) => { key(code); advance(Math.round(frames)); key(code,false); };
+        pan(y>yaw?'ArrowLeft':'ArrowRight', Math.abs(yaw-y)*30/1.26);
+        pan(x>pitch?'ArrowUp':'ArrowDown', Math.abs(pitch-x)*30/0.936);
+        yaw=y;pitch=x; advance(24);
+      }
+    } else if (name==='neon_holo') {
+      for(let i=0;i<60 && p.getMode()==='experience';i++){ press('KeyE'); advance(6); }
+    } else {
+      for(let i=0;i<(['neon_starport','dream_crystal'].includes(name)?3:1);i++){press('KeyE');advance(27);}
+    }
+    advance(390);
+    if(!G.world.projects[name] || G.points <= prev) throw Error('not completed '+name);
+    const points=G.points;
+    press('KeyE'); advance(25);
+    if(p.getMode()!=='experience') throw Error('cannot replay '+name);
+    press('KeyR'); advance(24);
+    if(G.points!==points) throw Error('repeated award '+name);
+  } else if (p.getCurrentIsland()==='coral') {
+    if(name==='jetski') key('KeyW');
+    for(let i=0;i<120 && p.getMode()===name;i++) advance(30);
+    key('KeyW',false);
+    if(!G.rides[name]) throw Error('not finished '+name);
+    if(name==='jetski' && !(G.records[name].bestTime>0 && G.records[name].bestPlace>0)) throw Error('missing race result');
+  } else {
+    for(let round=1;round<=2;round++) {
+      const r=p.extremeRides[name];
+      for(let i=0;i<90 && !r.state.finishedShown;i++) advance(30);
+      if(!r.state.finishedShown || G.world.records[name]?.runs!==round) throw Error('result '+round+' '+name);
+      document.querySelector(round===1?'[data-retry]':'[data-exit]').click();
+    }
+  }
+  advance(25);
+  if(p.getMode()!=='walk' || !p.visitor.canStand(p.visitor.visitor.pos.x,p.visitor.visitor.pos.z)) throw Error('unsafe return '+name);
+  return G.points;
+}"""
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(args=['--enable-webgl', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+    for island in islands or ['emerald', 'cloudveil', 'dream', 'neon', 'coral']:
+        page = browser.new_page(viewport={'width': 960, 'height': 600})
+        page.on('pageerror', lambda err: errors.append(str(err)))
+        page.on('console', lambda msg: errors.append(msg.text[:1000]) if msg.type == 'error' and 'favicon' not in msg.text else None)
+        try:
+            page.goto(url)
+            page.wait_for_function('window.__PARK_READY__', timeout=60000)
+            page.click(f'[data-isle={island}]')
+            page.wait_for_function("__park.getMode()==='opening'", timeout=60000)
+            page.keyboard.press('Enter')
+            page.wait_for_function("__park.getMode()==='walk'")
+            page.wait_for_timeout(500)
+            page.screenshot(path=out / f'{island}.jpg')
+            perf = page.evaluate('''async()=>{
+              const p=__park, info=p.renderer.info, ts=[];
+              const tick=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+              for (let i=0;i<9;i++) ts.push(await tick());
+              info.autoReset=false; info.reset(); await tick(); info.autoReset=true;
+              return {frameMs: Math.round((ts[8]-ts[0])/8), calls:info.render.calls,
+                triangles:info.render.triangles, dpr:p.renderer.getPixelRatio()};
+            }''')
+            info = page.evaluate(setup)
+            print(island, info, perf, flush=True)
+            if info['unreachable']:
+                errors.append(str(info['unreachable']))
+            for name in info['keys']:
+                try:
+                    pose = page.evaluate('name=>check.enter(name)', name)
+                    page.wait_for_timeout(200)
+                    page.screenshot(path=out / f'{name}.jpg')
+                    print(name, pose, page.evaluate(finish, name), flush=True)
+                except Exception as e:
+                    errors.append(str(e))
+                    print(name, str(e)[:500], flush=True)
+                    page.keyboard.press('r')
+        except Exception as e:
+            errors.append(str(e))
+        finally:
+            page.close()
+    browser.close()
+if errors:
+    raise SystemExit('\n'.join(errors[:20]))
+print('All island checks passed')

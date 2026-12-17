@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TAU } from '../../../config.js';
+import { mergeStatic } from '../../../shared/core/mergeStatic.js';
 import { LAYOUT } from '../layout.js';
 import { heightAt as terrainHeight } from '../terrain.js';
 
@@ -15,7 +15,7 @@ function buildCar(color, lead = false) {
   const trimMat = std('#fff6e6', { roughness: 0.5 });
   const darkMat = std('#2c3340', { roughness: 0.5, metalness: 0.3 });
   const metalMat = std('#9aa7b8', { roughness: 0.35, metalness: 0.55 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: '#bfeaff', roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.55 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: '#bfeaff', roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.27, depthWrite: false });
   const skinA = std('#ffd9b8', { roughness: 0.7 });
   const skinB = std('#f0b98a', { roughness: 0.7 });
 
@@ -87,11 +87,11 @@ function buildCar(color, lead = false) {
   if (lead) {
     const shield = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), glassMat);
     shield.scale.set(0.36, 0.8, 0.94);
-    shield.position.set(0.82, 0.94, 0);
+    shield.position.set(0.82, 1.09, 0);
     g.add(shield);
     const shieldRim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.025, 6, 16, Math.PI), trimMat);
-    shieldRim.position.set(0.82, 0.95, 0);
-    shieldRim.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+    shieldRim.position.set(0.82, 1.03, 0);
+    shieldRim.rotation.y = Math.PI / 2;
     g.add(shieldRim);
   }
 
@@ -129,9 +129,34 @@ function buildCar(color, lead = false) {
   lapBar.position.set(0.2, 0.94, 0);
   g.add(lapBar);
 
+  if (lead) {
+    const guard = new THREE.Group();
+    const gold = std('#ffc04d');
+    for (const side of [-1, 1]) {
+      const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, 0.64, 10), metalMat);
+      hinge.position.set(0.53, 1.07, side * 0.35);
+      hinge.rotation.z = 0.29;
+      guard.add(hinge);
+      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.17, 4, 10), darkMat);
+      grip.position.set(0.44, 1.37, side * 0.21);
+      grip.rotation.x = Math.PI / 2;
+      guard.add(grip);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 6), gold);
+      cap.position.set(0.44, 1.37, side * 0.35);
+      guard.add(cap);
+    }
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.70, 10), trimMat);
+    bar.rotation.x = Math.PI / 2;
+    bar.position.set(0.44, 1.37, 0);
+    guard.add(bar);
+    mergeStatic(guard, { singleMaterial: true });
+    g.add(guard);
+  }
+
   // 乘客（两排：大人 + 小孩，戴头盔）
   const arms = [];
-  const riders = [
+  // 两列车头均预留给游客，舱内不放会穿入视点的头盔和手臂。
+  const riders = lead ? [] : [
     { x: -0.1, skin: skinA, shirt: '#3d8bff', helmet: '#ff6b5e', scale: 1.0 },
     { x: 0.34, skin: skinB, shirt: '#ff8f5e', helmet: '#ffd166', scale: 0.86 },
   ];
@@ -185,13 +210,13 @@ function buildCar(color, lead = false) {
     }
     // 车头小旗
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.78, 6), darkMat);
-    pole.position.set(0.92, 1.5, 0);
+    pole.position.set(0.84, 1.25, -0.36);
     pole.castShadow = true;
     g.add(pole);
     const flag = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.46, 3), std('#ffd166', { roughness: 0.5, side: THREE.DoubleSide }));
     flag.rotation.z = -Math.PI / 2;
     flag.scale.set(1, 0.8, 1);
-    flag.position.set(1.17, 1.74, 0);
+    flag.position.set(1.09, 1.49, -0.36);
     g.add(flag);
   } else {
     for (const sz of [-0.26, 0.26]) {
@@ -257,8 +282,8 @@ function buildStation(p0, yaw) {
   g.add(edge);
 
   // 顶棚（条纹）
-  const roofY = 2.75;
-  const roofW = 4.2, roofL = 7.8;
+  const roofY = 3.2;
+  const roofW = 4.2, roofL = 5.6; // 只覆盖平直段，给进出站坡道留出净空
   const panels = 14;
   const pw = roofW / panels;
   const roof = new THREE.Group();
@@ -277,7 +302,7 @@ function buildStation(p0, yaw) {
   g.add(roof);
 
   // 四根柱子
-  for (const dz of [-3.4, 3.4]) for (const dx of [-2.15, 1.75]) {
+  for (const dz of [-2.6, 2.6]) for (const dx of [-2.15, 1.75]) {
     const col = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, roofY + floorDrop, 8), woodDark);
     col.position.set(dx - 0.2, (roofY - floorDrop) / 2, dz);
     col.castShadow = true;
@@ -382,6 +407,7 @@ export function createCoaster() {
   // 控制点 → 绝对高度（地面 + 离地高度）
   const controls = pts.map(([x, z, h]) => new THREE.Vector3(x, terrainHeight(x, z) + h, z));
   const curve = new THREE.CatmullRomCurve3(controls, true, 'catmullrom', 0.35);
+  curve.arcLengthDivisions = 900;
   const LEN = curve.getLength();
   const SEG = Math.round(LEN * 1.6);
 
@@ -494,8 +520,7 @@ export function createCoaster() {
   }
 
   /* ---------- 运行的小火车：2 列 × 3 节 ---------- */
-  const carColors = ['#ff6b5e', '#ffd166', '#2ec4b6', '#63c7ff', '#ff7aa2', '#9b6bff'];
-  const offsets = [2.15, 0, -2.15]; // 车头在前 → 沿前进方向（u 增大），车头 u 最大
+  const offsets = [2.55, 0, -2.55]; // 车头在前 → 沿前进方向（u 增大），车头 u 最大
   const trains = [];
   const makeTrain = (u0, palette) => {
     const cars = [];
@@ -516,45 +541,40 @@ export function createCoaster() {
   const zAxis = new THREE.Vector3();
   const mtx = new THREE.Matrix4();
 
+  // 用前后轮接地点的弦作为车身朝向，避免短弯顶点的切线突变甩动视点。
+  const rear = new THREE.Vector3();
+  const wrap = u => THREE.MathUtils.euclideanModulo(u, 1);
+  function trackFrame(u) {
+    curve.getPointAt(wrap(u + 0.68 / LEN), xAxis);
+    curve.getPointAt(wrap(u - 0.68 / LEN), rear);
+    xAxis.sub(rear).normalize();
+    zAxis.crossVectors(xAxis, up).normalize();
+    yAxis.crossVectors(zAxis, xAxis);
+  }
+
   const placeCar = (car, u) => {
-    u = ((u % 1) + 1) % 1;
-    const pos = curve.getPointAt(u);
-    const tan = curve.getTangentAt(u).normalize();
-    xAxis.copy(tan); // 车体长轴对齐切线
-    yAxis.copy(up).addScaledVector(tan, -up.dot(tan)).normalize();
-    zAxis.crossVectors(xAxis, yAxis).normalize();
-    mtx.makeBasis(xAxis, yAxis, zAxis);
-    car.quaternion.setFromRotationMatrix(mtx);
-    car.position.copy(pos).addScaledVector(yAxis, 0.26);
+    trackFrame(u);
+    car.quaternion.setFromRotationMatrix(mtx.makeBasis(xAxis, yAxis, zAxis));
+    curve.getPointAt(wrap(u), car.position).addScaledVector(yAxis, 0.26);
   };
 
-  for (const tr of trains) tr.cars.forEach((c, k) => placeCar(c, tr.u - offsets[k] / LEN));
+  for (const tr of trains) tr.cars.forEach((c, k) => placeCar(c, tr.u + offsets[k] / LEN));
 
   let speedNow = 0;
   const meta = { length: LEN, speedU, speedNow: 0, curve, getSpeed: () => speedNow };
   // 游客模式下的"刺激模式"：坡度俯冲时提速，爬坡时略慢
   let thrill = 0; // 0 = 正常运营，1 = 游客乘坐（更快的波动速度）
 
-  // 用于游客第一人称：给定列车、车厢索引、u，返回座位相机位姿
-  const tmpTan = new THREE.Vector3();
-  const tmpUp = new THREE.Vector3(0, 1, 0);
-  const tmpY = new THREE.Vector3();
-  const tmpZ = new THREE.Vector3();
-  const tmpX = new THREE.Vector3();
-  const tmpM = new THREE.Matrix4();
-  function getSeatPose(u, outPos, outQuat) {
-    u = ((u % 1) + 1) % 1;
-    const pos = curve.getPointAt(u);
-    tmpTan.copy(curve.getTangentAt(u)).normalize();
-    tmpX.copy(tmpTan);
-    tmpY.copy(tmpUp).addScaledVector(tmpTan, -tmpUp.dot(tmpTan)).normalize();
-    tmpZ.crossVectors(tmpX, tmpY).normalize();
-    tmpM.makeBasis(tmpX, tmpY, tmpZ);
-    outQuat.setFromRotationMatrix(tmpM);
-    outPos.copy(pos).addScaledVector(tmpY, 1.86); // 乘客视点高度（高于靠背顶，相对轨道中心）
-    return { forward: tmpTan, pos };
-  }
-  meta.getSeatPose = getSeatPose;
+  // 车身 +X 是前方、+Z 是右侧；相机前方为 -Z，不能直接复制车身四元数。
+  const worldQ = new THREE.Quaternion();
+  meta.leadU = train => wrap(train.u + offsets[0] / LEN);
+  meta.getSeatPose = (u, outPos, outQuat) => {
+    trackFrame(u);
+    curve.getPointAt(wrap(u), outPos).addScaledVector(yAxis, 1.94).addScaledVector(xAxis, -0.10);
+    group.localToWorld(outPos);
+    outQuat.setFromRotationMatrix(mtx.makeBasis(zAxis, yAxis, xAxis.negate()));
+    outQuat.premultiply(group.getWorldQuaternion(worldQ));
+  };
   meta.setThrill = (v) => { thrill = v; };
   meta.trains = trains;
   meta.offsets = offsets;
@@ -564,19 +584,18 @@ export function createCoaster() {
     for (const tr of trains) {
       // 速度曲线：坡度 + 弯道，基础巡航 × (1..1.55)
       const du = 0.012;
-      const pA = curve.getPointAt(((tr.u + du) % 1));
-      const pB = curve.getPointAt(((tr.u - du + 1) % 1));
+      const pA = curve.getPointAt(wrap(meta.leadU(tr) + du));
+      const pB = curve.getPointAt(wrap(meta.leadU(tr) - du));
       const slope = (pA.y - pB.y) / (2 * du * LEN); // +上坡 -下坡
       // 俯冲加速、爬升略减速；游客乘坐时整体更快、波动更大
       const slopeFactor = 1 + (thrill > 0.5 ? 0.85 : 0.28) * Math.max(-0.85, Math.min(0.85, -slope));
       const wave = Math.sin(t * 0.7 + (tr === trains[0] ? 0 : 2.1)) * (thrill > 0.5 ? 0.08 : 0.03);
       const mult = Math.max(0.62, slopeFactor + wave) * (thrill > 0.5 ? 1.55 : 1);
-      tr.u += dt * speedU * mult;
-      if (tr.u > 1) tr.u -= 1;
+      tr.u = wrap(tr.u + dt * speedU * mult);
       tr.curU = tr.u;
       tr.speedMult = mult;
       tr.cars.forEach((c, k) => {
-        placeCar(c, tr.u - offsets[k] / LEN);
+        placeCar(c, tr.u + offsets[k] / LEN);
         // 乘客挥手
         c.userData.arms.forEach((arm, ai) => {
           arm.rotation.z = 0.45 + Math.sin(t * 6 + ai * 2 + (tr === trains[0] ? 0 : 1.8)) * 0.35;

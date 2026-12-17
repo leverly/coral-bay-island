@@ -1,0 +1,70 @@
+import * as THREE from 'three';
+import { ISLAND_ORIGIN } from '../world/origins.js';
+
+const clamp = THREE.MathUtils.clamp;
+
+// 项目只提供岛内眼位、注视点和动作；输入、视角和生命周期由所有岛共用。
+export function createExperience(islandId, project, factory, cue) {
+  const scene = factory();
+  const keys = new Set();
+  const angles = new THREE.Euler(0, 0, 0, 'YXZ');
+  const frame = {
+    eye: new THREE.Vector3(), target: new THREE.Vector3(), cue,
+    action: false, t: 0, dt: 0, yaw: 0, pitch: 0,
+  };
+  let stopped = false;
+  function clearKeys() {
+    keys.clear();
+    frame.action = false;
+  }
+  function addLook(dx, dy) {
+    frame.yaw -= dx * 0.003;
+    frame.pitch = clamp(frame.pitch - dy * 0.0026, -1.35, 1.35);
+  }
+  function update(dt, camera, stick) {
+    if (stopped) return false;
+    frame.t += dt;
+    frame.dt = dt;
+    frame.up = keys.has('KeyW') || stick.y > 0.25;
+    frame.down = keys.has('KeyS') || stick.y < -0.25;
+    frame.left = keys.has('KeyA') || stick.x < -0.25;
+    frame.right = keys.has('KeyD') || stick.x > 0.25;
+    addLook((keys.has('ArrowRight') - keys.has('ArrowLeft')) * 420 * dt,
+      (keys.has('ArrowDown') - keys.has('ArrowUp')) * 360 * dt);
+    const done = scene.update(frame);
+    frame.action = false;
+    camera.position.copy(frame.eye);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(frame.target);
+    angles.setFromQuaternion(camera.quaternion, 'YXZ');
+    angles.y += frame.yaw;
+    angles.x = clamp(angles.x + frame.pitch, -1.48, 1.48);
+    camera.quaternion.setFromEuler(angles);
+    camera.position.add(ISLAND_ORIGIN[islandId]);
+    if (camera.near !== 0.045 || camera.fov !== 64) {
+      camera.near = 0.045;
+      camera.fov = 64;
+      camera.updateProjectionMatrix();
+    }
+    return done === true;
+  }
+  return {
+    project, hint: scene.hint, update, addLook, clearKeys,
+    setKey(code, down) { if (down) keys.add(code); else keys.delete(code); },
+    act() { if (!stopped) frame.action = true; },
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      clearKeys();
+      scene.stop?.();
+    },
+  };
+}
+
+export function awardExperience(game, project) {
+  if (game.world.projects[project.key]) return 0;
+  const reward = project.reward ?? 20;
+  game.world.projects[project.key] = true;
+  game.points += reward;
+  return reward;
+}

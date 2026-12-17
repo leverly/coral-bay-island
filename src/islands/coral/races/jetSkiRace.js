@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TAU } from '../../../config.js';
+import { mergeStatic } from '../../../shared/core/mergeStatic.js';
 import { createRng } from '../../../shared/core/rng.js';
 import { coastEdge } from '../terrain.js';
 
@@ -113,56 +114,102 @@ function buildJetSki(color, accent, number, isPlayer) {
   column.position.set(0, 0.82, 0.62);
   column.rotation.x = 0.35;
   g.add(column);
+  const steering = new THREE.Group();
+  steering.position.set(0, 1.02, 0.72);
+  g.add(steering);
   const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.86, 8), darkMat);
   bar.rotation.z = Math.PI / 2;
-  bar.position.set(0, 1.02, 0.72);
-  g.add(bar);
+  steering.add(bar);
   for (const sx of [-0.44, 0.44]) {
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 8), accentMat);
     grip.rotation.z = Math.PI / 2;
-    grip.position.set(sx, 1.02, 0.72);
-    g.add(grip);
+    grip.position.x = sx;
+    steering.add(grip);
+    if (isPlayer) {
+      for (const dx of [-0.06, -0.03, 0, 0.03, 0.06]) {
+        const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.074, 0.016, 12), darkMat);
+        rib.rotation.z = Math.PI / 2;
+        rib.position.x = sx + dx;
+        steering.add(rib);
+      }
+    }
   }
-  const screen = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.34, 4, 8), glassMat);
-  screen.rotation.x = Math.PI / 2;
-  screen.scale.set(1.15, 1, 0.18);
-  screen.position.set(0, 1.06, 0.98);
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.29, 0.035), glassMat);
+  screen.position.set(0, 1.105, 1.02);
+  screen.rotation.x = -0.38;
+  glassMat.opacity = 0.38;
+  glassMat.depthWrite = false;
   g.add(screen);
+  if (isPlayer) {
+    mergeStatic(steering, { singleMaterial: true });
+    const dash = new THREE.Group();
+    dash.position.set(0, 1.075, 0.68);
+    dash.rotation.set(-0.50, Math.PI, 0, 'YXZ');
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.215, 0.10), darkMat);
+    dash.add(panel);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.087, 0.009, 6, 28), hullMat);
+    rim.position.z = 0.055;
+    dash.add(rim);
+    const aqua = std('#a4fff2', { emissive: '#2dbfb8', emissiveIntensity: 0.6 });
+    for (let i = 0; i <= 12; i++) {
+      const a = 2.25 - i * 4.5 / 12;
+      const tick = new THREE.Mesh(new THREE.BoxGeometry(0.005, i % 3 ? 0.009 : 0.018, 0.004), i > 9 ? accentMat : aqua);
+      tick.rotation.z = a;
+      tick.position.set(-Math.sin(a) * 0.066, Math.cos(a) * 0.066, 0.053);
+      dash.add(tick);
+    }
+    for (const x of [-0.17, 0.17]) {
+      const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.022, 12), x < 0 ? aqua : accentMat);
+      lamp.position.set(x, 0, 0.052);
+      dash.add(lamp);
+    }
+    mergeStatic(dash, { singleMaterial: true });
+    const needle = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.058, 0.005).translate(0, 0.023, 0), std('#ff5732'));
+    needle.position.z = 0.061;
+    dash.add(needle);
+    g.add(dash);
+    g.userData.steering = steering;
+    needle.rotation.z = 2.25;
+    g.userData.needle = needle;
+  }
 
+  const rider = new THREE.Group();
+  g.userData.rider = rider;
+  g.add(rider);
   // 骑士：身体前倾、双手握把、戴头盔
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.42, 6, 10), std(accent, { roughness: 0.7 }));
   torso.position.set(0, 1.16, -0.02);
   torso.rotation.x = -0.38;
   torso.castShadow = true;
-  g.add(torso);
+  rider.add(torso);
   for (const sx of [-1, 1]) {
     const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.46, 4, 6), accentMat);
     arm.position.set(sx * 0.28, 1.2, 0.4);
     arm.rotation.set(1.05, 0, sx * -0.25);
-    g.add(arm);
+    rider.add(arm);
   }
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), skinMat);
   head.position.set(0, 1.56, 0.14);
   head.castShadow = true;
-  g.add(head);
+  rider.add(head);
   const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.235, 12, 10, 0, TAU, 0, Math.PI * 0.62), hullMat);
   helmet.position.set(0, 1.6, 0.12);
   helmet.rotation.x = -0.18;
-  g.add(helmet);
+  rider.add(helmet);
   const visor = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), darkMat);
   visor.scale.set(0.95, 0.36, 0.42);
   visor.position.set(0, 1.57, 0.3);
-  g.add(visor);
+  rider.add(visor);
 
   // 玩家头盔小旗
   if (isPlayer) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 5), darkMat);
     pole.position.set(0, 1.95, -0.12);
-    g.add(pole);
+    rider.add(pole);
     const flag = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.36, 3), std('#ff6b5e', { roughness: 0.5, side: THREE.DoubleSide }));
     flag.rotation.z = -Math.PI / 2;
     flag.position.set(0.19, 2.1, -0.12);
-    g.add(flag);
+    rider.add(flag);
   }
 
   // 船头号码牌
@@ -728,7 +775,9 @@ export function createJetSkiRace() {
       const bob = Math.sin(t * 2.6 + i * 1.7) * 0.05;
 
       if (r.riding) {
-        // 第一人称：只保留尾迹刷新，不摆放（隐藏的）模型
+        // 手动驾驶时艇身已由座位控制器定位，倒艇和转向时尾迹也按艇首朝向生成。
+        _p.copy(r.model.position);
+        _t.set(0, 0, 1).applyQuaternion(r.model.quaternion);
         _stern.copy(_p).addScaledVector(_t, -1.55);
         r.trail.unshift({ x: _stern.x, z: _stern.z, life: 1 });
         if (r.trail.length > r.wake.SEG) r.trail.length = r.wake.SEG;
@@ -860,7 +909,16 @@ export function createJetSkiRace() {
     waveHeightAt,
     startPoint: decor.start,
     startRight: decor.startRight,
-    /** 游客登艇：玩家艇模型隐藏，第一人称手动驾驶接管；等登艇过渡结束再 startRace() */
+    // 艇身与第一人称座位共用一个变换，不让仪表随环视漂移。
+    posePlayer(x, y, z, yaw, roll, speed, steer) {
+      const model = racers[0].model;
+      model.position.set(x, y, z);
+      model.rotation.set(0, yaw, -roll, 'YXZ');
+      model.userData.steering.rotation.y = steer * 0.19;
+      model.userData.needle.rotation.z = 2.25 - Math.min(1, speed * 0.75) * 4.5;
+      return model;
+    },
+    /** 登艇时只隐藏骑士，保留真实船体和驾驶台。 */
     beginPlayerRide() {
       const r = racers[0];
       reset();
@@ -870,7 +928,7 @@ export function createJetSkiRace() {
       r.prog = 0.012;
       r.done = false;
       r.trail.length = 0;
-      r.model.visible = false;
+      r.model.userData.rider.visible = false;
       state.phase = 'idle';
       state.standings = racers.map((x) => ({ id: x.cfg.id, name: x.cfg.name, color: x.cfg.color, isPlayer: x.cfg.isPlayer, rank: 1, lap: 1, done: false, gap: 0 }));
       return r;
@@ -911,7 +969,9 @@ export function createJetSkiRace() {
       const r = racers[0];
       r.riding = false;
       r.manualSpeed = 0;
-      r.model.visible = true;
+      r.model.userData.rider.visible = true;
+      r.model.userData.steering.rotation.y = 0;
+      r.model.userData.needle.rotation.z = 2.25;
       reset();
       // 立即刷新一次模型摆位，避免上一帧的骑乘隐藏状态残留
       update(0, 0.016);

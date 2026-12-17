@@ -34,8 +34,7 @@ export function createCarpetFx() {
   let enabled = true;
   let volume = 1.0;
   let started = false;
-  let stepTimer = 0;
-  let lastStepSide = 1;
+  let stepNoise;
 
   function ensure() {
     if (ctx) return ctx;
@@ -48,6 +47,7 @@ export function createCarpetFx() {
       master.connect(ctx.destination);
 
       const buf = makeNoiseBuffer(ctx, 3);
+      stepNoise = makeNoiseBuffer(ctx, 0.35);
 
       // 海浪：低通噪声 + 涌浪 LFO
       {
@@ -188,10 +188,11 @@ export function createCarpetFx() {
     if (!ctx || !enabled || ctx.state !== 'running') return;
     const c = ctx, t0 = c.currentTime;
     const src = c.createBufferSource();
-    src.buffer = makeNoiseBuffer(c, 0.12);
+    src.buffer = stepNoise;
     const f = c.createBiquadFilter();
     const g = c.createGain();
-    if (surface === 'stone') { f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 1.4; }
+    if (surface === 'metal') { f.type = 'bandpass'; f.frequency.value = 2350; f.Q.value = 3.5; }
+    else if (surface === 'stone') { f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 1.4; }
     else if (surface === 'wood') { f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 1.1; }
     else if (surface === 'grass') { f.type = 'lowpass'; f.frequency.value = 700; f.Q.value = 0.5; }
     else { f.type = 'lowpass'; f.frequency.value = 420; f.Q.value = 0.4; } // sand
@@ -199,7 +200,7 @@ export function createCarpetFx() {
     g.gain.exponentialRampToValueAtTime(0.14 * strength, t0 + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
     src.connect(f); f.connect(g); g.connect(master);
-    src.start(t0); src.stop(t0 + 0.14);
+    src.start(t0, Math.random() * 0.18); src.stop(t0 + 0.14);
   }
 
   /**
@@ -214,19 +215,20 @@ export function createCarpetFx() {
     const smooth = (param, value, tau = 0.15) => param.setTargetAtTime(value, now, tau);
 
     // 海浪：始终存在；骑乘时略降（风噪为主）
-    const rideMode = mode === 'jetski' || mode === 'coaster';
-    smooth(waveGain.gain, rideMode ? 0.10 : 0.22, 0.4);
+    const fast = mode === 'jetski' || mode === 'coaster' || mode === 'zipline' || mode === 'skyglider' || mode === 'maglev';
+    const park = state.island === 'coral';
+    smooth(waveGain.gain, fast ? 0.085 : park ? 0.22 : 0.13, 0.4);
     smooth(waveFilter.frequency, 520 + Math.sin(elapsed * 0.23) * 140, 0.5);
 
     // 风：步行奔跑/骑乘速度
     const sp = Math.min(1, state.speed || 0);
     const windTarget = mode === 'walk' ? (state.running ? 0.08 : 0.022)
-      : (mode === 'jetski' ? 0.10 + sp * 0.16 : mode === 'coaster' ? 0.08 + sp * 0.2 : 0.02);
+      : fast ? 0.075 + sp * 0.19 : mode === 'highline' ? 0.12 : 0.02;
     smooth(windGain.gain, enabled ? windTarget : 0, 0.25);
     smooth(windFilter.frequency, 700 + sp * 1400 + (state.boost ? 500 : 0), 0.2);
 
     // 人群：步行在园内轻微，其余淡出
-    smooth(crowdGain.gain, mode === 'walk' ? 0.045 : 0.0, 0.5);
+    smooth(crowdGain.gain, park && mode === 'walk' ? 0.045 : 0.0, 0.5);
 
     // 引擎：摩托艇
     if (mode === 'jetski' && engine) {
@@ -242,16 +244,8 @@ export function createCarpetFx() {
     // 背景和弦：步行时很轻，黄昏/庆典更可闻（由 main 传入)
     tickMusic(now, mode === 'walk' ? 0.5 : mode === 'wheel' || mode === 'carousel' ? 0.8 : 0.35);
 
-    // 脚步：步频跟随速度
-    if (mode === 'walk' && sp > 0.08) {
-      stepTimer -= dt * (state.running ? 11.5 : 7.6);
-      if (stepTimer <= 0) {
-        stepTimer = 1;
-        lastStepSide = -lastStepSide;
-        footstep(Math.min(1, sp * 1.1), state.surface || 'sand');
-      }
-    } else {
-      stepTimer = 0;
+    if (mode === 'walk' && (state.footfall || state.landed)) {
+      footstep(state.landed ? 1.25 : Math.min(1, sp + 0.3), state.surface);
     }
   }
 

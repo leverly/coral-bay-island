@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { highlinePoint } from './sport.js';
+import { createHighlineWorld } from './extreme.js';
 import { islandHeightAt } from '../../shared/world/fields.js';
 import {
   createThemeTerrain, createThemeWater, createThemeSky, glowMat, makeLabelTexture,
@@ -13,6 +15,7 @@ import {
   scatterSpots, createConifers, createBroadleafForest, createBambooGrove,
   createGrassTufts, createFlowerField, createRockScatter, createCloudBank, makeInstanced,
 } from '../../shared/island-kit/nature.js';
+import { lanternExperience, teaExperience, bellExperience } from './experiences.js';
 import { buildRibbon, samplePath } from '../../shared/core/pathBuilder.js';
 
 /* ================================================================== */
@@ -178,12 +181,13 @@ function chineseHall({
 function lotusLantern(color = '#ffb347') {
   const g = new THREE.Group();
   const petals = [];
+  const paper = uniqueMat('#ffddbf', { emissive: color, emissiveIntensity: 1.15, roughness: .62 });
   for (let i = 0; i < 8; i++) {
-    const p = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.24, 4), uniqueMat('#ffe8c8', { emissive: color, emissiveIntensity: 1.2, roughness: 0.6, side: THREE.DoubleSide }));
-    const a = (i / 8) * Math.PI * 2;
-    p.position.set(Math.cos(a) * 0.11, 0.08, Math.sin(a) * 0.11);
-    p.rotation.z = Math.cos(a) * 0.9;
-    p.rotation.x = -Math.sin(a) * 0.9;
+    const p = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), paper);
+    const a = i * Math.PI / 4;
+    p.scale.set(.072, .122, .021);
+    p.position.set(Math.cos(a) * .124, .094, Math.sin(a) * .124);
+    p.rotation.set(.63, Math.PI / 2 - a, 0, 'YXZ');
     g.add(p);
     petals.push(p);
   }
@@ -200,6 +204,9 @@ export function buildCloudveil() {
   root.name = 'island-cloudveil';
   const updatables = [];
   const rng = createRng(6602);
+  const experiences = {};
+  const walkDecks = [];
+  const dockPosts = [];
 
   // ---------------- 地形 / 海 / 天 ----------------
   root.add(createThemeTerrain('cloudveil'));
@@ -236,7 +243,7 @@ export function buildCloudveil() {
   const avoidSpots = [
     { x: 16.4, z: 7.6, r: 6.0 }, { x: 7.2, z: 9.0, r: 4.2 }, { x: 14, z: 12, r: 6.2 },
     { x: 0, z: -17, r: 6.4 }, { x: 2, z: 12, r: 5.0 }, { x: 6.5, z: 13, r: 4.6 },
-    { x: 11.5, z: 11, r: 4.0 }, { x: -2.5, z: 12.6, r: 4.0 }, { x: 21, z: 9.6, r: 4.2 },
+    { x: -7.6, z: 15.5, r: 4.0 }, { x: -2.5, z: 12.6, r: 4.0 }, { x: 21, z: 9.6, r: 4.2 },
     { x: 18.4, z: 8.3, r: 3.0 }, { x: -8.2, z: -1.6, r: 3.6 }, { x: 7.4, z: -3.4, r: 3.6 },
   ];
   const streets = [
@@ -334,6 +341,7 @@ export function buildCloudveil() {
   const lanternMats = [];
   const riverLanterns = [];
   const kois = [];
+  const pondY = h(P.pond.x, P.pond.z) + 1.5;
   {
     const tileMat = new THREE.MeshStandardMaterial({ map: roofTileTexture('cvRoof', { base: '#3c4654', light: '#67768a', dark: '#1f2630' }), roughness: 0.62, metalness: 0.08, color: '#d8dde4' });
     const tileGold = new THREE.MeshStandardMaterial({ map: roofTileTexture('cvRoofGold', { base: '#b8892f', light: '#f0c25a', dark: '#6e4e14', accent: 'rgba(255,230,150,0.35)' }), roughness: 0.42, metalness: 0.4, color: '#ffe9b8' });
@@ -351,9 +359,9 @@ export function buildCloudveil() {
     const hallDefs = [
       { x: 2.6, z: 12.2, w: 4.2, d: 3.2, h: 2.5, storeys: 2, roof: tileMat, wall: wallWhite, rot: 0.16, name: '古街茶肆', icon: '🍵' },
       { x: 7.4, z: 13.6, w: 3.8, d: 3.1, h: 2.45, storeys: 1, roof: tileMat, wall: wallOchre, rot: -0.1, name: '灯笼坊', icon: '🏮' },
-      { x: 12.0, z: 12.6, w: 4.4, d: 3.3, h: 2.55, storeys: 2, roof: tileMat, wall: wallWhite, rot: -0.2, name: '云阙客栈', icon: '🏯' },
+      { x: -7.6, z: 15.5, w: 4.4, d: 3.3, h: 2.55, storeys: 2, roof: tileMat, wall: wallWhite, rot: -0.2, name: '云阙客栈', icon: '🏯' },
       { x: -2.4, z: 13.2, w: 4.2, d: 3.2, h: 2.45, storeys: 1, roof: tileMat, wall: wallOchre, rot: 0.34, name: '南渡码头', icon: '⛵' },
-      { x: 17.6, z: 11.4, w: 3.6, d: 2.9, h: 2.3, storeys: 1, roof: tileMat, wall: wallWhite, rot: -0.55, name: '云阙酒家', icon: '🍶' },
+      { x: 18.2, z: 11.6, w: 2.9, d: 2.45, h: 2.3, storeys: 1, roof: tileMat, wall: wallWhite, rot: -0.15, name: '云阙酒家', icon: '🍶' },
     ];
     for (const hd of hallDefs) {
       const gy = h(hd.x, hd.z);
@@ -410,10 +418,10 @@ export function buildCloudveil() {
 
     // 河灯水池：青石围栏 + 池水 + 锦鲤 + 荷叶 + 漂浮河灯
     const { x: px, z: pz } = P.pond;
-    const py = h(px, pz);
+    const py = pondY - .16;
     const pondG = new THREE.Group();
     pondG.position.set(px, py, pz);
-    const pondWaterMat = uniqueMat('#2d6a86', { roughness: 0.08, metalness: 0.3, emissive: '#164a5e', emissiveIntensity: 0.42 });
+    const pondWaterMat = uniqueMat('#205b67', { roughness: .16, metalness: .15, emissive: '#124554', emissiveIntensity: .36, transparent: true, opacity: .78 });
     const pond = new THREE.Mesh(new THREE.CircleGeometry(2.0, 40), pondWaterMat);
     pond.rotation.x = -Math.PI / 2;
     pond.position.y = 0.16;
@@ -424,23 +432,23 @@ export function buildCloudveil() {
     rim.rotation.x = Math.PI / 2;
     rim.position.y = 0.22;
     pondG.add(rim);
-    const bedPond = new THREE.Mesh(new THREE.CylinderGeometry(1.98, 2.24, 0.7, 32), rimMat);
-    bedPond.position.y = -0.14;
+    const bedPond = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.4, 3, 40), rimMat);
+    bedPond.position.y = -1.53;
     pondG.add(bedPond);
-    // 石柱栏板（八根小石柱 + 栏杆）
+    // 石柱栏板，南面留出放灯口
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2 + 0.26;
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.62, 0.16), rimMat);
-      post.position.set(Math.cos(a) * 2.42, 0.55, Math.sin(a) * 2.42);
+      post.position.set(Math.cos(a) * 2.04, .55, Math.sin(a) * 2.04);
       post.castShadow = true;
       pondG.add(post);
       const cap = new THREE.Mesh(new THREE.SphereGeometry(0.1, 7, 5), rimMat);
-      cap.position.set(Math.cos(a) * 2.42, 0.92, Math.sin(a) * 2.42);
+      cap.position.set(Math.cos(a) * 2.04, .92, Math.sin(a) * 2.04);
       pondG.add(cap);
       const a2 = ((i + 1) / 12) * Math.PI * 2 + 0.26;
-      if (i % 2 === 0) continue;
-      const mx = (Math.cos(a) + Math.cos(a2)) * 1.21, mz = (Math.sin(a) + Math.sin(a2)) * 1.21;
-      const len = Math.hypot(Math.cos(a2) - Math.cos(a), Math.sin(a2) - Math.sin(a)) * 2.42;
+      if (i % 2 === 0 || Math.sin(a) > .45) continue;
+      const mx = (Math.cos(a) + Math.cos(a2)) * 1.02, mz = (Math.sin(a) + Math.sin(a2)) * 1.02;
+      const len = Math.hypot(Math.cos(a2) - Math.cos(a), Math.sin(a2) - Math.sin(a)) * 2.04;
       const panel = new THREE.Mesh(new THREE.BoxGeometry(len - 0.12, 0.36, 0.08), rimMat);
       panel.position.set(mx, 0.42, mz);
       panel.rotation.y = -Math.atan2(Math.sin(a2) - Math.sin(a), Math.cos(a2) - Math.cos(a));
@@ -448,31 +456,23 @@ export function buildCloudveil() {
     }
     // 石桥（横跨水池，正对古街）
     {
-      const bx = 0, bz = 0;
-      for (const s of [-1, 1]) {
-        const step = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.5), rimMat);
-        step.position.set(s * 0.5, 0.38, 0);
-        pondG.add(step);
-      }
-      const arch = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.16, 1.0), rimMat);
-      arch.position.set(0, 0.52, 0);
-      arch.rotation.y = Math.PI / 2;
-      pondG.add(arch);
-      for (const s of [-1, 1]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.7, 0.1), rimMat);
-        post.position.set(s * 1.6, 0.55, 0);
-        pondG.add(post);
+      for (let i = -5; i <= 5; i++) {
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(.38, .16, .72), rimMat);
+        slab.position.set(i * .37, .61 - i * i * .009, 0);
+        slab.rotation.z = -.048 * i;
+        pondG.add(slab);
       }
     }
     bakeStatic(pondG);
     root.add(pondG);
-    // 河灯（独立动画）
-    for (let i = 0; i < 6; i++) {
+    experiences.cloudveil_lantern = lanternExperience(pondG, pond.position.y, lotusLantern('#ffa12d'));
+    // 桥北的常明灯与桥南的放灯水道分开。
+    for (let i = 0; i < 5; i++) {
       const ll = lotusLantern(i % 2 ? '#ffb347' : '#ff8a5b');
-      const a = (i / 6) * Math.PI * 2 + 0.4;
-      const rr = 1.15 + (i % 2) * 0.35;
-      ll.group.position.set(px + Math.cos(a) * rr, py + 0.24, pz + Math.sin(a) * rr);
-      ll.group.userData = { a, rr, ph: i * 1.1 };
+      const x = (i - 2) * .61, z = -.83 - (2 - Math.abs(i - 2)) * .27;
+      ll.group.position.set(px + x, pondY + .02, pz + z);
+      ll.group.userData = { x, z, ph: i * 1.1 };
+      bakeStatic(ll.group, { except: [ll.core] });
       root.add(ll.group);
       riverLanterns.push(ll);
     }
@@ -480,11 +480,12 @@ export function buildCloudveil() {
     const lotusLeafMat = M('#3f8a4c', { roughness: 0.75, side: THREE.DoubleSide });
     const lotusLeafGeo = new THREE.CircleGeometry(0.22, 12, 0, Math.PI * 1.75);
     for (let i = 0; i < 7; i++) {
-      const a = rng() * Math.PI * 2, rr = 0.7 + rng() * 1.1;
+      const a = i * .31 + .58, rr = 1.62 + rng() * .04;
       const leaf = new THREE.Mesh(lotusLeafGeo, lotusLeafMat);
       leaf.rotation.x = -Math.PI / 2;
       leaf.rotation.z = rng() * 6;
-      leaf.position.set(px + Math.cos(a) * rr, py + 0.19, pz + Math.sin(a) * rr);
+      leaf.position.set(px + Math.cos(a) * rr, pondY + .009, pz + Math.sin(a) * rr);
+      leaf.scale.setScalar(.54 + rng() * .19);
       root.add(leaf);
     }
     const koiMatA = uniqueMat('#ff7a3c', { roughness: 0.5, emissive: '#a33a10', emissiveIntensity: 0.2 });
@@ -498,7 +499,7 @@ export function buildCloudveil() {
       tail.rotation.z = Math.PI / 2;
       tail.position.x = -0.2;
       k.add(tail);
-      k.position.set(px, py + 0.2, pz);
+      k.position.set(px, pondY - .083, pz);
       k.userData = { a: i * 1.6, rr: 0.6 + (i % 3) * 0.45, sp: 0.35 + i * 0.08 };
       root.add(k);
       kois.push(k);
@@ -617,15 +618,18 @@ export function buildCloudveil() {
           if (i === 0 && side === -1) continue;
           if (Math.abs(ox) < 0.5 && oz > 9 && oz < 11) continue;
           const gy = h(ox, oz);
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 3.1, 7), postMat);
-          post.position.set(ox, gy + 1.55, oz);
+          const toPond = Math.hypot(ox - px, oz - pz);
+          if (toPond < 2.25) continue;
+          const poleH = toPond < 4.6 ? Math.max(3.1, pondY + 2.68 - gy) : 3.1;
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, poleH, 7), postMat);
+          post.position.set(ox, gy + poleH / 2, oz);
           post.castShadow = true;
           root.add(post);
           const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.56, 5), postMat);
           arm.rotation.z = Math.PI / 2;
-          arm.position.set(ox, gy + 3.08, oz);
+          arm.position.set(ox, gy + poleH - .02, oz);
           root.add(arm);
-          anchors.push(new THREE.Vector3(ox, gy + 3.0, oz));
+          anchors.push(new THREE.Vector3(ox, gy + poleH - .1, oz));
         }
       }
       // 相邻锚点悬挂灯串
@@ -667,29 +671,29 @@ export function buildCloudveil() {
   //  2) 茶山梯田（东南坡）
   // ==================================================================
   {
-    const cx = 14, cz = 12;
+    const { x: cx, z: cz } = P.tea;
     const baseY = h(cx, cz);
-    const teaMat = new THREE.MeshStandardMaterial({ color: '#3d7a42', roughness: 0.92 });
-    const teaMat2 = new THREE.MeshStandardMaterial({ color: '#569a4e', roughness: 0.92 });
     const soilMat = new THREE.MeshStandardMaterial({ map: groundPathTexture('teaSoil', { base: '#8a6e48', dark: '#5c4630', light: '#b0905f' }), roughness: 0.95 });
-    // 四层梯田台地：不完整圆环（南侧留出小径缺口）+ 石砌田埂 + 茶垄 + 小茶苗
+    // 沿南坡逐层降低，田面、石埂和茶垄共用同一扇区，北面让出入亭路。
     const teaG = new THREE.Group();
     teaG.position.set(cx, baseY, cz);
     const teaSpots = [];
-    const TEA_GAP_START = -0.28;           // 扇区起点（朝东）
-    const TEA_GAP_LEN = Math.PI * 2 - 1.55; // 留出朝南偏东（小径与登岛口）方向的缺口
+    const TEA_GAP_START = .71, TEA_GAP_LEN = 1.56;
     for (let r = 0; r < 3; r++) {
-      const rIn = 2.25 + r * 1.42, rOut = rIn + 1.32;
-      const y = r * 0.11;
-      // 台地环形土面
-      const terrace = new THREE.Mesh(new THREE.RingGeometry(rIn, rOut, 40, 2, TEA_GAP_START, TEA_GAP_LEN), soilMat);
+      const rIn = 2.18 + r * 1.36, rOut = rIn + 1.36;
+      const y = .24 - r * .55;
+      const terrace = new THREE.Mesh(new THREE.RingGeometry(rIn, rOut, 40, 2, -TEA_GAP_START - TEA_GAP_LEN, TEA_GAP_LEN), soilMat);
       terrace.rotation.x = -Math.PI / 2;
-      terrace.position.y = y + 0.02;
+      terrace.position.y = y + .02;
       terrace.receiveShadow = true;
       teaG.add(terrace);
+      const face = new THREE.Mesh(new THREE.CylinderGeometry(rOut, rOut, 2.8, 40, 1, true,
+        Math.PI / 2 - TEA_GAP_START - TEA_GAP_LEN, TEA_GAP_LEN), M('#77674d', { side: THREE.DoubleSide }));
+      face.position.y = y - 1.39;
+      teaG.add(face);
       // 田埂石坎（两圈矮石沿）
       for (const rr of [rIn, rOut]) {
-        const rim = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.13, 6, 44, TEA_GAP_LEN), M('#9a9282', { roughness: 0.94 }));
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(rr, .072, 6, 40, TEA_GAP_LEN), M('#9a9282', { roughness: 0.94 }));
         rim.rotation.x = Math.PI / 2;
         rim.rotation.z = TEA_GAP_START;
         rim.position.y = y + 0.1;
@@ -698,8 +702,8 @@ export function buildCloudveil() {
       // 端头挡墙（扇区两端各一小段径向石墙）
       for (const endA of [TEA_GAP_START, TEA_GAP_START + TEA_GAP_LEN]) {
         const wallLen = rOut - rIn;
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(wallLen, 0.26, 0.16), M('#948c7c', { roughness: 0.94 }));
-        wall.position.set(Math.cos(endA) * (rIn + wallLen / 2), y + 0.12, Math.sin(endA) * (rIn + wallLen / 2));
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(wallLen, 2.9, .14), M('#948c7c', { roughness: 0.94 }));
+        wall.position.set(Math.cos(endA) * (rIn + wallLen / 2), y - 1.32, Math.sin(endA) * (rIn + wallLen / 2));
         wall.rotation.y = -endA;
         wall.receiveShadow = true;
         teaG.add(wall);
@@ -708,7 +712,7 @@ export function buildCloudveil() {
       const rows = 2;
       for (let k = 0; k < rows; k++) {
         const rr = rIn + 0.36 + k * ((rOut - rIn - 0.72) / Math.max(1, rows - 1));
-        const seg = 13;
+        const seg = Math.ceil(rr * TEA_GAP_LEN / .51);
         for (let sIdx = 0; sIdx < seg; sIdx++) {
           const a = TEA_GAP_START + (sIdx + 0.5) / seg * TEA_GAP_LEN;
           const wx = cx + Math.cos(a) * rr, wz = cz + Math.sin(a) * rr;
@@ -727,11 +731,11 @@ export function buildCloudveil() {
       const cols = ['#2f7a3c', '#3d8f48', '#4aa254', '#2a6f36', '#58b060'];
       teaSpots.forEach((p, i) => {
         dummy.position.set(p.x, p.y, p.z);
-        dummy.rotation.set(0, -p.rot + Math.PI / 2, 0);
-        dummy.scale.set(p.scale, p.scale * 0.9, p.scale * 0.82);
+        dummy.rotation.set(0, -p.rot, 0);
+        dummy.scale.set(p.scale, p.scale * (1.08 + .12 * Math.sin(i * 4)), p.scale * .82);
         dummy.updateMatrix();
         im.setMatrixAt(i, dummy.matrix);
-        im.setColorAt(i, new THREE.Color(cols[i % cols.length]));
+        im.setColorAt(i, new THREE.Color(cols[(i * 3) % cols.length]));
       });
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
       im.castShadow = true; im.frustumCulled = false;
@@ -745,8 +749,8 @@ export function buildCloudveil() {
       const stoneM = new THREE.MeshStandardMaterial({ map: stoneBrickTexture('teaStone', { base: [172, 164, 148], mortar: '#6a6356', moss: 1.3, rows: 3, cols: 3 }), roughness: 0.92 });
       const woodM = new THREE.MeshStandardMaterial({ map: plankTexture('teaWood', { base: '#8a5f36', dark: '#4e3218', light: '#b78a55', planks: 6, vertical: true }), roughness: 0.85 });
       const roofM = new THREE.MeshStandardMaterial({ map: roofTileTexture('teaRoof', { base: '#45514a', light: '#72857a', dark: '#232b26' }), roughness: 0.68, color: '#d4ded6' });
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.15, 0.36, 6), stoneM);
-      base.position.y = 0.18;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.15, 2.66, 6), stoneM);
+      base.position.y = -.97;
       base.receiveShadow = true; base.castShadow = true;
       tg.add(base);
       for (let i = 0; i < 6; i++) {
@@ -798,19 +802,8 @@ export function buildCloudveil() {
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.4, 0.8, 10), stoneM);
       stem.position.y = 0.52;
       tg.add(stem);
-      const pot = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), M('#b06a3a', { roughness: 0.45 }));
-      pot.scale.y = 0.8; pot.position.set(0, 1.16, 0);
-      tg.add(pot);
-      const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, 0.18, 6), M('#b06a3a', { roughness: 0.45 }));
-      spout.rotation.z = 0.9; spout.position.set(0.17, 1.2, 0);
-      tg.add(spout);
-      for (let i = 0; i < 3; i++) {
-        const a = i * 2.1;
-        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.036, 0.09, 8), M('#e8e2d0', { roughness: 0.4 }));
-        cup.position.set(Math.cos(a) * 0.36, 1.09, Math.sin(a) * 0.36);
-        tg.add(cup);
-      }
       bakeStatic(tg);
+      experiences.cloudveil_tea = teaExperience(tg, table.position.y + table.geometry.parameters.height / 2, woodM);
       root.add(tg);
       // 茶亭挂灯（独立发光）
       const teaLanMat = uniqueMat('#ffd996', { emissive: '#ffb448', emissiveIntensity: 1.6, roughness: 0.4 });
@@ -829,7 +822,7 @@ export function buildCloudveil() {
     }
     // 梯田边水车（乡村意象）
     {
-      const wx = cx + 3.4, wz = cz - 1.9;
+      const wx = cx - 3.38, wz = cz + 1.64;
       const wy = h(wx, wz);
       const wg = new THREE.Group();
       wg.position.set(wx, wy, wz);
@@ -847,7 +840,7 @@ export function buildCloudveil() {
         for (let i = 0; i < 8; i++) {
           const a = (i / 8) * Math.PI * 2;
           const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.45, 5), woodM);
-          spoke.rotation.z = a;
+          spoke.rotation.z = a - Math.PI / 2;
           spoke.position.set(Math.cos(a) * 0.72, Math.sin(a) * 0.72, zz);
           wheel.add(spoke);
         }
@@ -879,7 +872,8 @@ export function buildCloudveil() {
       trough.position.set(0.9, 2.3, 0);
       trough.rotation.z = -0.25;
       wg.add(trough);
-      bakeStatic(wg);
+      bakeStatic(wheel);
+      bakeStatic(wg, { except: [wheel] });
       root.add(wg);
       updatables.push((t) => { wheel.rotation.z = t * 0.75; });
     }
@@ -1004,22 +998,24 @@ export function buildCloudveil() {
     orb.position.y = yy + 3.42;
     g.add(orb);
     // 悬钟架（阁前）
-    const bellM = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.42, 0.82, 12), new THREE.MeshStandardMaterial({ color: '#9a7f3a', roughness: 0.38, metalness: 0.62, emissive: '#6a5018', emissiveIntensity: 0.24 }));
-    bellM.position.set(0, 2.42, 5.2);
-    g.add(bellM);
-    const bellTop = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.04, 5, 10), goldMat);
-    bellTop.rotation.x = Math.PI / 2; bellTop.position.set(0, 2.86, 5.2);
-    g.add(bellTop);
-    const bellBeam = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.14, 0.16), redMat);
+    const bellBeam = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.14, 0.24), redMat);
     bellBeam.position.set(0, 3.28, 5.2);
     g.add(bellBeam);
+    const dais = new THREE.Mesh(new THREE.BoxGeometry(2.62, 5.3, 2.64), stoneMat);
+    dais.position.set(0, -1.73, 5.86);
+    g.add(dais);
     for (const s of [-1, 1]) {
       const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 3.2, 8), redMat);
       p.position.set(s * 0.82, 1.65, 5.2);
       p.castShadow = true;
       g.add(p);
       const roofP = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.5, 4), tileMat);
-      roofP.position.set(s * 0.82, 3.82, 5.2);
+      roofP.position.set(s * 0.82, 3.58, 5.2);
+      for (const y of [1.08, 3.09]) {
+        const collar = new THREE.Mesh(new THREE.CylinderGeometry(.142, .142, .13, 12), goldMat);
+        collar.position.set(s * .82, y, 5.2);
+        g.add(collar);
+      }
       roofP.rotation.y = Math.PI / 4;
       g.add(roofP);
     }
@@ -1033,12 +1029,12 @@ export function buildCloudveil() {
       g.add(leg);
     }
     bakeStatic(g);
+    experiences.cloudveil_bell = bellExperience(g, bellBeam, M('#804221'), redMat);
     root.add(g);
     // 塔身窗光呼吸
     updatables.push((t) => {
       winMat.emissiveIntensity = 0.86 + 0.22 * Math.sin(t * 1.3) + 0.06 * Math.sin(t * 3.7);
       spireG.rotation.y = t * 0.2;
-      bellM.rotation.z = Math.sin(t * 0.9) * 0.05;
     });
     // 塔顶金辉（点光）
     const topLight = new THREE.PointLight('#ffd98a', 1.2, 16, 2);
@@ -1055,8 +1051,9 @@ export function buildCloudveil() {
     const [ex, ez] = highline.end;
     const sy = h(sx, sz), ey = h(ex, ez);
     const topY = sy + 14.5, endY = ey + 14.5;
-    highline.startPos = new THREE.Vector3(sx, topY, sz);
-    highline.endPos = new THREE.Vector3(ex, endY, ez);
+    const forward = new THREE.Vector3(ex - sx, 0, ez - sz).normalize();
+    highline.startPos = new THREE.Vector3(sx, topY, sz).addScaledVector(forward, 1.65);
+    highline.endPos = new THREE.Vector3(ex, endY, ez).addScaledVector(forward, -1.65);
     const wood = new THREE.MeshStandardMaterial({ map: plankTexture('hlWood', { base: '#8a6238', dark: '#4a3018', light: '#b88a55', planks: 5, vertical: true }), roughness: 0.86 });
     const roofM = new THREE.MeshStandardMaterial({ map: roofTileTexture('hlRoof', { base: '#3a4350', light: '#66768a', dark: '#1d232c' }), roughness: 0.62, color: '#d8dee6' });
     const stoneBase = new THREE.MeshStandardMaterial({ map: stoneBrickTexture('hlStone', { base: [168, 160, 146], mortar: '#6a6356', moss: 1.2, rows: 4, cols: 3 }), roughness: 0.92 });
@@ -1096,10 +1093,10 @@ export function buildCloudveil() {
         g.add(post);
       }
       const roof = new THREE.Mesh(hipRoofGeometry(4.0, 4.0, 1.15, { ridgeRatio: 0.4, curve: 1.3, upturn: 0.45, segU: 10, segV: 6 }), roofM);
-      roof.position.y = 15.55; roof.rotation.y = Math.PI / 4; roof.castShadow = true; g.add(roof);
+      roof.position.y = 17.05; roof.rotation.y = Math.PI / 4; roof.castShadow = true; g.add(roof);
       for (const [px2, pz2] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) {
-        const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 1.35, 6), wood);
-        cp.position.set(px2, 15.15, pz2); g.add(cp);
+        const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 2.85, 6), wood);
+        cp.position.set(px2, 15.9, pz2); g.add(cp);
       }
       // 塔脚石墩
       for (const [dx, dz] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) {
@@ -1112,39 +1109,41 @@ export function buildCloudveil() {
     }
     // 悬索桥钢缆 + 扁带（与模拟起点对齐）
     const cableMat = M('#2f3540', { metalness: 0.6, roughness: 0.4 });
+    const side = new THREE.Vector3(-forward.z, 0, forward.x);
+    const path = Array.from({ length: 33 }, (_, i) => highlinePoint(highline, i / 32));
     for (const off of [-0.6, 0.6]) {
-      const pts = [];
-      for (let i = 0; i <= 24; i++) {
-        const k = i / 24;
-        pts.push(new THREE.Vector3(
-          sx + (ex - sx) * k,
-          topY + (endY - topY) * k - Math.sin(k * Math.PI) * 1.1,
-          sz + (ez - sz) * k + off
-        ));
-      }
-      const curve = new THREE.CatmullRomCurve3(pts);
+      const curve = new THREE.CatmullRomCurve3(path.map(p => p.clone().addScaledVector(side, off)));
       root.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.035, 6, false), cableMat));
     }
-    const band = new THREE.Mesh(
-      new THREE.BoxGeometry(sx > ex ? sx - ex : ex - sx, 0.055, 0.22),
-      M('#e9c46a', { roughness: 0.5 })
-    );
-    band.position.set((sx + ex) / 2, (topY + endY) / 2 - 1.1, (sz + ez) / 2);
-    band.rotation.y = Math.atan2(-(ez - sz), ex - sx);
-    band.rotation.z = Math.atan2((endY - topY), ex - sx) * (sx > ex ? -1 : 1);
+    const band = new THREE.Group();
+    const bandMat = M('#e9c46a', { roughness: 0.5 });
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.055, a.distanceTo(b) + 0.002), bandMat);
+      strip.position.lerpVectors(a, b, 0.5);
+      strip.lookAt(b);
+      band.add(strip);
+    }
+    const sim = createHighlineWorld();
+    for (const cp of sim.checkpoints) {
+      const marker = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.07, 0.16), glowMat('#ffbe4b', 1.2));
+      highlinePoint(highline, cp.s / sim.LENGTH, marker.position);
+      marker.rotation.y = Math.atan2(forward.x, forward.z);
+      band.add(marker);
+    }
+    bakeStatic(band);
     root.add(band);
-    highline.midY = (topY + endY) / 2 - 1.1;
+    highline.midY = highlinePoint(highline, 0.5).y;
     // 跨中垂挂的平安符旗串
     const flagColors = ['#c0392b', '#e9c46a', '#2e86ab', '#e8e2d0'];
     for (let i = 1; i < 12; i++) {
       const k = i / 12;
-      const fx = sx + (ex - sx) * k, fz = sz + (ez - sz) * k;
-      const fy = (topY + endY) / 2 - Math.sin(k * Math.PI) * 1.1 - 0.35;
+      const { x: fx, y: fy, z: fz } = highlinePoint(highline, k);
       const flag = new THREE.Mesh(
         new THREE.PlaneGeometry(0.42, 0.3),
         uniqueMat(flagColors[i % flagColors.length], { roughness: 0.75, side: THREE.DoubleSide })
       );
-      flag.position.set(fx, fy, fz);
+      flag.position.set(fx, fy - 0.18, fz);
       flag.rotation.y = 0.5;
       flag.userData.noBake = true;
       root.add(flag);
@@ -1164,6 +1163,7 @@ export function buildCloudveil() {
     const dockM = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.26, 7.5), deckMat);
     dockM.position.y = 0.28; dockM.castShadow = true; dockM.receiveShadow = true;
     dg.add(dockM);
+    walkDecks.push({ group: dg, mesh: dockM, material: 'wood' });
     for (let i = 0; i < 4; i++) {
       for (const s of [-1.25, 1.25]) {
         const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 2.4, 7), M('#5a3c22', { roughness: 0.92 }));
@@ -1177,6 +1177,8 @@ export function buildCloudveil() {
       post.position.set(s, 1.65, 3.2);
       post.castShadow = true;
       dg.add(post);
+      const { x, z } = dg.localToWorld(post.position.clone());
+      dockPosts.push({ t: 'c', x, z, r: 0.12 });
     }
     const beam = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.22, 0.24), M('#8f2f26', { roughness: 0.62 }));
     beam.position.set(0, 2.65, 3.2);
@@ -1189,7 +1191,7 @@ export function buildCloudveil() {
     const sf = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.52), new THREE.MeshStandardMaterial({ map: sTex, roughness: 0.55, side: THREE.DoubleSide }));
     sf.position.set(0, 2.4, 3.34);
     dg.add(sf);
-    bakeStatic(dg);
+    bakeStatic(dg, { except: [dockM] });
     root.add(dg);
     // 码头挂灯
     const dlMat = uniqueMat('#ffcf7a', { emissive: '#ffb040', emissiveIntensity: 1.6, roughness: 0.4 });
@@ -1207,11 +1209,10 @@ export function buildCloudveil() {
     }
     for (const ll of riverLanterns) {
       const u = ll.group.userData;
-      const a = u.a + t * 0.09;
-      ll.group.position.x = P.pond.x + Math.cos(a) * u.rr;
-      ll.group.position.z = P.pond.z + Math.sin(a) * u.rr;
-      ll.group.position.y = h(P.pond.x, P.pond.z) + 0.18 + Math.sin(t * 1.5 + u.ph) * 0.03;
-      ll.group.rotation.y = -a;
+      ll.group.position.x = P.pond.x + u.x + .09 * Math.sin(t * .46 + u.ph);
+      ll.group.position.z = P.pond.z + u.z + .063 * Math.cos(t * .38 + u.ph);
+      ll.group.position.y = pondY + .019 + Math.sin(t * 1.5 + u.ph) * .008;
+      ll.group.rotation.y = u.ph + t * .12;
       ll.core.material.emissiveIntensity = 1.7 + 0.5 * Math.sin(t * 2.2 + u.ph);
     }
     for (const k of kois) {
@@ -1219,7 +1220,7 @@ export function buildCloudveil() {
       const a = u.a + t * u.sp;
       k.position.x = P.pond.x + Math.cos(a) * u.rr;
       k.position.z = P.pond.z + Math.sin(a) * u.rr;
-      k.position.y = h(P.pond.x, P.pond.z) + 0.19;
+      k.position.y = pondY - .083 + .014 * Math.sin(3 * a);
       k.rotation.y = -a - Math.PI / 2;
     }
   });
@@ -1228,17 +1229,17 @@ export function buildCloudveil() {
     {
       key: 'cloudveil_lantern', name: '点亮河灯', icon: '🏮', type: 'experience', reward: 20,
       desc: '在古街河畔放一盏许愿灯',
-      x: 7.2, z: 9.0, radius: 3.4, bg: '#c94a35', fg: '#fff3d6', ring: '#ffd166',
+      x: P.pond.x, z: P.pond.z, radius: 3.4, bg: '#c94a35', fg: '#fff3d6', ring: '#ffd166',
     },
     {
       key: 'cloudveil_tea', name: '云雾品茶', icon: '🍵', type: 'experience', reward: 20,
       desc: '在茶亭品尝新采山茶',
-      x: 14, z: 12, radius: 3.5, bg: '#4f7a4a', fg: '#f4ffea', ring: '#cfe8a0',
+      x: P.tea.x, z: P.tea.z - 2.25, radius: 2.85, bg: '#4f7a4a', fg: '#f4ffea', ring: '#cfe8a0',
     },
     {
       key: 'cloudveil_bell', name: '撞响云阙钟', icon: '🔔', type: 'experience', reward: 25,
       desc: '登阁撞钟，钟声传遍全岛',
-      x: 0, z: -12.8, radius: 2.6, bg: '#8a6a2f', fg: '#fff3d6', ring: '#ffe08a',
+      x: P.pagoda.x, z: P.pagoda.z + 7.84, radius: 2.6, bg: '#8a6a2f', fg: '#fff3d6', ring: '#ffe08a',
     },
     {
       key: 'highline', name: '云峡走钢丝', icon: '🌉', type: 'sport', cost: 45,
@@ -1253,17 +1254,17 @@ export function buildCloudveil() {
     updatables,
     spawn: { x: P.spawn.x, z: P.spawn.z, yaw: P.spawn.yaw, pitch: 0.02 },
     station: { x: P.station.x, z: P.station.z, yaw: P.station.yaw },
-    projects,
+    projects, experiences, walkDecks,
     obstacles: [
-      [2.6, 12.2, 3.2], [7.4, 13.6, 3.0], [12.0, 12.6, 3.2], [-2.4, 13.2, 3.0], [17.6, 11.4, 2.8],
+      [2.6, 12.2, 3.2], [7.4, 13.6, 3.0], [-7.6, 15.5, 3.2], [-2.4, 13.2, 3.0], [18.2, 11.6, 2.3],
       [7.2, 9.0, 2.7], [14, 12, 2.9], [0, -17, 4.2], [-8.2, -1.6, 2.0], [7.4, -3.4, 2.0],
     ],
     colliders: [
       { t: 'r', x: 2.6, z: 12.2, hx: 2.65, hz: 2.1, rot: 0.16 },
       { t: 'r', x: 7.4, z: 13.6, hx: 2.45, hz: 2.05, rot: -0.1 },
-      { t: 'r', x: 12.0, z: 12.6, hx: 2.75, hz: 2.15, rot: -0.2 },
+      { t: 'r', x: -7.6, z: 15.5, hx: 2.75, hz: 2.15, rot: -0.2 },
       { t: 'r', x: -2.4, z: 13.2, hx: 2.65, hz: 2.1, rot: 0.34 },
-      { t: 'r', x: 17.6, z: 11.4, hx: 2.35, hz: 1.95, rot: -0.55 },
+      { t: 'r', x: 18.2, z: 11.6, hx: 1.9, hz: 1.68, rot: -0.15 },
       // 河灯水池与石栏
       { t: 'c', x: 7.2, z: 9.0, r: 2.05 },
       // 古街牌坊立柱
@@ -1273,11 +1274,11 @@ export function buildCloudveil() {
       { t: 'c', x: 14, z: 12, r: 2.05 },
       // 云阙阁台基
       { t: 'c', x: 0, z: -17, r: 5.9 },
+      { t: 'r', x: P.pagoda.x, z: P.pagoda.z + 5.86, hx: 1.31, hz: 1.32, rot: 0 },
       // 天峡钢索两端塔架
       { t: 'c', x: -8.2, z: -1.6, r: 1.8 },
       { t: 'c', x: 7.4, z: -3.4, r: 1.8 },
-      // 码头甲板
-      { t: 'r', x: 22, z: 12.3, hx: 1.55, hz: 3.8, rot: 0.2 },
+      ...dockPosts,
     ],
     env: {
       sunColor: '#ffe0b5', sunIntensity: 2.5, sunDir: [0.48, 0.36, 0.45],

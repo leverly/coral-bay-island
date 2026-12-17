@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { buildWorld } from './islands/coral/buildWorld.js';
 import { createAtmosphere } from './shared/scene/atmosphere.js';
-import { createVisitor } from './shared/player/visitor.js';
+import { createEquipment } from './extreme/equipment.js';
+import { createExperience, awardExperience } from './shared/player/experience.js';
+import { createVisitor, RUN_SPEED } from './shared/player/visitor.js';
 import { coralWalkOptions } from './islands/coral/walkProfile.js';
 import { createIslandInteractables, getVisitorSpawn } from './islands/coral/markers.js';
 import { createInteractables } from './shared/world/interactables.js';
@@ -20,8 +22,6 @@ import {
 } from './shared/game/economy.js';
 import { makeAdmissionRule } from './islands/coral/entrance.js';
 import { createIslandIntro } from './shared/scene/islandIntro.js';
-import { heightAt as coralHeightAt } from './islands/coral/terrain.js';
-import { islandHeightAt } from './shared/world/fields.js';
 import { createPost } from './shared/scene/post.js';
 import { createSettingsUI } from './shared/ui/settingsUI.js';
 import { createCarpetFx } from './shared/game/ambientAudio.js';
@@ -198,10 +198,11 @@ let zoneEnterToken = 0;
 
 const sfx = createSfx();
 const ambient = createCarpetFx();
+let sensitivity = 1;
 const settingsUI = createSettingsUI({
   atmosphere,
   onVolume: (v) => { sfx.setVolume?.(v); ambient.setVolume?.(v); },
-  onSensitivity: (v) => visitor.setLookSensitivity?.(v),
+  onSensitivity: (v) => { sensitivity = v; visitor.setLookSensitivity(v); },
   onQuality: (q) => { qualityLevel = q; applyQuality(); },
   onMusic: (on) => ambient.setMusic?.(on),
 });
@@ -214,7 +215,7 @@ const worldManager = createWorldManager(scene, {
 const extremeHud = createExtremeHud();
 extremeHud.onRetry = () => { if (isExtremeMode(mode)) retryExtreme(); };
 extremeHud.onExit = () => { if (isExtremeMode(mode)) exitExtremeToWalk(); };
-const tunnelRide = createTunnelRide();
+const tunnelRide = createTunnelRide(worldManager.tunnelScenery.curve);
 const extremeRideCache = {};
 function getExtremeRide(key) {
   if (extremeRideCache[key]) return extremeRideCache[key];
@@ -224,8 +225,13 @@ function getExtremeRide(key) {
     zipline: createZiplineRide, highline: createHighlineRide,
     skyglider: createSkygliderRide, maglev: createMaglevRide,
   }[key];
-  extremeRideCache[key] = factory ? factory(data) : null;
-  return extremeRideCache[key];
+  if (!factory) return null;
+  const ride = factory(data);
+  const gear = createEquipment(key);
+  scene.add(gear.rig);
+  ride.attachEquipment(gear);
+  extremeRideCache[key] = ride;
+  return ride;
 }
 const extremeRides = new Proxy({}, { get: (_, k) => getExtremeRide(k) });
 const starMap = createStarMap({
@@ -236,9 +242,7 @@ const starMap = createStarMap({
 // 任一浮层打开时：清空移动/骑乘按键、释放鼠标锁，避免浮层期间角色滑动
 function onOverlayVisibilityChange(open) {
   if (!open) return;
-  visitor.clearKeys();
-  jetRide.clearKeys();
-  if (typeof touchJoy !== 'undefined') { touchJoy.active = false; touchJoy.x = 0; touchJoy.y = 0; touchJoy.running = false; }
+  resetInput();
   if (document.pointerLockElement === canvas || document.pointerLockElement === document.body) document.exitPointerLock?.();
 }
 function syncZoneBadge() {
@@ -367,15 +371,19 @@ const adaptive = {
   acc: 0, frames: 0, cooldown: 0,
 };
 function updateAdaptive(rawDt) {
-  if (!adaptive.enabled || qualityLevel === 'low') return;
+  if (!adaptive.enabled || qualityLevel === 'low' || mode === 'home' || mode === 'loading') return;
   adaptive.acc += rawDt;
   adaptive.frames++;
   adaptive.cooldown -= rawDt;
-  if (adaptive.frames >= 45) {
+  if (adaptive.frames >= 45 || (adaptive.frames >= 8 && adaptive.acc >= 0.8)) {
     const avg = adaptive.acc / adaptive.frames;
     adaptive.acc = 0; adaptive.frames = 0;
     if (adaptive.cooldown <= 0) {
-      if (avg > 1 / 42 && adaptive.current > adaptive.min) {
+      // 在降低像素密度前先省下整场景的第二次几何绘制。恢复时反向操作。
+      if (avg > 1 / 32 && post.gtao.enabled) {
+        post.setGtaoEnabled(false);
+        adaptive.cooldown = 2.5;
+      } else if (avg > 1 / 42 && adaptive.current > adaptive.min) {
         adaptive.current = Math.max(adaptive.min, adaptive.current - 0.15);
         renderer.setPixelRatio(adaptive.current);
         onResize();
@@ -385,6 +393,9 @@ function updateAdaptive(rawDt) {
         renderer.setPixelRatio(adaptive.current);
         onResize();
         adaptive.cooldown = 2.5;
+      } else if (avg < 1 / 58 && !post.gtao.enabled) {
+        post.setGtaoEnabled(true);
+        adaptive.cooldown = 6;
       }
     }
   }
@@ -401,19 +412,21 @@ const ISLAND_SPAWNS = {
   dream: { x: 15.2, z: 11.4, yaw: 1.25 },
   neon: { x: 18.4, z: 6.0, yaw: 1.256 },
 };
-let enterBlend = null;
-let exitBlend = null;
-let coasterNotified = false;
-const rideGoalDone = new Set();
-const RIDE_MODES = new Set(['jetski', 'wheel', 'coaster', 'carousel', 'pendulum', 'ship']);
-const isRideMode = (m) => RIDE_MODES.has(m);
+let cameraBlend = null;
+let experience = null;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const coralRides = { jetski: jetRide, wheel: wheelRide, coaster: coasterRide,
+  carousel: carouselRide, pendulum: pendulumRide, ship: shipRide };
+const isRideMode = (m) => Object.hasOwn(coralRides, m);
+const lookKeys = new Set();
 
 function setCoralVisible(v) {
   for (const o of baseCoralObjects) o.visible = v;
   zoneLoader?.setAllVisible(v);
   const sky = world.sky?.mesh; if (sky) sky.visible = v;
   const water = world.water?.mesh; if (water) water.visible = v;
-  if (worldManager.stations.coral?.marker) worldManager.stations.coral.marker.group.visible = v;
+  worldManager.stations.coral.group.visible = v;
+  worldManager.stations.coral.marker.group.visible = v;
   if (!v) { interact.setVisible(false); interact.inter.update({ x: 1e9, z: 1e9 }); }
 }
 
@@ -425,7 +438,7 @@ function ensureIslandVisible(id) {
     const d = mod?.data;
     if (d) {
       visitor.setIsland(id);
-      visitor.setWorldObstacles(id, [...(d.obstacles || []), ...(d.colliders || [])]);
+      visitor.setWorldObstacles(id, [...(d.obstacles || []), ...(d.colliders || [])], d.walkDecks);
       // 新岛项目圆牌接上交互回调（体验项目 / 极限运动 / 海底隧道站）
       if (mod) {
         for (const m of mod.markers) {
@@ -436,6 +449,7 @@ function ensureIslandVisible(id) {
         }
       }
     }
+    refreshExperienceSigns(id);
     return mod;
   }
   visitor.setIsland('coral');
@@ -465,19 +479,28 @@ function teleportToIslandSpawn(id, spawn = null) {
   visitor.snap(camera);
 }
 
-function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
 function beginBlend(dur) {
-  enterBlend = { t: 0, dur, fromPos: camera.position.clone(), fromQuat: camera.quaternion.clone(), fromFov: camera.fov };
-}
-function beginExitBlend(dur = 0.55) {
-  exitBlend = { t: 0, dur, fromPos: camera.position.clone(), fromQuat: camera.quaternion.clone(), fromFov: camera.fov };
+  canvas.style.opacity = '';
+  cameraBlend = { t: 0, dur, fromPos: camera.position.clone(), fromQuat: camera.quaternion.clone(), fromFov: camera.fov };
 }
 
-/** 开始步行（初始进入 + 骑乘结束返回） */
+// 短距离平滑入座；跨越建筑或高空时淡切，避免镜头快速穿过实物。
+function blendCamera(dt) {
+  const b = cameraBlend;
+  if (!b) return;
+  b.t = Math.min(1, b.t + dt / b.dur);
+  b.cut ??= reducedMotion.matches || b.fromPos.distanceToSquared(camera.position) > 16;
+  const k = b.cut ? Number(b.t >= 0.5) : b.t * b.t * (3 - 2 * b.t);
+  if (b.cut) canvas.style.opacity = Math.abs(2 * b.t - 1).toFixed(3);
+  camera.position.lerp(b.fromPos, 1 - k);
+  camera.quaternion.slerp(b.fromQuat, 1 - k);
+  camera.fov = THREE.MathUtils.lerp(b.fromFov, camera.fov, k);
+  camera.updateProjectionMatrix();
+  if (b.t >= 1) { cameraBlend = null; canvas.style.opacity = ''; }
+}
+
 function enterWalk(spawn = null) {
   if (isRideMode(mode)) endAnyRide(false);
-  rideGoalDone.clear();
-  coasterNotified = false;
   const fromOpening = mode === 'opening' || mode === 'none';
   mode = 'walk';
   document.body.classList.add('mode-walk');
@@ -497,7 +520,7 @@ function enterWalk(spawn = null) {
   if (fromOpening) {
     // 开场镜头最后一帧已与步行视角重合，直接接管，不做混合
     visitor.snap(camera);
-    enterBlend = null;
+    cameraBlend = null; canvas.style.opacity = '';
   } else {
     beginBlend(0.6);
   }
@@ -507,9 +530,6 @@ function enterWalk(spawn = null) {
 /*  登岛开场：全景俯视环绕一周 → 缓慢切入出生点第一人称视角              */
 /* ================================================================== */
 let introContext = null; // { id, spawnLocal, arrived }
-function islandHeightFn(id) {
-  return id === 'coral' ? coralHeightAt : (x, z) => islandHeightAt(id, x, z);
-}
 function startIslandIntro(id, spawnLocal, { arrived = false } = {}) {
   const o = ISLAND_ORIGIN[id] || { x: 0, z: 0 };
   const want = {
@@ -523,7 +543,8 @@ function startIslandIntro(id, spawnLocal, { arrived = false } = {}) {
     z: visitor.visitor.pos.z - o.z,
     yaw: want.yaw, pitch: want.pitch,
   };
-  openingShot.prepare({ islandId: id, origin: o, heightAt: islandHeightFn(id), spawn: sp });
+  const heightAt = (x, z) => visitor.groundAt(o.x + x, o.z + z);
+  openingShot.prepare({ islandId: id, origin: o, heightAt, spawn: sp });
   introContext = { id, spawnLocal: sp, arrived };
   mode = 'opening';
   visitor.setActive(false);
@@ -542,8 +563,6 @@ function currentIslandIntro() { return openingShot; }
 /** 主题岛开场结束：平滑接管为步行 */
 function enterNewIslandWalk(id, spawnLocal = null) {
   const sp = spawnLocal || ISLAND_SPAWNS[id] || { x: 0, z: 0, yaw: 0 };
-  rideGoalDone.clear();
-  coasterNotified = false;
   mode = 'walk';
   document.body.classList.add('mode-walk');
   document.body.classList.remove('mode-riding');
@@ -575,17 +594,13 @@ function finishIslandIntro() {
 }
 
 function endAnyRide(resetRace = true) {
-  if (jetRide.state.active) {
-    jetRide.stop();
-    if (resetRace) race.endPlayerRide();
+  for (const [key, ride] of Object.entries(coralRides)) {
+    if (!ride.state.active) continue;
+    ride.stop();
+    if (key === 'jetski' && resetRace) race.endPlayerRide();
   }
-  if (wheelRide.state.active) wheelRide.stop();
-  if (coasterRide.state.active) coasterRide.stop();
-  if (carouselRide.state.active) carouselRide.stop();
-  if (pendulumRide.state.active) pendulumRide.stop();
-  if (shipRide.state.active) shipRide.stop();
-  for (const k of EXTREME_MODES) {
-    if (extremeRides[k]?.state.active) { extremeRides[k].stop(); extremeHud.hide(); }
+  for (const ride of Object.values(extremeRideCache)) {
+    if (ride.state.active) { ride.stop(); extremeHud.hide(); }
   }
   if (tunnelRide.state.active) tunnelRide.stop();
   speedFx.setState(0, false);
@@ -606,7 +621,7 @@ function buyTicket() {
   G.ticket = true;
   gameState.save();
   sfx.ticket();
-  sfx.gate();
+  sfx.turnstile();
   refreshEntryState(false);
   refreshRideSubtitles();
   pointsHud.pulseGain();
@@ -632,69 +647,26 @@ function chargeRide(kind, costOverride = null) {
 
 function startRide(kind) {
   if (mode !== 'walk') return;
-  if (!chargeRide(kind)) return;
-  rideGoalDone.delete(kind);
-  coasterNotified = false;
+  if (currentIsland !== 'coral' || !isRideMode(kind) || !chargeRide(kind)) return;
+  resetInput();
   sfx.click();
   visitor.setActive(false);
-  if (document.pointerLockElement === canvas || document.pointerLockElement === document.body) document.exitPointerLock?.();
-  if (kind === 'jetski') {
-    mode = 'jetski';
-    race.beginPlayerRide();
-    jetRide.start(() => {});
-  } else if (kind === 'wheel') {
-    mode = 'wheel';
-    wheelRide.start(() => {});
-  } else if (kind === 'coaster') {
-    mode = 'coaster';
-    coasterRide.start(() => {});
-  } else if (kind === 'carousel') {
-    mode = 'carousel';
-    carouselRide.start(() => {});
-  } else if (kind === 'pendulum') {
-    mode = 'pendulum';
-    pendulumRide.start(() => {});
-  } else if (kind === 'ship') {
-    mode = 'ship';
-    shipRide.start(() => {});
-  }
-  document.body.classList.remove('mode-walk');
-  document.body.classList.add('mode-riding');
+  mode = kind;
+  if (kind === 'jetski') race.beginPlayerRide();
+  coralRides[kind].start();
+  document.body.classList.replace('mode-walk', 'mode-riding');
+  interact.setVisible(false);
   if (interact.inter.getActive()) interact.inter.update({ x: 1e9, z: 1e9 });
   beginBlend(0.85);
 }
 
 function exitRideToWalk() {
-  if (mode === 'walk') return;
-  const prev = mode;
-  rideGoalDone.delete(prev);
-  coasterNotified = false;
-  let spawn = null;
-  if (prev === 'jetski') spawn = { x: 8.9, z: 30.0, yaw: 0.35 };
-  else if (prev === 'wheel') spawn = { x: -17.4, z: 8.0, yaw: -1.54 };
-  else if (prev === 'coaster') spawn = { x: 8.4, z: 0.8, yaw: 2.35 };
-  else if (prev === 'carousel') spawn = { x: -8.9, z: -12.0, yaw: 0.9 };
-  else if (prev === 'pendulum') spawn = { x: 1.1, z: -14.5, yaw: 0.1 };
-  else if (prev === 'ship') spawn = { x: 4.9, z: -18.4, yaw: 0.05 };
+  if (!isRideMode(mode)) return;
+  resetInput();
   endAnyRide(true);
-  mode = 'walk';
-  document.body.classList.add('mode-walk');
-  document.body.classList.remove('mode-riding');
-  visitor.teleport(spawn.x, spawn.z, spawn.yaw, 0);
-  visitor.setActive(true);
+  returnToIsland();
   interact.setVisible(true);
   interact.inter.update(visitor.visitor.pos);
-  camera.fov = 62;
-  camera.updateProjectionMatrix();
-  beginExitBlend(0.55);
-}
-
-/** 一轮设施体验完成：自动返回步行 */
-function finishRide(rideId) {
-  if (rideGoalDone.has(rideId)) return;
-  rideGoalDone.add(rideId);
-  exitRideToWalk();
-  completeRide(rideId);
 }
 
 function startExtreme(key) {
@@ -706,23 +678,29 @@ function startExtreme(key) {
   const ride = extremeRides[key];
   if (!ride) return;
   if (!chargeRide(key, cfg.cost)) return;
+  resetInput();
   visitor.setActive(false);
-  if (document.pointerLockElement === canvas || document.pointerLockElement === document.body) document.exitPointerLock?.();
   mode = key;
   document.body.classList.remove('mode-walk');
   document.body.classList.add('mode-riding');
   interact.setVisible(false);
   extremeHud.hideCard();
+  const hint = touchJoy.reset ? {
+    zipline: '左右摆荡穿环 · 终点前下拉摇杆制动',
+    highline: '左右轻推摇杆，对抗横风保持平衡',
+    skyglider: '上下升降 · 左右横滚 · 按住冲刺穿环',
+    maglev: '左右走线 · 上推加速 · 下拉制动散热',
+  }[key] : EXTREME_HINTS[key];
   extremeHud.configure({
     title: cfg.name, en: key.toUpperCase(),
-    hint: EXTREME_HINTS[key] || '',
+    hint,
     extraLabel: EXTREME_META[key].extraLabel,
     m1Label: EXTREME_META[key].m1Label, m2Label: EXTREME_META[key].m2Label,
     m2Cool: EXTREME_META[key].m2Cool !== false,
   });
   ride.start(() => {
     extremeHud.hideCard();
-    if (EXTREME_HINTS[key]) extremeHud.showToast(EXTREME_HINTS[key], 3200);
+    if (!touchJoy.reset) extremeHud.showToast(hint, 3200);
   });
   beginBlend(0.85);
   sfx.click();
@@ -742,37 +720,51 @@ const EXTREME_META = {
 };
 
 function retryExtreme() {
-  if (!isExtremeMode(mode)) return;
+  if (!isExtremeMode(mode) || !extremeRides[mode].state.finishedShown) return;
   const key = mode;
   const cfg = SPORT_BY_KEY[key];
   if (!chargeRide(key, cfg.cost)) return;
   extremeHud.hideCard();
+  resetInput();
   extremeRides[key].retry();
+  beginBlend(0.55);
 }
 
 function exitExtremeToWalk() {
   if (!isExtremeMode(mode)) return;
   const key = mode;
-  const cfg = SPORT_BY_KEY[key];
-  const mod = worldManager.getIsland(cfg.islandId)?.data;
-  const p = (mod?.projects || []).find((x) => x.key === key);
+  resetInput();
   extremeRides[key].stop();
   extremeHud.hide();
+  returnToIsland();
+}
+
+// 游客在乘坐期间仍会移动。下车前重新取样，分区边界两侧的游客都要避让。
+function syncCrowdCollisions() {
+  const wp = visitor.visitor.pos;
+  const nearby = [];
+  for (const rec of zoneLoader.records()) {
+    for (const person of rec.crowd?.userData.people || []) {
+      if (Math.abs(person.x - wp.x) < 4 && Math.abs(person.z - wp.z) < 4) {
+        nearby.push({ t: 'c', x: person.x, z: person.z, r: 0.26 * person.scale });
+      }
+    }
+  }
+  visitor.setDynamicColliders(nearby);
+}
+
+// 优先返回原有站位，若被占用则由 teleport 在附近寻找合法落点。
+function returnToIsland() {
   mode = 'walk';
-  document.body.classList.add('mode-walk');
-  document.body.classList.remove('mode-riding');
-  const o = ISLAND_ORIGIN[cfg.islandId];
-  const sx = (p?.x ?? 0) + 1.8, sz = (p?.z ?? 0) + 2.2;
-  const yaw = Math.atan2(-(0), -(1));
-  visitor.setIsland(cfg.islandId);
-  visitor.teleport(o.x + sx, o.z + sz, yaw, 0);
+  document.body.classList.replace('mode-riding', 'mode-walk');
+  if (currentIsland === 'coral') syncCrowdCollisions();
+  const { pos, yaw, pitch } = visitor.visitor;
+  visitor.teleport(pos.x, pos.z, yaw, pitch);
   visitor.setActive(true);
-  interact.setVisible(false);
-  const islandInter = worldManager.getInteractables(cfg.islandId);
-  if (islandInter) islandInter.update({ x: 1e9, z: 1e9 });
+  beginBlend(0.55);
+  visitor.snap(camera);
   camera.fov = 62;
   camera.updateProjectionMatrix();
-  beginExitBlend(0.55);
 }
 
 function recordExtremeResult(key, result) {
@@ -792,25 +784,48 @@ function recordExtremeResult(key, result) {
   pointsHud.set(G.points, G.ticket);
 }
 
-function doExperience(project, key) {
-  const W = G.world || (G.world = { projects: {}, records: {}, visited: { coral: true }, zones: {}, current: 'coral' });
-  const first = !W.projects[project.key];
-  if (!first) {
-    sfx.click();
-    settingsUI.showToast(`${project.name} · 已体验过`, 1800);
-    extremeHud.showToast(`${project.icon} ${project.name}`, 1800);
-    return;
+function startExperience(project) {
+  const factory = worldManager.getIsland(currentIsland)?.data.experiences?.[project.key];
+  if (!factory || project.islandId !== currentIsland || mode !== 'walk') return;
+  resetInput();
+  experience = createExperience(currentIsland, project, factory, sfx.experience);
+  visitor.setActive(false);
+  mode = 'experience';
+  document.body.classList.replace('mode-walk', 'mode-riding');
+  const touch = !!touchJoy.reset;
+  const action = project.key === 'dream_moon' ? (touch ? '滑动环视' : '鼠标 / 方向键')
+    : project.key === 'dream_balloon' || project.key === 'neon_tower' ? (touch ? '摇杆上下' : 'W / S')
+    : touch ? '互动' : 'E';
+  settingsUI.showToast(`${action} · ${experience.hint}`, 4200);
+  beginBlend(0.65);
+}
+
+function endExperience(completed) {
+  if (!experience) return;
+  resetInput();
+  const { project } = experience;
+  experience.stop();
+  experience = null;
+  settingsUI.showToast('', 0);
+  if (completed && awardExperience(G, project)) {
+    gameState.save();
+    pointsHud.set(G.points, G.ticket);
+    pointsHud.pulseGain();
+    sfx.reward();
+    starMap.refresh();
+    refreshExperienceSigns(currentIsland);
   }
-  W.projects[project.key] = true;
-  const reward = project.reward || 20;
-  G.points += reward;
-  gameState.save();
-  pointsHud.set(G.points, G.ticket);
-  pointsHud.pulseGain();
-  sfx.reward?.() || sfx.pickup?.();
-  settingsUI.showToast(`${project.icon} ${project.name} · +${reward} 点`, 2600);
-  extremeHud.floatText?.(`+${reward}`, '#ffe6a8');
-  starMap.refresh();
+  returnToIsland();
+}
+
+function refreshExperienceSigns(id) {
+  for (const marker of worldManager.getIsland(id)?.markers || []) {
+    const p = marker.project;
+    if (p?.type === 'experience' && G.world.projects[p.key] && !marker.completed) {
+      marker.completed = true;
+      marker.setSign({ title: p.name, sub: '已完成 · 按 E 再次体验', icon: p.icon });
+    }
+  }
 }
 
 /* ---- 跳岛：从海底隧道站打开星图后选择目标岛 ---- */
@@ -836,7 +851,7 @@ async function travelToIsland(targetId) {
     zoneUI.setProgress(1);
     await zoneUI.end({ holdMs: 120 });
     zoneNav.loading = false;
-    if (!ISLAND_BY_ID[targetId] || targetId === currentIsland) {
+    if (!isIslandLoaded(targetId) || targetId === currentIsland) {
       travelLock = false;
       if (mode === 'walk') visitor.setActive(true);
       return;
@@ -845,7 +860,7 @@ async function travelToIsland(targetId) {
   interact.setVisible(false);
   settingsUI.showToast('海底隧道 · 潜航中…', 2200);
   tunnelRide.start({
-    from: currentIsland, to: targetId, duration: 2.4,
+    from: currentIsland, to: targetId, duration: 4.2,
     onEnter: () => {
       mode = 'tunnel';
       document.body.classList.remove('mode-walk');
@@ -855,9 +870,7 @@ async function travelToIsland(targetId) {
       if (currentIsland === 'coral') setCoralVisible(false);
       else worldManager.islands[currentIsland]?.root && (worldManager.islands[currentIsland].root.visible = false);
       worldManager.tunnelScenery.group.visible = true;
-      // 目标岛已在启动时构建完成，这里同步步行状态
-      ensureIslandVisible(targetId);
-      applyIslandEnv(targetId);
+      resetInput();
     },
     onDone: () => {
       worldManager.tunnelScenery.group.visible = false;
@@ -900,10 +913,8 @@ async function travelToIsland(targetId) {
       starMap.refresh();
     },
   });
-  mode = 'tunnel';
-  document.body.classList.remove('mode-walk');
-  document.body.classList.add('mode-riding');
   beginBlend(0.6);
+  cameraBlend.cut = true;
 }
 
 /* ---- 首页选岛与按需加载 ---- */
@@ -1046,7 +1057,7 @@ function onMarkerAction(key, action) {
   } else if (SPORT_BY_KEY[key]) {
     startExtreme(key);
   } else if (PROJECT_BY_KEY[key] && PROJECT_BY_KEY[key].type === 'experience') {
-    doExperience(PROJECT_BY_KEY[key], action === 'wish' ? 'wish' : key);
+    startExperience(PROJECT_BY_KEY[key]);
   } else if (key === 'jetski' || key === 'wheel' || key === 'coaster' || key === 'carousel' || key === 'pendulum' || key === 'ship') {
     startRide(key);
   } else if (action === 'wish') {
@@ -1170,9 +1181,16 @@ const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown
 
 window.addEventListener('keydown', (e) => {
   if (mode === 'home' || mode === 'loading') return;
+  if (e.repeat && ['KeyR', 'KeyT', 'KeyP', 'KeyE', 'Enter'].includes(e.code)) return;
   if (zoneNav?.loading) { e.preventDefault(); return; }
   if (e.code === 'KeyP') {
+    if (starMap.isOpen()) return;
     settingsUI.toggle();
+    onOverlayVisibilityChange(settingsUI.isOpen());
+    return;
+  }
+  if (settingsUI.isOpen()) {
+    if (e.code === 'Escape') settingsUI.close();
     return;
   }
   if (e.code === 'KeyT' && mode !== 'opening') {
@@ -1185,7 +1203,7 @@ window.addEventListener('keydown', (e) => {
     openingShot.skip();
     return;
   }
-  if (e.code === 'KeyM') {
+  if (e.code === 'KeyM' && mode === 'walk' && !e.repeat) {
     e.preventDefault();
     if (starMap.isOpen()) starMap.close();
     else starMap.open();
@@ -1199,17 +1217,29 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyR') {
+    if (experience) { endExperience(false); return; }
     if (isRideMode(mode)) exitRideToWalk();
     else if (isExtremeMode(mode)) exitExtremeToWalk();
     return;
   }
   if (e.code === 'KeyE' || e.code === 'Enter') {
+    if (experience) { experience.act(); return; }
     if (mode === 'walk') {
       if (currentIsland !== 'coral') {
         const islandInter = worldManager.getInteractables(currentIsland);
         if (islandInter?.getActive()) { islandInter.activate(); return; }
       } else if (interact.inter.getActive()) { interact.inter.activate(); return; }
     }
+  }
+  if (isRideMode(mode) && mode !== 'jetski' && e.code.startsWith('Arrow')) {
+    e.preventDefault();
+    lookKeys.add(e.code);
+    return;
+  }
+  if (experience && WALK_KEYS.has(e.code)) {
+    e.preventDefault();
+    experience.setKey(e.code, true);
+    return;
   }
   if (e.code === 'Space' && mode === 'walk') {
     e.preventDefault();
@@ -1236,26 +1266,34 @@ window.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('keyup', (e) => {
+  lookKeys.delete(e.code);
+  experience?.setKey(e.code, false);
   if (mode === 'walk') visitor.setKey(e.code, false);
   if (mode === 'jetski') jetRide.setKey(e.code, false);
   if (isExtremeMode(mode)) extremeRides[mode].setKey(e.code, false);
 });
-window.addEventListener('blur', () => {
+function resetInput() {
   visitor.clearKeys();
   jetRide.clearKeys();
-  for (const k of EXTREME_MODES) extremeRides[k]?.clearKeys();
-});
+  experience?.clearKeys();
+  for (const ride of Object.values(extremeRideCache)) ride.clearKeys();
+  lookKeys.clear();
+  lookPointer = null;
+  touchJoy.reset?.();
+}
+window.addEventListener('blur', resetInput);
 
-let dragging = false, lastX = 0, lastY = 0;
-function firstPersonActive() { return mode === 'walk' || isRideMode(mode) || isExtremeMode(mode) || mode === 'tunnel'; }
+let lookPointer = null, lastX = 0, lastY = 0;
+function firstPersonActive() {
+  if (settingsUI.isOpen() || starMap.isOpen() || zoneNav.loading) return false;
+  if (isExtremeMode(mode)) return !extremeRideCache[mode]?.state.finishedShown;
+  return mode === 'walk' || isRideMode(mode) || mode === 'experience' || mode === 'tunnel';
+}
 function applyLook(dx, dy) {
+  if (mode !== 'walk') { dx *= sensitivity; dy *= sensitivity; }
+  if (experience) { experience.addLook(dx, dy); return; }
   if (mode === 'walk') visitor.addLook(dx, dy);
-  else if (mode === 'jetski') jetRide.addLook(dx, dy);
-  else if (mode === 'wheel') wheelRide.addLook(dx, dy);
-  else if (mode === 'coaster') coasterRide.addLook(dx, dy);
-  else if (mode === 'carousel') carouselRide.addLook(dx, dy);
-  else if (mode === 'pendulum') pendulumRide.addLook(dx, dy);
-  else if (mode === 'ship') shipRide.addLook(dx, dy);
+  else if (isRideMode(mode)) coralRides[mode].addLook(dx, dy);
   else if (isExtremeMode(mode)) extremeRides[mode].addLook(dx, dy);
   else if (mode === 'tunnel') tunnelRide.addLook(dx, dy);
 }
@@ -1272,23 +1310,25 @@ canvas.addEventListener('pointerdown', (e) => {
       if (pl && typeof pl.catch === 'function') pl.catch(() => {});
     } catch { /* ignore */ }
   }
-  dragging = true;
+  if (lookPointer !== null) return;
+  lookPointer = e.pointerId;
+  if (e.pointerType !== 'mouse') canvas.setPointerCapture(e.pointerId);
   lastX = e.clientX; lastY = e.clientY;
 }, { capture: true });
 
 window.addEventListener('pointermove', (e) => {
-  if (!firstPersonActive() || !dragging) return;
+  if (!firstPersonActive() || e.pointerId !== lookPointer) return;
   if (document.pointerLockElement === canvas) return;
   const dx = e.clientX - lastX, dy = e.clientY - lastY;
   lastX = e.clientX; lastY = e.clientY;
   applyLook(dx, dy);
 });
-window.addEventListener('pointerup', () => {
-  dragging = false;
-});
-window.addEventListener('pointercancel', () => {
-  dragging = false;
-});
+function endLook(e) {
+  if (e.pointerId === lookPointer) lookPointer = null;
+}
+window.addEventListener('pointerup', endLook);
+window.addEventListener('pointercancel', endLook);
+canvas.addEventListener('lostpointercapture', endLook);
 document.addEventListener('mousemove', (e) => {
   if (!firstPersonActive()) return;
   if (document.pointerLockElement === canvas) applyLook(e.movementX, e.movementY);
@@ -1322,10 +1362,13 @@ function setupTouchUI() {
     const k = len > maxR ? maxR / len : 1;
     dx *= k; dy *= k;
     knob.style.transform = `translate(${dx}px, ${dy}px)`;
-    touchJoy.x = dx / maxR;
-    touchJoy.y = -dy / maxR;
+    const strength = Math.max(0, (Math.min(len, maxR) - 5) / (maxR - 5));
+    const scale = strength / Math.max(1, Math.min(len, maxR));
+    touchJoy.x = dx * scale;
+    touchJoy.y = -dy * scale;
   };
   joy.addEventListener('pointerdown', (e) => {
+    if (!firstPersonActive() || touchJoy.active) return;
     touchJoy.pointerId = e.pointerId;
     touchJoy.active = true;
     joy.setPointerCapture(e.pointerId);
@@ -1346,10 +1389,12 @@ function setupTouchUI() {
   };
   joy.addEventListener('pointerup', endJoy);
   joy.addEventListener('pointercancel', endJoy);
+  joy.addEventListener('lostpointercapture', endJoy);
 
   document.getElementById('touch-act')?.addEventListener('click', () => {
     if (mode === 'home' || mode === 'loading') return;
-    if (zoneNav.loading) return;
+    if (zoneNav.loading || settingsUI.isOpen() || starMap.isOpen()) return;
+    if (experience) { experience.act(); return; }
     if (mode === 'opening') {
       openingShot.skip();
     } else if (mode === 'walk') {
@@ -1365,9 +1410,40 @@ function setupTouchUI() {
     }
   });
   const runBtn = document.getElementById('touch-run');
-  runBtn?.addEventListener('pointerdown', () => { touchJoy.running = true; runBtn.classList.add('is-on'); });
-  runBtn?.addEventListener('pointerup', () => { touchJoy.running = false; runBtn.classList.remove('is-on'); });
-  runBtn?.addEventListener('pointercancel', () => { touchJoy.running = false; runBtn.classList.remove('is-on'); });
+  const actBtn = document.getElementById('touch-act');
+  let previousMode;
+  touchJoy.sync = () => {
+    if (mode === previousMode) return;
+    previousMode = mode;
+    const ride = isRideMode(mode) || isExtremeMode(mode);
+    ui.hidden = !ride && mode !== 'walk' && !experience;
+    actBtn.textContent = ride ? '返回' : '互动';
+    runBtn.textContent = experience ? '返回' : ride ? '冲刺' : '奔跑';
+    runBtn.hidden = ride && !['jetski', 'skyglider', 'maglev'].includes(mode);
+    joy.hidden = isRideMode(mode) && mode !== 'jetski';
+  };
+  touchJoy.sync();
+  let runPointer = null;
+  runBtn.addEventListener('pointerdown', (e) => {
+    if (!firstPersonActive() || runPointer !== null) return;
+    if (experience) { endExperience(false); return; }
+    runPointer = e.pointerId;
+    runBtn.setPointerCapture(runPointer);
+    touchJoy.running = true;
+    runBtn.classList.add('is-on');
+  });
+  function endRun(e) {
+    if (e.pointerId !== runPointer) return;
+    runPointer = null;
+    touchJoy.running = false;
+    runBtn.classList.remove('is-on');
+  }
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) runBtn.addEventListener(type, endRun);
+  touchJoy.reset = () => {
+    endJoy({ pointerId: touchJoy.pointerId });
+    endRun({ pointerId: runPointer });
+    touchJoy.wasActive = false;
+  };
 }
 
 /* ================================================================== */
@@ -1436,24 +1512,18 @@ function markLocalZone(islandId, localPos) {
 }
 
 function updateExtremeHud(key, sim, ride) {
-  const meta = EXTREME_META[key];
-  const prog = key === 'highline' ? sim.s
-    : key === 'maglev' ? (sim.lap * sim.LENGTH + sim.s)
-    : sim.s;
-  const total = key === 'highline' ? 64 : key === 'maglev' ? sim.LENGTH * 2 : key === 'zipline' ? 152 : 360;
+  const prog = sim.s;
   const score = sim.score || 0;
   const time = sim.time || 0;
   if (key === 'zipline') {
-    extremeHud.update({ score, time, extra: Math.round(prog), m1: sim.speed / 34, m1Text: `${Math.round(sim.speed * 3.6 * 1.25)}km/h`, m2: Math.min(1, sim.combo / 6), m2Text: `x${sim.combo}` });
+    extremeHud.update({ score, time, extra: Math.round(prog), m1: sim.speed / 34, m1Text: `${Math.round(sim.speed * 3.6)}km/h`, m2: Math.min(1, sim.combo / 6), m2Text: `x${sim.combo}` });
   } else if (key === 'highline') {
     extremeHud.update({ score, time, extra: prog.toFixed(1), m1: 1 - Math.abs(sim.tilt) / 0.36, m1Text: `${Math.round((1 - Math.abs(sim.tilt) / 0.36) * 100)}%`, m2: (sim.wind + 1) / 2, m2Text: `${sim.wind > 0 ? '→' : '←'} ${Math.abs(sim.wind).toFixed(2)}` });
   } else if (key === 'skyglider') {
     extremeHud.update({ score, time, extra: Math.round(prog), m1: sim.energy, m1Text: `${Math.round(sim.energy * 100)}%`, m2: Math.min(1, sim.combo / 6), m2Text: `x${sim.combo}` });
   } else if (key === 'maglev') {
-    extremeHud.update({ score, time, extra: `${sim.lap}/2`, m1: sim.heat, m1Text: `${Math.round(sim.heat * 100)}%`, m2: Math.min(1, sim.speed / 66), m2Text: `${Math.round(sim.speed * 3.6 * 1.85)}km/h` });
+    extremeHud.update({ score, time, extra: `${Math.min(ride.world.LAPS, sim.lap + 1)}/${ride.world.LAPS}`, m1: sim.heat, m1Text: `${Math.round(sim.heat * 100)}%`, m2: Math.min(1, sim.speed / 66), m2Text: `${Math.round(sim.speed * 3.6)}km/h` });
   }
-  void total;
-  void meta;
 }
 
 function showExtremeResult(key, result) {
@@ -1471,8 +1541,9 @@ function showExtremeResult(key, result) {
   } else if (key === 'skyglider') {
     rows.push(['得分', `${Math.round(result.score)}`], ['穿环', `${result.ringsHit}/${result.ringsTotal}`], ['机体', `${result.hull}/3`], ['最佳连击', `x${result.maxCombo}`]);
   } else if (key === 'maglev') {
-    rows.push(['总用时', `${result.time.toFixed(2)}s`], ['最快单圈', result.bestLap != null ? `${result.bestLap.toFixed(2)}s` : '—'], ['加速带', `${result.padsHit}/5`], ['极速', `${result.speedKmh} km/h`]);
+    rows.push(['总用时', `${result.time.toFixed(2)}s`], ['最快单圈', result.bestLap != null ? `${result.bestLap.toFixed(2)}s` : '—'], ['加速带', `${result.padsHit}/${extremeRides[key].world.boostPads.length * extremeRides[key].world.LAPS}`], ['极速', `${result.speedKmh} km/h`]);
   }
+  onOverlayVisibilityChange(true);
   extremeHud.showCard({ ...result, rows }, Math.round(best), result.success ? `${cfg.name} · 挑战成功` : `${cfg.name} · 挑战失败`, configSubTitle(key));
   if (result.success) sfx.fanfare?.(); else sfx.crash?.();
   pointsHud.set(G.points, G.ticket);
@@ -1491,7 +1562,8 @@ function configSubTitle(key) {
 }
 
 function frame(dt) {
-  if (contextLost) return;
+  touchJoy.sync?.();
+  if (contextLost || settingsUI.isOpen()) return;
   elapsed += dt;
 
   if (mode === 'home' || mode === 'loading') {
@@ -1499,9 +1571,13 @@ function frame(dt) {
     return;
   }
 
+  if (mode !== 'tunnel') {
+    if (currentIsland === 'coral') {
+      for (const fn of world.updatables) fn(elapsed, dt);
+    }
+    if (mode !== 'walk') worldManager.update(elapsed, dt, currentIsland, null);
+  }
   if (mode === 'opening') {
-    for (const fn of world.updatables) fn(elapsed, dt);
-    if (currentIsland !== 'coral') worldManager.update(elapsed, dt, currentIsland, null);
     // 登岛开场：全景俯视环绕一周 → 缓慢切入出生点（用未截断的真实帧间隔保证低帧率下也按真实时长完成）
     const finished = openingShot.update(Math.max(dt, lastRawDt), camera);
     atmosphere.update(dt, elapsed);
@@ -1513,11 +1589,11 @@ function frame(dt) {
     return;
   }
 
-  if (mode !== 'walk') crowdHub.userData.setActive(false);
-  for (const fn of world.updatables) fn(elapsed, dt);
-
-  if (mode === 'jetski') {
-    if (touchJoy.active) {
+  if (currentIsland === 'coral' && mode !== 'walk') crowdHub.userData.setActive(false);
+  if (experience) {
+    if (experience.update(dt, camera, touchJoy)) endExperience(true);
+  } else if (mode === 'jetski') {
+    if (touchJoy.active || touchJoy.running) {
       const steer = touchJoy.x < -0.25 ? -1 : touchJoy.x > 0.25 ? 1 : 0;
       const drive = touchJoy.y > 0.3 ? 1 : touchJoy.y < -0.3 ? -1 : 0;
       jetRide.keys.left = steer < 0;
@@ -1537,7 +1613,7 @@ function frame(dt) {
       const rs = jetRide.state;
       const speedAbs = Math.abs(rs.speed);
       // 表速换算（36 m/s ≈ 160 km/h 表速，氮气 48 m/s ≈ 215 km/h）
-      const kmh = Math.round(speedAbs * 3.6 * 1.25);
+      const kmh = Math.round(speedAbs * 3.6);
       const info = race.syncPlayerRide(
         rs.u, rs.lane, speedAbs / 36, kmh, rs.lapsDone,
       );
@@ -1555,47 +1631,34 @@ function frame(dt) {
         if (prevBest === null || race.state.playerTime < prevBest) G.bestRace = race.state.playerTime;
         if (prevPlace === null || race.state.playerPlace < prevPlace) G.bestPlace = race.state.playerPlace;
         gameState.save();
-        rideGoalDone.add('jetski');
-        exitRideToWalk();
         completeRide('jetski');
         if (G.bestPlace !== null && race.state.playerPlace < (prevPlace ?? 99)) { G.points += 40; gameState.save(); pointsHud.set(G.points, G.ticket); }
         else if (prevBest !== null && race.state.playerTime < prevBest) { G.points += 30; gameState.save(); pointsHud.set(G.points, G.ticket); }
+        exitRideToWalk();
       }
     }
-  } else if (mode === 'wheel') {
-    wheelRide.update(dt, elapsed, camera);
-    race.update(elapsed, dt);
-    if (wheelRide.state.phase === 'riding' && wheelRide.state.finished) finishRide('wheel');
-  } else if (mode === 'coaster') {
-    coasterRide.update(dt, elapsed, camera);
-    race.update(elapsed, dt);
-    if (coasterRide.state.phase === 'riding' && coasterRide.state.finished && !coasterNotified) {
-      coasterNotified = true;
-      finishRide('coaster');
+  } else if (isRideMode(mode)) {
+    const ride = coralRides[mode];
+    if (lookKeys.size) {
+      ride.addLook((lookKeys.has('ArrowRight') - lookKeys.has('ArrowLeft')) * dt * 550,
+        (lookKeys.has('ArrowDown') - lookKeys.has('ArrowUp')) * dt * 480);
     }
-  } else if (mode === 'carousel') {
-    carouselRide.update(dt, elapsed, camera);
+    ride.update(dt, elapsed, camera);
     race.update(elapsed, dt);
-    if (carouselRide.state.phase === 'riding' && carouselRide.state.finished) finishRide('carousel');
-  } else if (mode === 'pendulum') {
-    pendulumRide.update(dt, elapsed, camera);
-    race.update(elapsed, dt);
-    if (pendulumRide.state.phase === 'riding' && pendulumRide.state.finished) finishRide('pendulum');
-  } else if (mode === 'ship') {
-    shipRide.update(dt, elapsed, camera);
-    race.update(elapsed, dt);
-    if (shipRide.state.phase === 'riding' && shipRide.state.finished) finishRide('ship');
+    if (ride.state.finished) {
+      completeRide(mode);
+      exitRideToWalk();
+    }
   } else if (isExtremeMode(mode)) {
     const key = mode;
     const ride = extremeRides[key];
-    if (touchJoy.active) {
+    if (touchJoy.active || touchJoy.running) {
       const steer = touchJoy.x < -0.25 ? -1 : touchJoy.x > 0.25 ? 1 : 0;
       const lift = touchJoy.y > 0.3 ? 1 : touchJoy.y < -0.3 ? -1 : 0;
       ride.keys.left = steer < 0; ride.keys.right = steer > 0;
       ride.keys.up = lift > 0 || (key === 'maglev' && touchJoy.running);
-      ride.keys.down = lift < 0 && key !== 'maglev';
-      if (key === 'maglev' && touchJoy.y < -0.4) ride.keys.down = true;
-      if (touchJoy.running) ride.keys.boost = true;
+      ride.keys.down = lift < 0;
+      ride.keys.boost = touchJoy.running;
       touchJoy.wasActive = true;
     } else if (touchJoy.wasActive) {
       ride.clearKeys();
@@ -1633,17 +1696,17 @@ function frame(dt) {
         if (zid !== currentZoneId) enterZone(zid);
       }
     }
-    race.update(elapsed, dt);
+    if (currentIsland === 'coral') race.update(elapsed, dt);
     if (starMap.isOpen() || zoneNav.loading) {
       visitor.setAnalog(0, 0);
     } else if (touchJoy.active) {
-      visitor.setAnalog(touchJoy.x, touchJoy.y);
-      visitor.visitor.running = touchJoy.running;
+      visitor.setAnalog(touchJoy.x, touchJoy.y, touchJoy.running);
       touchJoy.wasActive = true;
     } else if (touchJoy.wasActive) {
       visitor.setAnalog(0, 0);
       touchJoy.wasActive = false;
     }
+    if (currentIsland === 'coral') syncCrowdCollisions();
     visitor.update(dt, elapsed);
     worldManager.update(elapsed, dt, currentIsland, visitor.visitor.pos);
     if (currentIsland === 'coral') {
@@ -1661,22 +1724,8 @@ function frame(dt) {
         && Math.hypot(visitor.visitor.pos.x - LAYOUT.lighthouse.x, visitor.visitor.pos.z - LAYOUT.lighthouse.z) < 6.2) {
         G.visits = { ...(G.visits || {}), lighthouse: true };
         gameState.save();
-            }
-      crowdHub.userData.setPlayer(visitor.visitor.pos.x, visitor.visitor.pos.y, visitor.visitor.pos.z, true);
-      // 当前区域 NPC 动态碰撞：玩家不能从游客身体里穿过
-      {
-        const wp = visitor.visitor.pos;
-        const recZ = zoneLoader.get(currentZoneId);
-        const dyn = [];
-        if (recZ?.crowd) {
-          for (const person of recZ.crowd.userData.people || []) {
-            if (Math.abs(person.x - wp.x) < 4 && Math.abs(person.z - wp.z) < 4) {
-              dyn.push({ t: 'c', x: person.x, z: person.z, r: 0.26 * (person.scale || 1) });
-            }
-          }
-        }
-        visitor.setDynamicColliders?.(dyn);
       }
+      crowdHub.userData.setPlayer(visitor.visitor.pos.x, visitor.visitor.pos.y, visitor.visitor.pos.z, true);
       collectibles.update(dt, elapsed, visitor.visitor.pos);
     } else {
       visitor.setDynamicColliders?.([]);
@@ -1687,20 +1736,7 @@ function frame(dt) {
     }
   }
 
-  if (enterBlend) {
-    enterBlend.t += dt / enterBlend.dur;
-    const k = easeOutCubic(Math.min(1, enterBlend.t));
-    camera.position.lerp(enterBlend.fromPos, 1 - k);
-    camera.quaternion.slerp(enterBlend.fromQuat, 1 - k);
-    if (enterBlend.t >= 1) enterBlend = null;
-  }
-  if (exitBlend) {
-    exitBlend.t += dt / exitBlend.dur;
-    const k = easeOutCubic(Math.min(1, exitBlend.t));
-    camera.position.lerp(exitBlend.fromPos, 1 - k);
-    camera.quaternion.slerp(exitBlend.fromQuat, 1 - k);
-    if (exitBlend.t >= 1) exitBlend = null;
-  }
+  blendCamera(dt);
 
   atmosphere.update(dt, elapsed);
   // 阴影节流：每 2 帧刷新一次（动态设施仍平滑；时段切换时强制刷新）
@@ -1731,19 +1767,16 @@ function frame(dt) {
   } else if (isExtremeMode(mode)) {
     const ride = extremeRides[mode];
     const sim = ride.sim();
-    const sn = mode === 'maglev' ? Math.min(1, (sim?.speed || 0) / 60)
-      : mode === 'zipline' ? Math.min(1, (sim?.speed || 0) / 32)
-      : mode === 'skyglider' ? Math.min(1, (sim?.speed || 0) / 32)
-      : Math.max(0, 1 - Math.abs(sim?.tilt || 0) / 0.36);
-    speedBlur = 0.12 + sn * 0.62 + (sim?.boosting ? 0.3 : 0);
+    const sn = ride.state.speedNorm;
+    speedBlur = mode === 'highline' || sim.result ? 0 : sn * 0.42 + (sim.boosting ? 0.22 : 0);
     if (mode === 'highline') {
       const tilt = sim?.tilt || 0, wind = sim?.wind || 0;
       applyShake(dt, 0.12 + Math.abs(tilt) * 1.4 + Math.abs(wind) * 0.15, -tilt * 0.05);
-      ambient.update(dt, elapsed, { mode: 'walk', speed: 0.3, surface: 'stone' });
+      ambient.update(dt, elapsed, { mode, speed: 0.3 });
     } else {
       const twitch = (mode === 'maglev' && ride.state.scrape ? 1 : 0);
       applyShake(dt, 0.18 + sn * 0.55 + twitch * 0.5, (ride.state.steerSmooth || 0) * 0.02);
-      ambient.update(dt, elapsed, { mode: mode === 'maglev' ? 'jetski' : 'coaster', speed: sn, boost: !!sim?.boosting });
+      ambient.update(dt, elapsed, { mode, speed: sn, boost: !!sim?.boosting });
     }
   } else if (mode === 'tunnel') {
     applyShake(dt, 0.05, 0);
@@ -1754,10 +1787,13 @@ function frame(dt) {
     applyShake(dt, excite * 0.5, 0);
     ambient.update(dt, elapsed, { mode, speed: excite });
   } else if (mode === 'walk') {
-    const sp = Math.min(1, visitor.visitor.speed / 11.5);
+    const sp = Math.min(1, visitor.visitor.speed / RUN_SPEED);
     speedBlur = sp > 0.75 ? (sp - 0.75) * 0.35 : 0;
     applyShake(dt, sp * 0.14 + Math.abs(visitor.getJumpY?.() || 0) * 0.05, 0);
-    ambient.update(dt, elapsed, { mode: 'walk', speed: sp, running: visitor.running, surface: surfaceAt(visitor.visitor.pos.x, visitor.visitor.pos.z) });
+    const player = visitor.visitor;
+    const surface = currentIsland === 'coral' ? surfaceAt(player.pos.x, player.pos.z) : player.surface;
+    ambient.update(dt, elapsed, { mode, island: currentIsland, speed: sp, running: player.running,
+      surface, footfall: player.footfall, landed: player.landed });
   } else if (mode === 'wheel' || mode === 'carousel') {
     applyShake(dt, 0.04, 0);
     ambient.update(dt, elapsed, { mode, speed: 0.2 });
@@ -1765,7 +1801,7 @@ function frame(dt) {
     ambient.update(dt, elapsed, { mode });
   }
 
-  post.render(dt, elapsed, atmosphere, speedBlur);
+  post.render(dt, elapsed, atmosphere, reducedMotion.matches ? 0 : speedBlur);
 }
 
 /* 镜头震动：每帧叠加在原相机位置上（相机位置已由各模式重算，不会累积） */
@@ -1773,6 +1809,7 @@ let shakeTime = 0;
 let shadowTick = 0;
 let shakeRoll = 0;
 function applyShake(dt, amp, rollTarget) {
+  if (reducedMotion.matches) return;
   shakeTime += dt;
   const a = Math.max(0, Math.min(1.4, amp));
   if (a > 0.001) {

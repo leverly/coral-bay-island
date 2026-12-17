@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TAU } from '../../../config.js';
 import { heightAt } from '../terrain.js';
 import { LAYOUT } from '../layout.js';
@@ -143,6 +142,7 @@ export function createCarousel() {
 
   /* ---- 8 匹彩色木马 ---- */
   const HORSES = 8;
+  const seatIndex = 2; // 留出空鞍供游客登乘
   const horseColors = ['#ffffff', '#ffd166', '#ff8fb1', '#7fd4ff', '#a8e6a1', '#c9a7ff', '#ffc08f', '#f7f1ff'];
   const horses = [];
   const poleMat = std('#ffd166', { roughness: 0.3, metalness: 0.6 });
@@ -152,10 +152,11 @@ export function createCarousel() {
     const hx = Math.cos(a) * r, hz = Math.sin(a) * r;
     // 固定立柱
     const p = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, colH + 0.4, 6), poleMat);
-    p.position.set(hx, 0.52 + (colH + 0.4) / 2, hz);
+    // 立柱从马臀穿过，避开鞍座和骑手的头部。
+    p.position.set(hx + Math.sin(a) * 0.39, 0.52 + (colH + 0.4) / 2, hz - Math.cos(a) * 0.39);
     spin.add(p);
     // 木马（含小骑手）
-    const horse = buildHorse(horseColors[i % horseColors.length]);
+    const horse = buildHorse(horseColors[i % horseColors.length], i === seatIndex);
     horse.position.set(hx, 1.18, hz);
     horse.rotation.y = -a - Math.PI / 2; // 面朝切线方向
     spin.add(horse);
@@ -185,6 +186,7 @@ export function createCarousel() {
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * TAU;
     if (Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI))) < 0.55) continue;
+    if (Math.hypot(deckX + Math.cos(a) * 1.14, deckZ + Math.sin(a) * 1.14) < R) continue;
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.8, 6), std('#fff6e6'));
     post.position.set(deckX + Math.cos(a) * 1.14, 0.72, deckZ + Math.sin(a) * 1.14);
     post.castShadow = true;
@@ -223,7 +225,7 @@ export function createCarousel() {
     getAngle: () => angle,
     setSpeedBoost: (v) => { boostTarget = v; },
     deckPoint: { x: x + Math.cos(-0.9) * (R + 1.9), z: z + Math.sin(-0.9) * (R + 1.9) },
-    horses,
+    horses, seatIndex,
     bob,
     spin,
   };
@@ -240,7 +242,7 @@ export function createCarousel() {
 }
 
 /** 旋转木马木马：圆润体块 + 弓颈 + 口鼻 + 鬃尾 + 四蹄 + 鞍毯 + 骑手 */
-function buildHorse(color) {
+function buildHorse(color, reserved) {
   const g = new THREE.Group();
   const bodyMat = std(color, { roughness: 0.42 });
   const trimMat = std('#ffd166', { roughness: 0.32, metalness: 0.35 });
@@ -396,46 +398,59 @@ function buildHorse(color) {
     g.add(strap);
   }
 
-  // 缰绳（细管从口鼻到骑手）
-  const reinCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.72, 0.47, -0.07),
-    new THREE.Vector3(0.55, 0.42, -0.1),
-    new THREE.Vector3(0.38, 0.42, -0.1),
-  ]);
-  const rein = new THREE.Mesh(new THREE.TubeGeometry(reinCurve, 8, 0.013, 5, false), saddleMat);
-  g.add(rein);
+  // 双侧皮缰与横向握把，俯视可以看到金色端帽和握把两侧的系环。
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.5, 8), trimMat);
+  handle.rotation.x = Math.PI / 2;
+  handle.position.set(0.32, 0.55, 0);
+  g.add(handle);
+  for (const sign of [-1, 1]) {
+    const reinCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.72, 0.47, sign * 0.07),
+      new THREE.Vector3(0.52, 0.40, sign * 0.14),
+      new THREE.Vector3(0.32, 0.55, sign * 0.16),
+    ]);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(reinCurve, 8, 0.013, 5, false), saddleMat));
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.095, 8), saddleMat);
+    grip.rotation.x = Math.PI / 2;
+    grip.position.set(0.32, 0.55, sign * 0.19);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), trimMat);
+    cap.position.set(0.32, 0.55, sign * 0.25);
+    g.add(grip, cap);
+  }
 
-  // 小骑手：圆润宝宝身形 + 头盔 + 扶手
-  const riderShirt = std('#ff8a5b', { roughness: 0.7 });
-  const rider = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.13, 4, 8), riderShirt);
-  rider.position.set(-0.02, 0.47, 0);
-  rider.rotation.z = 0.06;
-  rider.castShadow = true;
-  g.add(rider);
-  const rlegL = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.13, 3, 6), std('#3d8bff', { roughness: 0.7 }));
-  rlegL.position.set(0.01, 0.32, 0.13);
-  rlegL.rotation.z = -0.25;
-  g.add(rlegL);
-  const rlegR = rlegL.clone();
-  rlegR.position.z = -0.13;
-  g.add(rlegR);
-  const rarm = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.14, 3, 6), riderShirt);
-  rarm.position.set(0.08, 0.47, 0.1);
-  rarm.rotation.z = -0.75;
-  g.add(rarm);
-  const rarm2 = rarm.clone();
-  rarm2.position.z = -0.1;
-  g.add(rarm2);
-  const rhead = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), std('#f7cfae', { roughness: 0.7 }));
-  rhead.position.set(-0.01, 0.66, 0);
-  g.add(rhead);
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.098, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), trimMat);
-  helmet.position.set(-0.01, 0.675, 0);
-  g.add(helmet);
-  for (const sz of [-0.035, 0.035]) {
-    const reye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), darkMat);
-    reye.position.set(0.075, 0.665, sz);
-    g.add(reye);
+  if (!reserved) {
+    // 小骑手：圆润宝宝身形 + 头盔 + 扶手
+    const riderShirt = std('#ff8a5b', { roughness: 0.7 });
+    const rider = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.13, 4, 8), riderShirt);
+    rider.position.set(-0.02, 0.47, 0);
+    rider.rotation.z = 0.06;
+    rider.castShadow = true;
+    g.add(rider);
+    const rlegL = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.13, 3, 6), std('#3d8bff', { roughness: 0.7 }));
+    rlegL.position.set(0.01, 0.32, 0.13);
+    rlegL.rotation.z = -0.25;
+    g.add(rlegL);
+    const rlegR = rlegL.clone();
+    rlegR.position.z = -0.13;
+    g.add(rlegR);
+    const rarm = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.14, 3, 6), riderShirt);
+    rarm.position.set(0.08, 0.47, 0.1);
+    rarm.rotation.z = -0.75;
+    g.add(rarm);
+    const rarm2 = rarm.clone();
+    rarm2.position.z = -0.1;
+    g.add(rarm2);
+    const rhead = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), std('#f7cfae', { roughness: 0.7 }));
+    rhead.position.set(-0.01, 0.66, 0);
+    g.add(rhead);
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.098, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), trimMat);
+    helmet.position.set(-0.01, 0.675, 0);
+    g.add(helmet);
+    for (const sz of [-0.035, 0.035]) {
+      const reye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), darkMat);
+      reye.position.set(0.075, 0.665, sz);
+      g.add(reye);
+    }
   }
 
   // 装饰金环（穿立柱处）+ 肚带
@@ -509,9 +524,9 @@ export function createPendulum() {
   group.add(inlay);
 
   /* ---- A 字支架（两片，沿局部 Z 分开） ---- */
-  const axleH = 6.6; // 轴心高度（离地）
-  const halfGap = 1.25; // 两片架子的 Z 间距
-  const footX = 3.1;
+  const axleH = 7.05; // 轴心高度（离地）
+  const halfGap = 2.24; // 两片架子的 Z 间距
+  const footX = 2.85;
 
   function makeAFrame(sz) {
     const frame = new THREE.Group();
@@ -548,14 +563,12 @@ export function createPendulum() {
   }
   group.add(makeAFrame(-halfGap), makeAFrame(halfGap));
 
-  // 顶梁 & 底部连接梁
-  for (const y of [axleH, 0.6]) {
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, halfGap * 2 + 0.6, 10), y === axleH ? metal : leftMat);
-    beam.rotation.x = Math.PI / 2;
-    beam.position.set(0, y, 0);
-    beam.castShadow = true;
-    group.add(beam);
-  }
+  // 顶梁；摆动路径下方留空，避免最低点穿过横梁。
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, halfGap * 2 + 0.6, 10), metal);
+  beam.rotation.x = Math.PI / 2;
+  beam.position.set(0, axleH, 0);
+  beam.castShadow = true;
+  group.add(beam);
   // 轴心装饰圆盘 + 轴头
   const hubDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.16, 20), accent2);
   hubDisc.rotation.x = Math.PI / 2;
@@ -622,16 +635,33 @@ export function createPendulum() {
   guard.position.y = -0.42;
   cabin.add(guard);
 
-  // 座舱外围小乘客（10 个小脑袋 + 扶手）
-  const riderMats = ['#3d8bff', '#ff7aa2', '#6fe6a3', '#ffd166', '#9b6bff', '#ff8a5b'];
+  // 外圈防护栏与每席之间的连杆，前排靠近镜头的一段另包深色软垫。
+  const safetyRail = new THREE.Mesh(new THREE.TorusGeometry(1.87, 0.042, 8, 60), leftMat);
+  safetyRail.rotation.x = Math.PI / 2;
+  safetyRail.position.y = 0.085;
+  cabin.add(safetyRail);
+  const pad = new THREE.Mesh(new THREE.TorusGeometry(1.87, 0.057, 10, 14, 0.26), metal);
+  pad.rotation.set(Math.PI / 2, 0, -0.13);
+  pad.position.y = 0.085;
+  cabin.add(pad);
   for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * TAU + Math.PI / 10;
+    const a = ((i + 0.5) / 10) * TAU;
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.048, 0.56, 8), accent2);
+    strut.position.set(Math.cos(a) * 1.765, -0.165, Math.sin(a) * 1.765);
+    strut.rotation.set(0, -a, -0.395, 'YXZ');
+    cabin.add(strut);
+  }
+
+  // +X 座留给游客
+  const riderMats = ['#3d8bff', '#ff7aa2', '#6fe6a3', '#ffd166', '#9b6bff', '#ff8a5b'];
+  for (let i = 1; i < 10; i++) {
+    const a = (i / 10) * TAU;
     const px = Math.cos(a) * 1.32, pz = Math.sin(a) * 1.32;
     const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.32, 8), std(riderMats[i % riderMats.length], { roughness: 0.75 }));
-    torso.position.set(Math.cos(a) * 1.62, -0.42, Math.sin(a) * 1.62);
+    torso.position.set(px, -0.23, pz);
     cabin.add(torso);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), std('#f7cfae', { roughness: 0.7 }));
-    head.position.set(Math.cos(a) * 1.62, -0.1, Math.sin(a) * 1.62);
+    head.position.set(px, 0.055, pz);
     cabin.add(head);
   }
 
@@ -661,8 +691,8 @@ export function createPendulum() {
   const bWin = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.5), new THREE.MeshStandardMaterial({ color: '#ffe3a8', emissive: '#ffb85c', emissiveIntensity: 0.6, roughness: 0.4 }));
   bWin.position.set(0, 1.15, 0.66);
   booth.add(bWin);
-  booth.position.set(-3.9, 0.36, 0.0);
-  booth.rotation.y = -Math.PI / 2;
+  booth.position.set(0, 0.36, 3.47);
+  booth.rotation.y = 0;
   group.add(booth);
 
   /* ---- 动画 ---- */
@@ -770,7 +800,7 @@ export function createPirateShip() {
 
   /* ---- 两侧支架 + 顶梁 + 轴 ---- */
   const axleH = 5.2; // 轴心高（离地）
-  const halfGap = 1.35; // 支架的 Z 间距（稍大于船身宽）
+  const halfGap = 1.55; // 支架的 Z 间距（稍大于船身宽）
 
   function makeStand(sz) {
     const st = new THREE.Group();
@@ -817,14 +847,17 @@ export function createPirateShip() {
   // 两根吊臂（从轴到船头/船尾）
   const armLen = 3.3;
   const shipY = -armLen - 0.35; // 船体中心相对轴心的 y
-  for (const sx of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.92, 0.26), woodDark);
-    arm.position.set(sx * 2.3, -armLen * 0.5, 0);
+  // 两侧斜吊臂接到船舷，不让悬空短梁挡在乘客正面。
+  for (const sx of [-1, 1]) for (const sz of [-0.93, 0.93]) {
+    const anchor = new THREE.Vector3(sx * 2.34, shipY + 0.78, 0);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.13, anchor.length(), 0.13), woodDark);
+    arm.position.copy(anchor).multiplyScalar(0.5);
+    arm.position.z = sz;
+    arm.rotation.z = Math.atan2(anchor.x, -anchor.y);
     arm.castShadow = true;
     pivot.add(arm);
-    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.2, 0.5), gold);
-    bracket.position.set(sx * 2.3, -armLen + 0.28, 0);
-    bracket.castShadow = true;
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.25), gold);
+    bracket.position.set(anchor.x, anchor.y, sz);
     pivot.add(bracket);
   }
   // 横轴
@@ -878,12 +911,12 @@ export function createPirateShip() {
 
   // 甲板护栏
   for (const sz of [-0.72, 0.72]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.08, 0.08), cream);
-    rail.position.set(-0.1, 0.92, sz);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(5.7, 0.08, 0.08), cream);
+    rail.position.set(0.22, 1.01, sz);
     ship.add(rail);
-    for (let k = 0; k < 6; k++) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.4, 6), woodDark);
-      post.position.set(-2.2 + k * 0.85, 0.72, sz);
+    for (let k = 0; k < 8; k++) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.046, 0.45, 8), woodDark);
+      post.position.set(-2.55 + k * 0.79, 0.82, sz);
       ship.add(post);
     }
   }
@@ -892,6 +925,30 @@ export function createPirateShip() {
   deck.position.set(-0.15, 0.6, 0);
   deck.receiveShadow = true;
   ship.add(deck);
+
+  // 前排座椅、黄铜压杆、红色软握把，近处甲板刻出木板分缝。
+  for (let i = -2; i <= 2; i++) {
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.008, 0.012), woodDark);
+    seam.position.set(-0.15, 0.653, i * 0.26);
+    ship.add(seam);
+  }
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 1.25), red);
+  bench.position.set(1.48, 0.78, 0);
+  ship.add(bench);
+  const grab = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.24, 10), gold);
+  grab.position.set(2.19, 1.24, 0);
+  grab.rotation.x = Math.PI / 2;
+  ship.add(grab);
+  for (const side of [-1, 1]) {
+    const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.29, 4, 10), red);
+    grip.position.set(2.19, 1.24, side * 0.30);
+    grip.rotation.x = Math.PI / 2;
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.052, 0.62, 8), gold);
+    strut.position.set(2.19, 0.94, side * 0.58);
+    const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.057, 10, 6), cream);
+    rivet.position.set(2.19, 1.24, side * 0.58);
+    ship.add(grip, strut, rivet);
+  }
 
   // 船头龙/兽首装饰（金色小卷曲）
   const prowBase = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.8, 8), gold);
@@ -941,8 +998,7 @@ export function createPirateShip() {
   const pirateColors = ['#3d8bff', '#ff7aa2', '#6fe6a3', '#ffd166', '#9b6bff', '#ff8a5b'];
   for (let i = 0; i < 8; i++) {
     const side = i % 2 === 0 ? 1 : -1;
-    const row = Math.floor(i / 4);
-    const px = -1.6 + row * 1.15 + (row === 0 ? 0.2 : -0.1);
+    const px = -1.9 + Math.floor(i / 2) * 0.91;
     const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.32, 8), std(pirateColors[i % pirateColors.length], { roughness: 0.75 }));
     torso.position.set(px, 0.92, side * 0.42);
     ship.add(torso);

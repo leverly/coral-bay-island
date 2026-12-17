@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStatic } from '../../../shared/core/mergeStatic.js';
 import { woodTexture } from '../../../shared/core/materials.js';
 import { TAU } from '../../../config.js';
 import { heightAt, radialT } from '../terrain.js';
@@ -118,14 +119,22 @@ export function createLamps({ zone = null } = {}) {
   const zoneSpots = zone ? spots.filter(([x, z]) => zoneIdAt(x, z) === zone) : spots;
   const proto = makeLamp();
   const tips = [];
-  const dummy = new THREE.Object3D();
-  for (const [x, z] of zoneSpots) {
-    const y = heightAt(x, z);
-    const lamp = proto.clone(true);
-    lamp.position.set(x, y, z);
-    lamp.rotation.y = (x * 0.7 + z) % TAU;
-    group.add(lamp);
-    tips.push(new THREE.Vector3(x, y + 3.5, z));
+  // 每区只提交灯身与灯罩两批；保留发光材质供时段系统调节。
+  if (zoneSpots.length) {
+    const lamps = mergeStatic(proto).map(({ geometry, material }) => {
+      const instances = new THREE.InstancedMesh(geometry, material, zoneSpots.length);
+      instances.castShadow = material.emissiveIntensity <= 1;
+      group.add(instances);
+      return instances;
+    });
+    zoneSpots.forEach(([x, z], i) => {
+      const y = heightAt(x, z);
+      proto.position.set(x, y, z);
+      proto.rotation.y = (x * 0.7 + z) % TAU;
+      proto.updateMatrix();
+      for (const mesh of lamps) mesh.setMatrixAt(i, proto.matrix);
+      tips.push(new THREE.Vector3(x, y + 3.5, z));
+    });
   }
   LAMP_TIPS.length = 0;
   LAMP_TIPS.push(...tips);
@@ -344,7 +353,7 @@ export function createPier({ zone = null } = {}) {
   const group = new THREE.Group();
   group.name = 'pier';
   if (zone && zone !== 'harbor') return group;
-  const pts = catmullRom2D(LAYOUT.pier, 16);
+  const pts = catmullRom2D(LAYOUT.pier, 4);
   const deckY = 0.62;
   const halfW = 1.35;
 
@@ -355,6 +364,27 @@ export function createPier({ zone = null } = {}) {
   ];
   const postMat = new THREE.MeshStandardMaterial({ map: woodTexture('#7c5334', '#4c2f1a', { grain: 3 }), roughness: 0.9 });
   const ropeMat = std('#e8d8b8', { roughness: 0.9 });
+
+  const details = new THREE.Group();
+  const bandMat = std('#237c87', { roughness: 0.46, metalness: 0.28 });
+  const boltMat = std('#4d4541', { roughness: 0.42, metalness: 0.54 });
+  const orange = std('#ff6541');
+  const boltGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.014, 6);
+  const bandGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.072, 12);
+  const windingGeo = new THREE.TorusGeometry(0.119, 0.018, 6, 12);
+  windingGeo.rotateX(Math.PI / 2);
+  function addLifeRing(x, y, z, yaw) {
+    const ring = new THREE.Group();
+    ring.position.set(x, y, z);
+    ring.rotation.y = yaw;
+    ring.add(new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.077, 10, 36), orange));
+    for (let i = 0; i < 4; i++) {
+      const tape = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.08, 10, 5, 0.34), ropeMat);
+      tape.rotation.z = i * Math.PI / 2 - 0.17;
+      ring.add(tape);
+    }
+    details.add(ring);
+  }
 
   const total = pts.length;
   for (let i = 0; i < total - 1; i++) {
@@ -374,6 +404,11 @@ export function createPier({ zone = null } = {}) {
       plank.castShadow = true;
       plank.receiveShadow = true;
       group.add(plank);
+      for (const side of [-1, 1]) {
+        const bolt = new THREE.Mesh(boltGeo, boltMat);
+        bolt.position.set(px + side * 1.1 * Math.cos(yaw), plank.position.y + 0.054, pz - side * 1.1 * Math.sin(yaw));
+        details.add(bolt);
+      }
     }
     // 纵梁
     for (const s of [-1, 1]) {
@@ -392,8 +427,8 @@ export function createPier({ zone = null } = {}) {
   for (let i = 0; i < total; i += 2) {
     const [x, z] = pts[i];
     const j = Math.min(total - 1, i + 1);
-    const dx = pts[j][0] - x, dz = pts[j][1] - z;
-    const yaw = Math.atan2(dx, dz);
+    const prev = pts[Math.max(0, i - 1)];
+    const yaw = Math.atan2(pts[j][0] - prev[0], pts[j][1] - prev[1]);
     for (const s of [-1, 1]) {
       const px = x + Math.cos(yaw) * s * halfW;
       const pz = z - Math.sin(yaw) * s * halfW;
@@ -402,6 +437,17 @@ export function createPier({ zone = null } = {}) {
       post.castShadow = true;
       group.add(post);
       posts.push({ s, x: px, z: pz });
+      const band = new THREE.Mesh(bandGeo, bandMat);
+      band.position.set(px, deckY + 0.86, pz);
+      details.add(band);
+      for (const height of [0.97, 1.01, 1.05]) {
+        const winding = new THREE.Mesh(windingGeo, ropeMat);
+        winding.position.set(px, deckY + height, pz);
+        details.add(winding);
+      }
+      if ((s === 1 && i === 4) || (s === -1 && i === 12)) {
+        addLifeRing(px - s * 0.19 * Math.cos(yaw), deckY + 0.62, pz + s * 0.19 * Math.sin(yaw), yaw + Math.PI / 2);
+      }
     }
   }
   // 左右两排的绳索
@@ -414,7 +460,7 @@ export function createPier({ zone = null } = {}) {
       mid.y -= 0.22;
       const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.035, 6, false), ropeMat);
-      group.add(tube);
+      details.add(tube);
     }
   }
 
@@ -447,6 +493,26 @@ export function createPier({ zone = null } = {}) {
   hut.position.set(end[0], deckY + 0.06, end[1]);
   group.add(hut);
 
+  // 报名圆牌两侧的系缆桩和救生圈，为海滩登艇点留一条直通起跑线的视线。
+  for (const side of [-1, 1]) {
+    const x = 8.9 + side * 1.8, z = 31.85;
+    const y = heightAt(x, z);
+    const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 1.48, 10), postMat);
+    bollard.position.set(x, y + 0.46, z);
+    group.add(bollard);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.09, 12), bandMat);
+    cap.position.set(x, y + 1.2, z);
+    details.add(cap);
+    for (let i = 0; i < 4; i++) {
+      const turn = new THREE.Mesh(windingGeo, ropeMat);
+      turn.scale.setScalar(1.23);
+      turn.position.set(x, y + 0.88 + i * 0.045, z);
+      details.add(turn);
+    }
+    addLifeRing(x, y + 0.6, z - 0.21, 0);
+  }
+  mergeStatic(details, { singleMaterial: true });
+  group.add(details);
   return group;
 }
 

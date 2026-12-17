@@ -373,6 +373,7 @@ export function createCrowd({ zone = null } = {}) {
   const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0 });
   const armMatBase = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, metalness: 0 });
   const variants = [];
+  const center = new THREE.Vector3();
   const variantByIndex = new Array(VARIANT_COUNT).fill(null);
   for (let v = 0; v < VARIANT_COUNT; v++) {
     const members = people.filter((p) => p.variant === v);
@@ -381,26 +382,23 @@ export function createCrowd({ zone = null } = {}) {
     const geo = buildBodyGeo(v);
     const bodyIM = new THREE.InstancedMesh(geo, bodyMat, members.length);
     bodyIM.castShadow = true;
-    bodyIM.frustumCulled = false;
     group.add(bodyIM);
 
     const armMat = armMatBase.clone();
     armMat.color.set(shirtColors[v % shirtColors.length]);
     const armIM = new THREE.InstancedMesh(armGeo, armMat, members.length * 2);
-    armIM.frustumCulled = false;
     group.add(armIM);
     // 手部顶点色材质（与手臂同实例矩阵，仅把手染成肤色）
     const handMat = new THREE.MeshStandardMaterial({ color: skinColors[v % skinColors.length], roughness: 0.7 });
     const handIM = new THREE.InstancedMesh(handGeo, handMat, members.length * 2);
-    handIM.frustumCulled = false;
     group.add(handIM);
     // 双腿独立实例（顶点色裤/鞋），行走时可绕髋关节前后摆动
     const legMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
     const legIM = new THREE.InstancedMesh(buildLegGeo(v), legMat, members.length * 2);
     legIM.castShadow = true;
-    legIM.frustumCulled = false;
     group.add(legIM);
 
+    bodyIM.boundingSphere = armIM.boundingSphere = handIM.boundingSphere = legIM.boundingSphere = new THREE.Sphere();
     const vrec = { v, bodyIM, armIM, handIM, legIM, members };
     variants.push(vrec);
     variantByIndex[v] = vrec;
@@ -811,6 +809,11 @@ export function createCrowd({ zone = null } = {}) {
       v.legIM.setMatrixAt(p.bi * 2 + 1, _legM4);
     }
     for (const v of variants) {
+      // 四套网格共享这一组游客的保守包围球；走动时重算，避免离屏游客全量绘制。
+      const bounds = v.bodyIM.boundingSphere;
+      bounds.makeEmpty();
+      for (const p of v.members) bounds.expandByPoint(center.set(p.x, p.groundY + 0.9, p.z));
+      bounds.radius += 1.6;
       v.bodyIM.instanceMatrix.needsUpdate = true;
       v.armIM.instanceMatrix.needsUpdate = true;
       v.handIM.instanceMatrix.needsUpdate = true;

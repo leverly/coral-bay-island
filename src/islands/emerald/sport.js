@@ -1,81 +1,39 @@
 import * as THREE from 'three';
-import { EXTREME_WORLDS } from '../../extreme/sims.js';
-import { clamp, up, baseState, bindKeys, updateLook, finishHandler } from '../../extreme/rideBase.js';
+import { createZiplineWorld } from './extreme.js';
+import { clamp, up, createExtremeRideBase } from '../../extreme/rideBase.js';
 
-/* ------------------------------------------------------------------ */
-/*  1) 火山飞索：沿斜拉索滑行，左右摆过靶环，终点前减速                   */
-/* ------------------------------------------------------------------ */
+// 岛上实景为缩尺索道；判定和镜头都以同一条滑行线为基准。
+export const ZIP_LANE_SCALE = 0.35;
+export const ZIP_EYE_Y = 1.55;
+export function ziplinePoint(curve, u, lane, out = new THREE.Vector3(), tangent = new THREE.Vector3(), side = new THREE.Vector3()) {
+  curve.getPointAt(u, out);
+  curve.getTangentAt(u, tangent);
+  side.crossVectors(tangent, up).normalize();
+  out.addScaledVector(side, lane * ZIP_LANE_SCALE);
+  out.y += ZIP_EYE_Y;
+  return out;
+}
+
 export function createZiplineRide(worldData) {
-  const sim = EXTREME_WORLDS.zipline();
-  const keys = { left: false, right: false, up: false, down: false, boost: false };
-  const k = bindKeys(keys);
-  const look = { dx: 0, dy: 0 };
-  const state = baseState({ crashT: 0 });
-  let run = null, enterCb = null;
-  const curve = worldData?.sport?.zipline?.curve || null;
-  const camPos = new THREE.Vector3();
-  const pPos = new THREE.Vector3();
-  const pTan = new THREE.Vector3();
-  const pRight = new THREE.Vector3();
-  const lookAt = new THREE.Vector3();
-
-  function start(cb) {
-    enterCb = cb; run = sim.createRun(); run.__reported = false;
-    state.active = true; state.phase = 'entering'; state.entering = 1.0;
-    state.yawLook = 0; state.pitchLook = 0; state.bank = 0; state.steerSmooth = 0; state.crashT = 0; state.finishedShown = false;
-    k.clearKeys();
-  }
-  function stop() { state.active = false; state.phase = 'ready'; run = null; k.clearKeys(); }
-  function retry() { if (!state.active) return; run = sim.createRun(); run.__reported = false; state.phase = 'entering'; state.entering = 0.7; state.finishedShown = false; state.crashT = 0; }
-
-  function update(dt, t, camera) {
-    if (!state.active) return;
-    if (state.phase === 'entering') {
-      state.entering -= dt;
-      if (state.entering <= 0) { state.phase = 'riding'; enterCb?.({ mode: 'zipline', sim: run }); }
-      return;
-    }
-    if (!run) return;
-    const steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-    const brake = keys.down ? 1 : 0;
-    sim.step(run, dt, { steer, brake });
-    state.steerSmooth += (steer - state.steerSmooth) * Math.min(1, dt * 6);
-    state.bank += (-state.steerSmooth * 0.32 - state.bank) * Math.min(1, dt * 5);
+  const sim = createZiplineWorld();
+  const track = worldData?.sport?.zipline;
+  const curve = track?.curve ?? new THREE.LineCurve3(
+    track?.startPos ?? new THREE.Vector3(-8, 28, 14), track?.endPos ?? new THREE.Vector3(2, 23, -6),
+  );
+  const tangent = new THREE.Vector3(), side = new THREE.Vector3();
+  return createExtremeRideBase('emerald', sim, { crashT: 0, aimLane: 0 }, (run, state, eye, target, dt, t, steer) => {
+    state.steerSmooth += (steer - state.steerSmooth) * (1 - Math.exp(-dt * 6));
     state.crashT = Math.max(0, state.crashT - dt * 1.4);
-    for (const e of run.events || []) {
-      if (e.type === 'ring') state.punch = 1;
-      if (e.type === 'finish') state.crashT = e.ok ? 0 : 1;
-    }
-    state.punch = Math.max(0, (state.punch || 0) - dt * 3.2);
-
-    // 世界位置：沿钢索曲线 + 横向摆动
+    for (const e of run.events) if (e.type === 'finish' && !e.ok) state.crashT = 1;
+    state.bank = -state.steerSmooth * 0.24 + Math.sin(t * 24) * 0.014 * state.crashT;
     const u = clamp(run.s / sim.LENGTH, 0, 1);
-    if (curve) {
-      curve.getPointAt(u, pPos);
-      curve.getTangentAt(u, pTan);
-    } else {
-      pPos.set(0, 20, 0); pTan.set(0, -0.2, 1).normalize();
-    }
-    pRight.crossVectors(pTan, up).normalize();
-    const bob = Math.sin(t * 2.2 + run.s * 0.16) * 0.06;
-    camPos.copy(pPos).addScaledVector(pRight, run.lane * 0.9);
-    camPos.y += 0.62 + bob;
-    camera.position.copy(camPos);
-    updateLook(state, look, dt, 0.0022, 0.0019, 1.2);
-    lookAt.copy(camPos).addScaledVector(pTan, 10);
-    lookAt.y += state.pitchLook * 6 - 0.75;
-    lookAt.addScaledVector(pRight, Math.sin(state.yawLook) * 9);
-    camera.up.copy(up);
-    camera.lookAt(lookAt);
-    camera.rotateZ(state.bank + Math.sin(t * 24) * 0.014 * state.crashT);
-    const speedNorm = clamp((run.speed - 5) / 28, 0, 1);
-    const targetFov = 66 + speedNorm * 14 + (state.punch || 0) * 3;
-    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
-    camera.updateProjectionMatrix();
-  }
-
-  return {
-    state, keys, sim: () => run, start, stop, retry, addLook(dx, dy) { look.dx += dx; look.dy += dy; },
-    setKey: k.setKey, clearKeys: k.clearKeys, update, world: sim, finishHandler,
-  };
+    ziplinePoint(curve, u, run.lane, eye, tangent, side);
+    // 缩尺索道的相邻靶环横跨视野；提前引导视线，过环时缓变到下一侧。
+    const next = run.rings.find(r => !r.taken);
+    const lead = next ? next.lane * clamp((next.s - run.s) / 8, 0, 1) : 0;
+    state.aimLane += (lead - state.aimLane) * (run.s ? 1 - Math.exp(-dt * 7) : 1);
+    target.copy(eye).addScaledVector(tangent, 2.5).addScaledVector(side, (state.aimLane - run.lane) * ZIP_LANE_SCALE);
+    state.speedNorm = clamp((run.speed - 5) / 28, 0, 1);
+    return 68 + state.speedNorm * 14;
+  });
 }

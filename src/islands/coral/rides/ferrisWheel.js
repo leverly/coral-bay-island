@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TAU } from '../../../config.js';
+import { mergeStatic } from '../../../shared/core/mergeStatic.js';
 import { heightAt } from '../terrain.js';
 import { LAYOUT } from '../layout.js';
 
@@ -16,7 +17,6 @@ const CABIN_COLORS = ['#ff6b5e', '#ffd166', '#2ec4b6', '#63c7ff', '#ff7aa2', '#9
  */
 export function createFerrisWheel() {
   const { x, z, hubHeight, radius } = LAYOUT.wheel;
-  const groundY = heightAt(x, z);
   // 登乘平台顶面高度（架高的木平台，跨在沙滩与草地交界）
   const deckTop = 1.22;
   const hubY = deckTop + hubHeight;
@@ -68,8 +68,7 @@ export function createFerrisWheel() {
   }
   // 平台护栏（留出朝广场方向的入口缺口）
   const railMat = std('#fff4e2', { roughness: 0.55 });
-  const entryAngle = Math.atan2(LAYOUT.plaza.z - z, LAYOUT.plaza.x - x) - rotY; // 世界方向 → 局部方向
-  const entryLocal = -entryAngle; // three.js 旋转 y 的方向换算
+  const entryAngle = Math.atan2(LAYOUT.plaza.z - z, LAYOUT.plaza.x - x) + rotY; // 世界方向 → 局部方向
   for (let i = 0; i < 28; i++) {
     const a = (i / 28) * TAU;
     let d = Math.atan2(Math.sin(a - entryAngle), Math.cos(a - entryAngle));
@@ -103,9 +102,6 @@ export function createFerrisWheel() {
     st.receiveShadow = true;
     steps.add(st);
   }
-  steps.rotation.y = Math.PI / 2 - entryLocal + Math.PI / 2; // 台阶局部 +z 指向入口方向
-  steps.position.set(-Math.cos(entryAngle) * 0.0, 0, 0);
-  // 简化：直接旋转台阶组，使其 +z 轴指向局部入口角度
   steps.rotation.y = Math.PI / 2 - entryAngle;
   deck.add(steps);
 
@@ -297,12 +293,21 @@ export function createFerrisWheel() {
   const cabins = [];
   const cabinN = 16;
   const cabinR = R + 0.12;
+  // 吊舱悬在外侧短轴上，经过轮盘两侧时辐条、轮缘不会扫进环窗。
+  const cabinZ = 2.25;
+  const pins = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.065, 0.065, cabinZ - faceZ, 10), axleMat, cabinN);
+  wheel.add(pins);
   for (let i = 0; i < cabinN; i++) {
     const a = (i / cabinN) * TAU + 0.196;
     const color = CABIN_COLORS[i % CABIN_COLORS.length];
     const cabin = buildCabin(color);
     // pivot 位于轮盘局部坐标系中的吊点；吊舱自身反转保持竖直
-    cabin.position.set(Math.cos(a) * cabinR, Math.sin(a) * cabinR, 0);
+    cabin.position.set(Math.cos(a) * cabinR, Math.sin(a) * cabinR, cabinZ);
+    dummy.position.copy(cabin.position);
+    dummy.position.z = (faceZ + cabinZ) / 2;
+    dummy.rotation.set(Math.PI / 2, 0, 0);
+    dummy.updateMatrix();
+    pins.setMatrixAt(i, dummy.matrix);
     cabin.userData.angle = a;
     cabins.push(cabin);
     wheel.add(cabin);
@@ -331,6 +336,7 @@ export function createFerrisWheel() {
     bulbMat[3].emissiveIntensity = 1.5 + 0.5 * Math.sin(t * 2.4 + 4.8);
   };
 
+  group.userData.update(0, 0);
   group.userData.info = { hubY, radius: R, deckTop, rotY, entryAngle, radiusDeck, cabins, stepCount: 4, cabinColors: CABIN_COLORS, cabinR, hubYAbs: hubY, worldX: x, worldZ: z, baseSpeed: speed, hubWorld: new THREE.Vector3(x, hubY, z) };
   group.userData.setSpeedBoost = (v) => { speedBoost = v; };
   group.userData.getAngle = () => angle;
@@ -349,7 +355,7 @@ function buildCabin(color) {
   const goldMat = std('#ffd166', { roughness: 0.32, metalness: 0.45 });
   const glassMat = new THREE.MeshStandardMaterial({
     color: '#bfeaff', roughness: 0.12, metalness: 0.2, emissive: '#7fd4ff',
-    emissiveIntensity: 0.22, transparent: true, opacity: 0.72,
+    emissiveIntensity: 0.12, transparent: true, opacity: 0.15, side: THREE.DoubleSide, depthWrite: false,
   });
 
   // 挂架：吊轴 + 弯臂 + 顶部吊环
@@ -389,15 +395,11 @@ function buildCabin(color) {
   roofGold.position.y = -1.29;
   g.add(roofGold);
 
-  // 舱体：中段圆桶 + 上下收口的半球壳（圆润蛋形）
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.54, 0.8, 20), bodyMat);
-  body.position.y = -1.78;
+  // 下部船壳只到窗台，给舱内视点留出真正的全景环窗。
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.54, 0.27, 24), bodyMat);
+  body.position.y = -2.045;
   body.castShadow = true;
   g.add(body);
-  const topCap = new THREE.Mesh(new THREE.SphereGeometry(0.6, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), bodyMat);
-  topCap.scale.set(1, 0.45, 1);
-  topCap.position.y = -1.38;
-  g.add(topCap);
   const bottomCap = new THREE.Mesh(new THREE.SphereGeometry(0.54, 18, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), bodyMat);
   bottomCap.scale.set(1, 0.62, 1);
   bottomCap.position.y = -2.18;
@@ -405,28 +407,38 @@ function buildCabin(color) {
   g.add(bottomCap);
 
   // 环窗（凸出的圆角玻璃带 + 上下窗台 + 竖档）
-  const win = new THREE.Mesh(new THREE.CylinderGeometry(0.622, 0.622, 0.38, 20, 1, true), glassMat);
-  win.position.y = -1.72;
+  const win = new THREE.Mesh(new THREE.CylinderGeometry(0.622, 0.622, 0.62, 24, 1, true), glassMat);
+  win.position.y = -1.60;
   g.add(win);
-  for (const yy of [-1.53, -1.91]) {
+  for (const yy of [-1.29, -1.91]) {
     const sill = new THREE.Mesh(new THREE.TorusGeometry(0.625, 0.03, 6, 24), creamMat);
     sill.rotation.x = Math.PI / 2;
     sill.position.y = yy;
     g.add(sill);
   }
   for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.39, 0.05), creamMat);
-    bar.position.set(Math.cos(a) * 0.62, -1.72, Math.sin(a) * 0.62);
+    const a = ((i + 0.5) / 8) * TAU;
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.62, 0.042), creamMat);
+    bar.position.set(Math.cos(a) * 0.62, -1.60, Math.sin(a) * 0.62);
     bar.rotation.y = -a;
     g.add(bar);
   }
+  // 内侧黄铜扶手和两端固定扣，窗前中央不设竖档。
+  const handrail = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.019, 8, 40), goldMat);
+  handrail.rotation.x = Math.PI / 2;
+  handrail.position.y = -1.845;
+  g.add(handrail);
+  for (const sx of [-0.21, 0.21]) {
+    const mount = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.027, 0.09, 8), metalMat);
+    mount.position.set(sx, -1.875, 0.5);
+    g.add(mount);
+  }
   // 舱门缝与门把
-  const doorSeam = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.62, 0.03), std('#3a4350', { roughness: 0.6 }));
-  doorSeam.position.set(0, -1.78, 0.57);
+  const doorSeam = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.21, 0.03), std('#3a4350', { roughness: 0.6 }));
+  doorSeam.position.set(0, -2.04, 0.58);
   g.add(doorSeam);
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), goldMat);
-  knob.position.set(0.14, -1.7, 0.6);
+  knob.position.set(0.14, -1.99, 0.58);
   g.add(knob);
 
   // 舱底：环形底盘 + 底部小灯 + 金边
@@ -454,29 +466,36 @@ function buildCabin(color) {
     g.add(flag);
   }
 
+  // 登乘时仅隐藏当前舱内的游客，其他吊舱保留乘客。
+  const passengers = new THREE.Group();
   // 舱内两位小乘客（圆脑袋 + 上衣 + 举起的小手）
   for (const sx of [-0.22, 0.22]) {
     const skin = sx < 0 ? '#ffd9b8' : '#f2b98d';
     const shirtCol = sx < 0 ? '#3d8bff' : '#ffd166';
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 12, 10), std(skin, { roughness: 0.7 }));
     head.position.set(sx, -1.36, 0.14);
-    g.add(head);
+    passengers.add(head);
     const hair = new THREE.Mesh(new THREE.SphereGeometry(0.132, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), std(sx < 0 ? '#3a2a20' : '#7a4b2a', { roughness: 0.8 }));
     hair.position.set(sx, -1.37, 0.14);
-    g.add(hair);
+    passengers.add(hair);
     for (const ex of [-0.045, 0.045]) {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 5), std('#2b2f3a'));
       eye.position.set(sx + ex, -1.35, 0.255);
-      g.add(eye);
+      passengers.add(eye);
     }
     const shirt = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.16, 4, 10), std(shirtCol, { roughness: 0.72 }));
     shirt.position.set(sx, -1.58, 0.14);
-    g.add(shirt);
+    passengers.add(shirt);
     const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.14, 3, 6), std(shirtCol, { roughness: 0.72 }));
     arm.position.set(sx + (sx < 0 ? 0.15 : -0.15), -1.5, 0.2);
     arm.rotation.z = sx < 0 ? -0.7 : 0.7;
-    g.add(arm);
+    passengers.add(arm);
   }
 
+  passengers.position.y = -0.13;
+  mergeStatic(passengers, { singleMaterial: true });
+  mergeStatic(g, { singleMaterial: true, except: [win] });
+  g.userData.passengers = passengers;
+  g.add(passengers);
   return g;
 }

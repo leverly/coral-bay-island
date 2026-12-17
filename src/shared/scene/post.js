@@ -8,7 +8,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 /* ================================================================== */
 /*  HDR 后处理链：                                                */
 /*   RenderPass → UnrealBloom(半分辨率, 阈值随时段) → 自写调色/眩光/ */
-/*   暗角/颗粒 → OutputPass(ACES + sRGB)                             */
+/*   暗角/颗粒及显示输出（GradeShader 内一次性做 ACES + sRGB）        */
 /*  所有场景材质在渲染到 render target 时自动按线性 HDR 输出。         */
 /* ================================================================== */
 
@@ -108,7 +108,7 @@ const GradeShader = {
       // ---- 白平衡 ----
       col *= uWb;
 
-      // ---- 曝光后轻度分区调色在 OutputPass 之前（线性域）----
+      // ---- 曝光后轻度分区调色（线性域）----
       // 暗部偏冷、高光偏暖的电影感分离色调
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
       float lumT = lum / (lum + 0.18);
@@ -147,18 +147,16 @@ export function createPost(renderer, scene, camera) {
   // 注意：渲染到 RT 时 three 自动使用 NoToneMapping + linear 输出，
   // 色调映射与 sRGB 转换统一由下方 GradeShader 完成（仅一次）。
   const size = new THREE.Vector2(window.innerWidth, window.innerHeight);
-  const pr = renderer.getPixelRatio();
-
-  // HDR 半浮点缓冲（不支持时退回 UnsignedByte）
-  const rt = new THREE.WebGLRenderTarget(size.x * pr, size.y * pr, {
-    type: THREE.HalfFloatType,
+  // composer 会应用 DPR；初始化传入逻辑尺寸，避免高分屏瞬时分配 DPR² 的缓冲。
+  const hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+  const rt = new THREE.WebGLRenderTarget(size.x, size.y, {
+    type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
     format: THREE.RGBAFormat,
     depthBuffer: true,
     stencilBuffer: false,
   });
   rt.texture.name = 'HDRScene';
   const composer = new EffectComposer(renderer, rt);
-  composer.setPixelRatio(pr);
 
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
@@ -169,27 +167,27 @@ export function createPost(renderer, scene, camera) {
   gtao.updatePdMaterial({ lumaPhi: 8, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
   gtao.blendIntensity = 0.65;
   gtao.output = GTAOPass.OUTPUT.Default;
-  gtao.enabled = true;
-  composer.addPass(gtao);
-
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x * 0.5, size.y * 0.5), 0.7, 0.72, 0.8);
-  // UnrealBloomPass 内部多级 mip 另算；half 分辨率使用其 resolution
-  composer.addPass(bloom);
+  // 两个 pass 内部固定申请半浮点 RT；不支持时只保留基础渲染和调色。
+  if (hdr) {
+    composer.addPass(gtao);
+    composer.addPass(bloom);
+  }
 
   const grade = new ShaderPass(GradeShader);
   // 注意：GradeShader 自带 ACES+sRGB 输出，因此不再挂 OutputPass（否则会二次色调映射）
   grade.renderToScreen = true;
   composer.addPass(grade);
 
-  // 由于 GradeShader 已经输出了 sRGB，关闭 RenderPass 之外的三次输出：把 OutputPass 去掉即可。
-  // 场景及所有 pass 在工作色空间(linear)运行，最后只经 GradeShader 一次处理。
-
-  let time = 0;
   let night = 0; // 0=golden/day, 1=dusk
+  let pixelRatio = renderer.getPixelRatio();
 
   function setSize(w, h) {
     const ratio = renderer.getPixelRatio();
-    composer.setPixelRatio(ratio);
+    if (pixelRatio !== ratio) {
+      composer.setPixelRatio(ratio);
+      pixelRatio = ratio;
+    }
     composer.setSize(w, h);
     gtao.setSize(Math.max(2, Math.round(w * ratio * 0.5)), Math.max(2, Math.round(h * ratio * 0.5)));
     bloom.setSize(w * ratio * 0.5, h * ratio * 0.5);
@@ -197,18 +195,17 @@ export function createPost(renderer, scene, camera) {
   }
   setSize(window.innerWidth, window.innerHeight);
 
-  const _sunWorld = new THREE.Vector3();
   const _ndc = new THREE.Vector3();
 
   function render(dt, elapsed, atmos, speedBlur = 0) {
-    time = elapsed;
     grade.uniforms.uSpeedBlur.value = speedBlur;
     if (atmos) {
       const p = atmos.params;
       const g = p.grade;
       const u = grade.uniforms;
       u.uTime.value = elapsed;
-      u.uExposure.value = p.exposure;
+      // atmosphere 已同步主题曝光，保留其后节庆效果对 renderer 的瞬时增益。
+      u.uExposure.value = renderer.toneMappingExposure ?? p.exposure;
       u.uWb.value.copy(g.wb);
       u.uSat.value = g.sat;
       u.uContrast.value = g.contrast;
@@ -229,17 +226,17 @@ export function createPost(renderer, scene, camera) {
       bloom.threshold = g.bloomThreshold;
       bloom.radius = 0.78;
 
-      // 太阳在屏幕上的位置/可见度（用于 veil + streak）
-      _sunWorld.copy(camera.position).addScaledVector(p.sunDir, 300);
-      _ndc.copy(_sunWorld).project(camera);
-      const inFront = _sunWorld.clone().sub(camera.position).dot(
-        new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion)
-      ) > 0;
-      const vis = inFront ? 1.0 : 0.0;
-      u.uSunUv.value.set(_ndc.x * 0.5 + 0.5, _ndc.y * 0.5 + 0.5);
-      // 离屏幕中心越远，光晕越弱（防止屏幕边缘眩光突兀）
-      const edgeFade = 1.0 - Math.min(1, Math.max(0, Math.max(Math.abs(_ndc.x), Math.abs(_ndc.y)) - 1.0) * 0.9);
-      u.uSunVis.value = vis * edgeFade;
+      // 在 RenderPass 前更新视图矩阵；投影无穷远方向，不受岛心平移或上一帧相机影响。
+      camera.updateWorldMatrix(true, false);
+      _ndc.copy(p.sunDir).transformDirection(camera.matrixWorldInverse);
+      u.uSunVis.value = 0;
+      if (_ndc.z < -0.001 && p.sunIntensity > 0) {
+        _ndc.applyMatrix4(camera.projectionMatrix);
+        u.uSunUv.value.set(_ndc.x * 0.5 + 0.5, _ndc.y * 0.5 + 0.5);
+        const edge = Math.max(Math.abs(_ndc.x), Math.abs(_ndc.y));
+        const fade = 1 - THREE.MathUtils.smoothstep(edge, 0.9, 1.45);
+        u.uSunVis.value = fade * Math.min(1, p.sunIntensity / 2.2);
+      }
     }
     composer.render();
   }

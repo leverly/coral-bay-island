@@ -21,12 +21,14 @@ export function buildWorld(scene) {
   add(terrain.mesh);
 
   const sky = createSky();
+  // 天空球只旋转、不产生平移视差，使日轮与后处理投影重合。
+  sky.mesh.onBeforeRender = (_renderer, _scene, camera) => {
+    sky.mesh.matrixWorld.copyPosition(camera.matrixWorld);
+  };
   add(sky.mesh);
 
   const water = createWater();
   add(water.mesh);
-  // 五岛世界：海面扩展到约 10km，覆盖远处四座新岛
-  water.mesh.scale.set(14, 1, 14);
 
   return {
     coralObjects,

@@ -74,7 +74,13 @@ body {
 .touch-ui { display: none; }
 
 @media (pointer: coarse) {
-  .touch-ui { display: block; }
+  .touch-ui:not([hidden]) { display: block; }
+  body:has(.xhud__card.is-show) .touch-ui { display: none; }
+  body .ticket-toast { bottom: max(190px, calc(env(safe-area-inset-bottom) + 178px)); max-width: 94vw; text-align: center; }
+  body.mode-riding .xhud__hint { bottom: 8px; }
+  @media (max-height: 440px) {
+    body .ticket-toast { bottom: 22px; max-width: 53vw; white-space: normal; }
+  }
   .touch-joy {
     position: fixed;
     left: 24px;

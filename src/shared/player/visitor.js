@@ -9,8 +9,8 @@ import { collides, moveWithCollision, findFreeSpot } from '../core/collision.js'
 /* ================================================================== */
 
 export const VISITOR_EYE = 1.68;
-export const WALK_SPEED = 5.6;
-export const RUN_SPEED = 11.5;
+export const WALK_SPEED = 3.15;
+export const RUN_SPEED = 7.2;
 /** 玩家碰撞半径（米） */
 export const PLAYER_RADIUS = 0.34;
 /** 键盘连续转头角速度（rad/s）：按住转向键可一圈接一圈地持续转弯 */
@@ -56,9 +56,12 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
 
   const keys = new Set();
   let lookScale = 1.0;
-  const analog = { x: 0, y: 0 }; // 触屏摇杆：x 右、y 前
+  const analog = { x: 0, y: 0, run: false }; // 触屏摇杆：x 右、y 前
   let jumpVy = 0, jumpY = 0, grounded = true;
   let camRef = null;
+  let stride = 0, landing = 0, eyeGround = visitor.pos.y;
+  const velocity = new THREE.Vector3();
+  const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
   const fwd = new THREE.Vector3();
   const right = new THREE.Vector3();
@@ -96,6 +99,15 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
     const o = ORIGIN[activeIsland] || ORIGIN.coral;
     return [x - o.x, z - o.z];
   }
+  const decks = {};
+  function deckAt(x, z) {
+    for (const deck of decks[activeIsland] || []) {
+      const dx = x - deck.x, dz = z - deck.z;
+      if (Math.abs(dx * deck.c - dz * deck.s) <= deck.hx &&
+          Math.abs(dx * deck.s + dz * deck.c) <= deck.hz) return deck;
+    }
+    return null;
+  }
   function groundAt(x, z) {
     if (activeIsland === 'coral') {
       const base = CORAL_GROUND(x, z);
@@ -104,12 +116,20 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
       return Math.max(base, base + (deck.height - base) * deck.k);
     }
     const [lx, lz] = localXY(x, z);
-    return islandHeightAt(activeIsland, lx, lz);
+    const base = islandHeightAt(activeIsland, lx, lz);
+    return Math.max(base, deckAt(lx, lz)?.height ?? base);
   }
 
   // 新岛碰撞表（输入为岛屿局部坐标，存储时换算到世界坐标）
   const worldObstacles = {};
-  function setWorldObstacles(id, list) {
+  function setWorldObstacles(id, list, walkDecks = []) {
+    // 从静态合并前的矩形甲板读取局部尺寸，避免碰撞和可见模型各自维护一套坐标。
+    decks[id] = walkDecks.map(({ group, mesh, material }) => {
+      const { width, height, depth } = mesh.geometry.parameters;
+      const { x, y, z } = group.position;
+      return { x, z, hx: width / 2, hz: depth / 2, c: Math.cos(group.rotation.y),
+        s: Math.sin(group.rotation.y), height: y + mesh.position.y + height / 2, material };
+    });
     const o = ORIGIN[id] || ORIGIN.coral;
     worldObstacles[id] = normalizeColliders(list).map((c) => ({ ...c, x: c.x + o.x, z: c.z + o.z }));
   }
@@ -131,6 +151,7 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
     } else {
       const [lx, lz] = localXY(x, z);
       if (Math.hypot(lx, lz) > 46) return false;
+      if (deckAt(lx, lz)) return true;
       const h = islandHeightAt(activeIsland, lx, lz);
       if (h < -0.1) return false;
     }
@@ -172,7 +193,13 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
     return true;
   }
 
-  function clearKeys() { keys.clear(); }
+  function clearKeys() {
+    keys.clear();
+    setAnalog(0, 0);
+    velocity.set(0, 0, 0);
+    visitor.speed = visitor.turnVel = 0;
+    visitor.running = false;
+  }
 
   function setActive(on) {
     visitor.active = on;
@@ -188,7 +215,11 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
     visitor.pos.set(tx, groundAt(tx, tz), tz);
     visitor.yaw = yaw;
     visitor.pitch = pitch;
-    visitor.speed = 0;
+    clearKeys();
+    jumpY = jumpVy = landing = stride = visitor.bobT = 0;
+    visitor.footfall = visitor.landed = false;
+    grounded = true;
+    eyeGround = visitor.pos.y;
   }
 
   /** 立即把相机对齐当前步行视角（开场镜头接管用，不产生过渡） */
@@ -215,8 +246,6 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
     camRef = camera;
   }
 
-  let bob = 0;
-
   function update(dt, t) {
     const cam = visitor.camera || camRef;
     if (!visitor.active || !cam) return;
@@ -240,50 +269,65 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
       wish.addScaledVector(fwd, analog.y);
     }
 
-    const running = keys.has('run');
-    visitor.running = running;
+    const running = keys.has('run') || analog.run;
     const maxSpeed = running ? RUN_SPEED : WALK_SPEED;
-    const moving = wish.lengthSq() > 0.0001;
-    if (moving) wish.normalize();
-
-    const targetSpeed = moving ? maxSpeed : 0;
-    visitor.speed += (targetSpeed - visitor.speed) * Math.min(1, dt * 10);
-    if (visitor.speed < 0.02) visitor.speed = 0;
-
-    const step = visitor.speed * dt;
-    if (step > 0.0001) {
+    wish.clampLength(0, 1).multiplyScalar(maxSpeed);
+    velocity.lerp(wish, 1 - Math.exp(-dt * (wish.lengthSq() ? 12 : 20)));
+    if (velocity.lengthSq() < 0.0004) velocity.set(0, 0, 0);
+    let distance = 0;
+    if (velocity.lengthSq()) {
       const px = visitor.pos.x, pz = visitor.pos.z;
-      const nx = px + wish.x * step, nz = pz + wish.z * step;
-      const res = moveWithCollision(px, pz, nx, nz, PLAYER_RADIUS, collidersNow(), {
-        allowed: (x, z) => terrainAllowed(x, z) && stepAllowed(px, pz, x, z),
-      });
+      const res = moveWithCollision(px, pz, px + velocity.x * dt, pz + velocity.z * dt,
+        PLAYER_RADIUS, collidersNow(), {
+          allowed: (x, z) => terrainAllowed(x, z) && stepAllowed(px, pz, x, z),
+        });
       visitor.pos.x = res.x;
       visitor.pos.z = res.z;
-      if (res.blocked || (res.hit && res.moved < step * 0.15)) visitor.speed *= 0.55;
+      distance = res.moved;
     }
-
+    visitor.speed = dt > 0 ? Math.min(RUN_SPEED, distance / dt) : 0;
+    visitor.running = running && visitor.speed > WALK_SPEED;
     const ground = groundAt(visitor.pos.x, visitor.pos.z);
     visitor.pos.y = ground;
-    // 跳跃（空格欢呼）
+    if (activeIsland !== 'coral') {
+      const [x, z] = localXY(visitor.pos.x, visitor.pos.z);
+      visitor.surface = deckAt(x, z)?.material || (activeIsland === 'neon' ? 'metal'
+        : ground < 0.65 ? 'sand' : activeIsland === 'cloudveil' || ground > 7 ? 'stone' : 'grass');
+    }
+    visitor.landed = visitor.footfall = false;
+    landing *= Math.exp(-dt * 14);
     if (!grounded) {
       jumpVy -= 22 * dt;
       jumpY += jumpVy * dt;
-      if (jumpY <= 0) { jumpY = 0; jumpVy = 0; grounded = true; }
+      if (jumpY <= 0) {
+        jumpY = jumpVy = 0;
+        grounded = visitor.landed = true;
+        landing = 0.065;
+        stride = 0;
+      }
     }
-    const bobAmp = Math.min(1, visitor.speed / WALK_SPEED);
-    visitor.bobT += dt * (running ? 13.5 : 9.4) * (0.25 + 0.75 * bobAmp);
-    bob = Math.sin(visitor.bobT) * 0.055 * bobAmp;
-    const sway = Math.cos(visitor.bobT * 0.5) * 0.035 * bobAmp;
-
-    cam.position.set(visitor.pos.x, ground + VISITOR_EYE + bob + jumpY, visitor.pos.z);
+    // 实际走过的距离驱动脚步声与视角，不在顶墙、起跳时原地踏步。
+    if (grounded) {
+      const steps = distance / (visitor.running ? 1.8 : 1.18);
+      stride += steps;
+      visitor.bobT += steps * Math.PI;
+      if (stride >= 1) { visitor.footfall = true; stride %= 1; }
+    }
+    const bobAmp = grounded && !reduce?.matches ? Math.min(1, visitor.speed / WALK_SPEED) : 0;
+    const bob = Math.sin(visitor.bobT * 2) * 0.023 * bobAmp;
+    const sway = Math.cos(visitor.bobT) * 0.015 * bobAmp;
+    eyeGround = ground + clamp(eyeGround - ground, -0.26, 0.26) * Math.exp(-dt * 14);
+    const eye = eyeGround + VISITOR_EYE + bob + jumpY - (reduce?.matches ? 0 : landing);
+    cam.position.set(visitor.pos.x, eye, visitor.pos.z);
     const cp = Math.cos(visitor.pitch), sp = Math.sin(visitor.pitch);
     tmp.set(-Math.sin(visitor.yaw) * cp, sp, -Math.cos(visitor.yaw) * cp);
     cam.lookAt(cam.position.x + tmp.x, cam.position.y + tmp.y, cam.position.z + tmp.z);
     // 行走摆动 + 转头时的轻微侧倾，让“转头行走”更有身体感
-    cam.rotateZ(sway * 0.35 + (visitor.turnVel || 0) * 0.045);
+    if (!reduce?.matches) cam.rotateZ(sway * 0.35 + visitor.turnVel * 0.016);
 
-    const targetFov = 62 + (running && moving ? 6 : 0);
-    const targetNear = 0.34;
+    const sprint = clamp((visitor.speed - WALK_SPEED) / (RUN_SPEED - WALK_SPEED), 0, 1);
+    const targetFov = 62 + (reduce?.matches ? 0 : sprint * 4);
+    const targetNear = 0.085;
     if (Math.abs(cam.fov - targetFov) > 0.05 || Math.abs(cam.near - targetNear) > 0.02) {
       cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 6);
       cam.near += (targetNear - cam.near) * Math.min(1, dt * 6);
@@ -291,7 +335,7 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
     }
   }
 
-  function setAnalog(x, y) { analog.x = x; analog.y = y; }
+  function setAnalog(x, y, run = false) { analog.x = x; analog.y = y; analog.run = run; }
   function jump() {
     if (!grounded || !visitor.active) return false;
     grounded = false;

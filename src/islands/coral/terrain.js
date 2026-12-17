@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ISLAND_R, TAU } from '../../config.js';
 import { smoothstep } from '../../shared/core/rng.js';
+import { addGroundDetail } from '../../shared/core/surfaceDetail.js';
 
 /**
  * 岛屿轮廓（极坐标半径函数）—— 带海湾与岬角的不规则海岛。
@@ -192,6 +193,7 @@ export function createTerrain() {
   }
   pos.needsUpdate = true;
   geo.computeVertexNormals();
+  addGroundDetail(mat, geo);
 
   return { mesh, map };
 }

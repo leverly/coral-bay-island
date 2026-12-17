@@ -42,30 +42,28 @@ export function createZiplineWorld() {
     const slope = 1 - 0.55 * (run.s / LENGTH);
     const acc = G_FORWARD * slope - DRAG * run.speed * run.speed - brake * BRAKE_ACC;
     run.speed = Math.max(2.5, run.speed + acc * dt);
-    run.s += run.speed * dt;
+    const prevS = run.s;
+    run.s = Math.min(LENGTH, run.s + run.speed * dt);
 
     for (const r of run.rings) {
-      if (r.taken) continue;
-      if (run.s >= r.s && run.s < r.s + run.speed * dt + 0.5) {
-        const d = Math.abs(run.lane - r.lane);
-        if (d <= r.r) {
-          r.taken = true;
-          run.ringsHit++;
-          run.combo++;
-          run.maxCombo = Math.max(run.maxCombo, run.combo);
-          const gain = d < 0.3 ? 160 : 100;
-          run.score += gain;
-          run.events.push({ type: 'ring', perfect: d < 0.3, gain });
-        } else if (run.s > r.s + 0.1) {
-          r.taken = true;
-          run.combo = 0;
-          run.events.push({ type: 'miss' });
-        }
+      if (r.taken || prevS >= r.s || run.s < r.s) continue;
+      r.taken = true;
+      const d = Math.abs(run.lane - r.lane);
+      if (d <= r.r) {
+        run.ringsHit++;
+        run.combo++;
+        run.maxCombo = Math.max(run.maxCombo, run.combo);
+        const gain = d < 0.3 ? 160 : 100;
+        run.score += gain;
+        run.events.push({ type: 'ring', perfect: d < 0.3, gain });
+      } else {
+        run.combo = 0;
+        run.events.push({ type: 'miss' });
       }
     }
 
     if (run.s >= LENGTH) {
-      const speed = Math.round(run.speed * 3.6 * 1.25);
+      const speed = Math.round(run.speed * 3.6);
       const ok = run.speed <= safeLandingSpeed;
       run.events.push({ type: 'finish', ok, speed });
       return (run.result = finish(run, ok, ok ? '' : 'landing-too-fast', speed));

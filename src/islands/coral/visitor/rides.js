@@ -1,17 +1,68 @@
 import * as THREE from 'three';
 import { TAU } from '../../../config.js';
-import { heightAt } from '../terrain.js';
-import { LAYOUT } from '../layout.js';
 import { waveHeightAt } from '../races/jetSkiRace.js';
 
-/* ================================================================== */
-/*  三套「第一人称乘坐」控制器：摩托艇 / 摩天轮 / 过山车                 */
-/*  统一接口：start(enterCb) · update(dt, t, camera) · stop()           */
-/*            addLook(dx,dy) · setKey(code,down) · clearKeys()          */
-/*  enterCb({ mode }) 在登乘过渡结束时调用，通知 main 切换到该骑乘状态   */
-/* ================================================================== */
+const { clamp, damp, euclideanModulo } = THREE.MathUtils;
 
-const up = new THREE.Vector3(0, 1, 0);
+// 登乘动画由主循环混合。每帧都采样机械座位，只有坐稳后才累计行程、响应油门。
+function createRide(mode, defaults, { start, stop, advance, sample }) {
+  const initial = { active: false, phase: 'ready', entering: 0, timeRiding: 0,
+    yawLook: 0, pitchLook: 0, lookIdle: 0, progress: 0, finished: false, ...defaults };
+  const state = { ...initial };
+  let enterCb;
+  return {
+    state, keys: {}, setKey: () => false, clearKeys: () => {},
+    start(cb) {
+      Object.assign(state, initial, { active: true, phase: 'entering', entering: 0.85 });
+      enterCb = cb;
+      start?.(state);
+    },
+    stop() {
+      if (!state.active) return;
+      stop?.(state);
+      state.active = false;
+      state.phase = 'ready';
+      state.finished = false;
+      enterCb = null;
+    },
+    addLook(dx, dy) {
+      if (!state.active) return;
+      state.yawLook = euclideanModulo(state.yawLook - dx * 0.0026 + Math.PI, TAU) - Math.PI;
+      state.pitchLook = clamp(state.pitchLook - dy * 0.0022, -1.05, 1.05);
+      state.lookIdle = 0;
+    },
+    update(dt, t, camera) {
+      if (!state.active) return;
+      if (state.phase === 'riding') {
+        state.timeRiding += dt;
+        if (state.duration) state.progress = Math.min(1, state.timeRiding / state.duration);
+        advance?.(state, dt);
+        state.finished = state.progress >= 1;
+      }
+      state.lookIdle += dt;
+      camera.up.set(0, 1, 0);
+      sample(state, dt, t, camera);
+      if (state.phase === 'entering') {
+        state.entering = Math.max(0, state.entering - dt);
+        if (state.entering < 1e-8) {
+          state.entering = 0;
+          state.phase = 'riding';
+          enterCb?.({ mode });
+        }
+      }
+    },
+  };
+}
+
+// 视角叠加在座位局部坐标系上；不从主循环上一帧混合过的相机反推目标视野。
+function applyView(camera, state, dt, pitch, roll, fov) {
+  camera.rotateY(state.yawLook);
+  camera.rotateX(pitch + state.pitchLook);
+  camera.rotateZ(roll);
+  state.fov = damp(state.fov, fov, 5, dt);
+  camera.fov = state.fov;
+  camera.updateProjectionMatrix();
+}
 
 /* ------------------------------------------------------------------ */
 /*  1) 摩托艇：手动驾驶 —— W 油门、S 刹车/倒艇、A/D 转向、Shift 氮气     */
@@ -73,64 +124,16 @@ export function createJetSkiRide(race) {
     return best;
   }
 
-  const state = {
-    active: false,
-    phase: 'ready', // ready | entering | riding
-    entering: 0,
-    x: startP.x,
-    z: startP.z,
-    yaw: Math.atan2(startT.x, startT.z),
-    u: START_U,
-    prevU: START_U,
-    lane: 0,
-    speed: 0,
-    yawLook: 0,
-    pitchLook: 0,
-    nitro: 1,
-    nitroActive: false,
-    bank: 0,
-    steerSmooth: 0,
-    scrape: 0,
-    timeRiding: 0,
-    lapsDone: 0,
-  };
   const keys = { left: false, right: false, up: false, down: false, nitro: false };
-  let enterCb = null;
-
-  const look = { dx: 0, dy: 0 };
-  const camPos = new THREE.Vector3();
-  const lookAt = new THREE.Vector3();
-
-  function start(cb) {
-    state.active = true;
-    state.phase = 'entering';
-    state.entering = 0.85;
-    state.x = startP.x;
-    state.z = startP.z;
-    state.yaw = Math.atan2(startT.x, startT.z);
-    state.u = START_U;
-    state.prevU = START_U;
-    state.lane = 0;
-    state.speed = 0;
-    state.yawLook = 0;
-    state.pitchLook = 0;
-    state.nitro = 1;
-    state.nitroActive = false;
-    state.bank = 0;
-    state.steerSmooth = 0;
-    state.scrape = 0;
-    state.timeRiding = 0;
-    state.lapsDone = 0;
-    enterCb = cb;
-    clearKeys();
-  }
-
-  function stop() {
-    state.active = false;
-    state.phase = 'ready';
-    state.speed = 0;
-    clearKeys();
-  }
+  const ride = createRide('jetski', {
+    x: startP.x, z: startP.z, yaw: Math.atan2(startT.x, startT.z),
+    u: START_U, prevU: START_U, lane: 0, speed: 0, nitro: 1, nitroActive: false,
+    bank: 0, steerSmooth: 0, scrape: 0, lapsDone: 0, fov: 67,
+  }, {
+    start: clearKeys,
+    stop(state) { state.speed = 0; state.nitroActive = false; clearKeys(); },
+    advance, sample,
+  });
 
   function setKey(code, down) {
     const map = {
@@ -150,24 +153,7 @@ export function createJetSkiRide(race) {
     keys.left = keys.right = keys.up = keys.down = keys.nitro = false;
   }
 
-  function addLook(dx, dy) {
-    look.dx += dx;
-    look.dy += dy;
-  }
-
-  function update(dt, t, camera) {
-    if (!state.active) return;
-
-    if (state.phase === 'entering') {
-      state.entering -= dt;
-      if (state.entering <= 0) {
-        state.phase = 'riding';
-        if (enterCb) enterCb({ mode: 'jetski' });
-      }
-      return;
-    }
-
-    state.timeRiding += dt;
+  function advance(state, dt) {
     const steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
     state.steerSmooth += (steer - state.steerSmooth) * Math.min(1, dt * 8);
 
@@ -238,313 +224,113 @@ export function createJetSkiRide(race) {
     else if (state.prevU < 0.25 && state.u > 0.75 && trackV < 0) state.lapsDone -= 1;
     state.prevU = state.u;
 
-    // 鼠标环视（带自动回中）
-    state.yawLook += look.dx * 0.0024;
-    state.pitchLook = THREE.MathUtils.clamp(state.pitchLook - look.dy * 0.0021, -0.75, 0.75);
-    look.dx = 0; look.dy = 0;
-    state.yawLook *= Math.exp(-dt * 0.9);
-    state.pitchLook *= Math.exp(-dt * 1.1);
+    const lean = state.steerSmooth * 0.20 * Math.min(1, absSpeed / 16);
+    state.bank = damp(state.bank, lean, 6, dt);
+  }
 
-    // 位置与姿态：第一人称相机跟随实际艇身朝向
+  function sample(state, dt, t, camera) {
+    const speed = Math.min(1.33, Math.abs(state.speed) / MAX_SPEED);
+    // 只有行驶中才缓慢回正；停车可以持续观景，转头不会改变行驶方向。
+    if (speed > 0.05 && state.lookIdle > 0.6) {
+      state.yawLook = damp(state.yawLook, 0, 1.6, dt);
+      state.pitchLook = damp(state.pitchLook, 0, 1.6, dt);
+    }
     const wave = waveHeightAt(state.x, state.z, t);
-    const speedNorm = Math.min(1.25, absSpeed / MAX_SPEED);
-    const bob = wave + 1.46 + Math.sin(t * 3.4) * 0.035 * speedNorm;
-    const cx = state.x + fx * 0.16;
-    const cz = state.z + fz * 0.16;
-    camPos.set(cx, bob, cz);
-
-    state.bank += (-state.steerSmooth * 0.30 * Math.min(1, absSpeed / 16) - state.bank) * Math.min(1, dt * 6);
-    const lookYaw = state.yaw - state.yawLook + state.steerSmooth * 0.10;
-    lookAt.set(
-      cx + Math.sin(lookYaw) * 10,
-      bob + state.pitchLook * 6 - 0.12,
-      cz + Math.cos(lookYaw) * 10
-    );
-    camera.position.copy(camPos);
-    camera.up.copy(up);
-    camera.lookAt(lookAt);
-    camera.rotateZ(state.bank + Math.sin(t * 1.7) * 0.02);
-
-    // FOV：速度感（氮气更广）
-    const fov = 67 + Math.min(1.25, absSpeed / MAX_SPEED) * 16 + (state.nitroActive ? 9 : 0);
-    camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);
-    camera.updateProjectionMatrix();
+    const y = wave + 0.08 + Math.sin(t * 3.4) * 0.025 * speed;
+    const roll = state.bank + Math.sin(t * 1.7) * 0.015;
+    const boat = race.posePlayer(state.x, y, state.z, state.yaw, roll, speed, state.steerSmooth);
+    // 艇首沿 +Z；眼睛稍靠后，让把手和仪表落在画面下缘。
+    boat.localToWorld(camera.position.set(0, 1.48, 0));
+    boat.getWorldQuaternion(camera.quaternion);
+    camera.rotateY(Math.PI + state.steerSmooth * 0.06);
+    applyView(camera, state, dt, -0.095, 0, 67 + speed * 14 + (state.nitroActive ? 6 : 0));
   }
 
-  return { state, keys, start, stop, setKey, clearKeys, addLook, update };
+  return { ...ride, keys, setKey, clearKeys };
 }
 
-/* ------------------------------------------------------------------ */
-/*  2) 摩天轮：吊舱内缓慢旋转，越过最高点俯瞰全园与大海；可加速 & 环视     */
-/* ------------------------------------------------------------------ */
+// 摩天轮：登乘时固定最低的吊舱，以吊舱局部 +Z 为窗外，避免经过顶点时翻转。
 export function createWheelRide(wheel) {
-  const info = wheel.userData.info;
-  const state = {
-    active: false,
-    phase: 'ready',
-    entering: 0,
-    cabinIndex: null,
-    yawLook: 0,
-    pitchLook: 0,
-    boost: 1,
-    ridesDone: 0,
-    finished: false,
-    progress: 0,
-    angleSum: 0,
-    lastAngle: 0,
-    peakY: 0,
-  };
-  let enterCb = null;
-  const look = { dx: 0, dy: 0 };
-
-  function pickCabinIndex() {
-    // 选一个此刻靠近登乘口（低处）的吊舱，便于"登舱"
-    const cabins = info.cabins;
-    const entry = info.entryAngle;
-    let best = 0, bestScore = Infinity;
-    for (let i = 0; i < cabins.length; i++) {
-      const a = cabins[i].userData.angle;
-      const d = Math.abs(Math.atan2(Math.sin(a - entry), Math.cos(a - entry)));
-      // 轮盘当前转角也折算进去
-      const worldA = a; // 角度已含轮盘初始相位
-      if (d < bestScore) { bestScore = d; best = i; }
-    }
-    return best;
-  }
-
-  function start(cb) {
-    state.active = true;
-    state.phase = 'entering';
-    state.entering = 0.9;
-    state.yawLook = 0;
-    state.pitchLook = 0;
-    state.boost = 1;
-    state.finished = false;
-    state.progress = 0;
-    state.angleSum = 0;
-    state.peakY = 0;
-    enterCb = cb;
-  }
-
-  function stop() {
-    state.active = false;
-    state.phase = 'ready';
-    wheel.userData.setSpeedBoost?.(1);
-    state.boost = 1;
-    state.finished = false;
-  }
-
-  function addLook(dx, dy) {
-    look.dx += dx;
-    look.dy += dy;
-  }
-
-  const camPos = new THREE.Vector3();
-  const camQ = new THREE.Quaternion();
-  const tmpV = new THREE.Vector3();
-  const target = new THREE.Vector3();
-  const radial = new THREE.Vector3();
-
-  const hubPos = new THREE.Vector3();
-  const outDir = new THREE.Vector3();
-
-  function update(dt, t, camera) {
-    if (!state.active) return;
-    if (state.phase === 'entering') {
-      state.entering -= dt;
-      if (state.entering <= 0) {
-        state.phase = 'riding';
-        if (state.cabinIndex === null) state.cabinIndex = pickCabinIndex();
-        if (enterCb) enterCb({ mode: 'wheel' });
-      }
-      return;
-    }
-
-    // 乘坐期间轮盘加速到 1.7×
-    state.boost += (1.7 - state.boost) * Math.min(1, dt * 1.8);
-    wheel.userData.setSpeedBoost?.(state.boost);
-
-    // 进度：吊舱转过一整圈即完成
-    const wheelAng = wheel.userData.getAngle();
-    let dW = wheelAng - state.lastAngle;
-    if (dW < 0) dW += Math.PI * 2;
-    state.lastAngle = wheelAng;
-    state.angleSum += dW;
-    state.progress = Math.min(1, state.angleSum / TAU);
-    state.finished = state.progress >= 1;
-
-    if (state.cabinIndex === null) state.cabinIndex = pickCabinIndex();
-    const cabin = info.cabins[state.cabinIndex];
-    cabin.getWorldPosition(camPos);
-    state.peakY = Math.max(state.peakY, camPos.y);
-    // 轮毂世界坐标
-    if (info.hubWorld) hubPos.copy(info.hubWorld); else hubPos.set(info.worldX + wheel.position.x, info.hubY + wheel.position.y, info.worldZ + wheel.position.z);
-    // 相机：吊舱内视点（吊点下方 1.5m，略向舱外偏移）
-    outDir.set(camPos.x - hubPos.x, 0, camPos.z - hubPos.z);
-    if (outDir.lengthSq() < 1e-4) outDir.set(1, 0, 0);
-    outDir.normalize();
-    camPos.y -= 1.52;
-    camPos.addScaledVector(outDir, 0.34); // 靠近舱壁看风景
-    camera.position.copy(camPos);
-
-    // 环视
-    state.yawLook += look.dx * 0.0026;
-    state.pitchLook = THREE.MathUtils.clamp(state.pitchLook - look.dy * 0.0022, -0.95, 0.95);
-    look.dx = 0; look.dy = 0;
-    state.yawLook *= Math.exp(-dt * 0.4);
-    state.pitchLook *= Math.exp(-dt * 0.55);
-
-    // 视线：以「舱外方向」为主（这样 A 字支架永远在身后），加一点切向与岛心，
-    // 舱在靠海一侧时看大海与海岸线，转到靠岛一侧时看乐园全貌
-    const islandDir = new THREE.Vector3(-camPos.x, 0, -camPos.z);
-    if (islandDir.lengthSq() < 1e-4) islandDir.copy(outDir);
-    islandDir.normalize();
-    const tangent = new THREE.Vector3(-outDir.z, 0, outDir.x).multiplyScalar(Math.cos(t * 0.22) > 0 ? 1 : -1);
-    const dir = outDir.clone().multiplyScalar(0.92).addScaledVector(islandDir, 0.12).addScaledVector(tangent, 0.26).normalize();
-    let yaw = Math.atan2(dir.x, dir.z) + state.yawLook;
-    let pitch = -0.16 + state.pitchLook + Math.sin(t * 0.8) * 0.012;
-    target.set(
-      camPos.x + Math.sin(yaw) * Math.cos(pitch) * 14,
-      camPos.y + Math.sin(pitch) * 14,
-      camPos.z + Math.cos(yaw) * Math.cos(pitch) * 14
-    );
-    camera.up.copy(up);
-    camera.lookAt(target);
-    camera.rotateZ(Math.sin(t * 1.5 + 0.4) * 0.025);
-
-    // 升至最高点附近：轻微拉宽视野、视线偏向岛心落日
-    const hubY = (info.hubWorld ? info.hubWorld.y : 0);
-    const heightK = THREE.MathUtils.clamp((camPos.y - hubY) / Math.max(1, info.radius || 8), -1, 1);
-    state.peakK = (state.peakK || 0) + (Math.max(0, heightK) - (state.peakK || 0)) * Math.min(1, dt * 2);
-    const fov = 73 + state.peakK * 5;
-    camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
-    camera.updateProjectionMatrix();
-  }
-
-  return { state, keys: {}, start, stop, setKey: () => false, clearKeys: () => {}, addLook, update };
+  const { info, getAngle, setSpeedBoost } = wheel.userData;
+  return createRide('wheel', {
+    cabinIndex: null, boost: 1, angleSum: 0, lastAngle: 0, peakY: 0, fov: 73,
+  }, {
+    start(s) {
+      s.lastAngle = getAngle();
+      let lowest = Infinity;
+      info.cabins.forEach((c, i) => {
+        const y = Math.sin(c.userData.angle - s.lastAngle);
+        if (y < lowest) { lowest = y; s.cabinIndex = i; }
+      });
+      info.cabins[s.cabinIndex].userData.passengers.visible = false;
+    },
+    stop(s) {
+      info.cabins[s.cabinIndex].userData.passengers.visible = true;
+      setSpeedBoost(1);
+    },
+    advance(s, dt) {
+      s.boost = damp(s.boost, 1.7, 1.8, dt);
+      setSpeedBoost(s.boost);
+      const delta = getAngle() - s.lastAngle;
+      s.angleSum += delta < -Math.PI ? delta + TAU : Math.max(0, delta);
+      s.progress = Math.min(1, s.angleSum / TAU);
+    },
+    sample(s, dt, t, camera) {
+      s.lastAngle = getAngle();
+      const cabin = info.cabins[s.cabinIndex];
+      cabin.localToWorld(camera.position.set(0, -1.59, -0.055));
+      cabin.getWorldQuaternion(camera.quaternion);
+      camera.rotateY(Math.PI);
+      const phase = cabin.userData.angle - s.lastAngle;
+      const height = (1 + Math.sin(phase)) * 0.5;
+      s.peakY = Math.max(s.peakY, camera.position.y);
+      camera.rotateY(0.18 * Math.cos(phase));
+      applyView(camera, s, dt, -0.065 - height * 0.23, 0, 73 + height * 4);
+    },
+  });
 }
 
-/* ------------------------------------------------------------------ */
-/*  3) 过山车：坐在车头，弯道压弯、俯冲失重、极速；鼠标可环顾            */
-/* ------------------------------------------------------------------ */
+// 过山车：沿实际车头累计弧长，穿过站台只是跨过参数零点，不代表已乘满一圈。
 export function createCoasterRide(coaster) {
   const meta = coaster.userData.meta;
-  const DURATION = 24;
-  const state = {
-    active: false, phase: 'ready', entering: 0,
-    trainIndex: 0, seatOffset: meta.offsets[0] + 0.25, // 车头（最前一节）座位，略靠前
-    yawLook: 0, pitchLook: 0, speedKmh: 0, timeRiding: 0,
-    finished: false, duration: DURATION, progress: 0, laps: 0, lastU: null, peakKmh: 0,
-  };
-  let enterCb = null;
-  const look = { dx: 0, dy: 0 };
-
-  function start(cb) {
-    state.active = true;
-    state.phase = 'entering';
-    state.entering = 0.9;
-    state.yawLook = 0; state.pitchLook = 0;
-    state.timeRiding = 0; state.speedKmh = 0;
-    state.finished = false; state.progress = 0; state.laps = 0; state.lastU = null; state.peakKmh = 0;
-    // 选车头离站台最近的一列
-    enterCb = cb;
-  }
-
-  function stop() {
-    state.active = false;
-    state.phase = 'ready';
-    state.finished = false;
-    meta.setThrill?.(0);
-  }
-
-  function addLook(dx, dy) {
-    look.dx += dx; look.dy += dy;
-  }
-
-  const camPos = new THREE.Vector3();
-  const camQuat = new THREE.Quaternion();
-  const euler = new THREE.Euler(0, 0, 0, 'YXZ');
-  const tan = new THREE.Vector3();
-  const upV = new THREE.Vector3(0, 1, 0);
-
-  function update(dt, t, camera) {
-    if (!state.active) return;
-    if (state.phase === 'entering') {
-      state.entering -= dt;
-      if (state.entering <= 0) {
-        state.phase = 'riding';
-        meta.setThrill?.(1);
-        if (enterCb) enterCb({ mode: 'coaster' });
-      }
-      return;
-    }
-
-    state.timeRiding += dt;
-    const train = meta.trains[state.trainIndex] || meta.trains[0];
-    const u = (((train.u - state.seatOffset / meta.length) % 1) + 1) % 1;
-
-    // 进度：过一整圈（或时长到达）即完成一轮
-    if (state.lastU !== null && u < state.lastU - 0.5) state.laps += 1;
-    state.lastU = u;
-    state.progress = Math.min(1, Math.max(state.timeRiding / DURATION, state.laps));
-    state.finished = state.progress >= 1;
-
-    // 座位位姿：轨道点 + 上方向偏移 1.46
-    meta.getSeatPose(u, camPos, camQuat);
-    camera.position.copy(camPos);
-    camera.quaternion.copy(camQuat);
-
-    // 环视（附加到座位朝向之上）
-    state.yawLook += look.dx * 0.0026;
-    state.pitchLook = THREE.MathUtils.clamp(state.pitchLook - look.dy * 0.0022, -0.85, 0.85);
-    look.dx = 0; look.dy = 0;
-    state.yawLook *= Math.exp(-dt * 0.8);
-    state.pitchLook *= Math.exp(-dt * 1.0);
-
-    euler.set(state.pitchLook - 0.10, state.yawLook, 0, 'YXZ');
-    camera.quaternion.multiply(new THREE.Quaternion().setFromEuler(euler));
-
-    // 失重检测：轨道高度变化率 → 俯冲瞬间轻微抬视线+相机上浮，爬升时下压
-    const curY = camPos.y;
-    if (state.prevY === undefined) state.prevY = curY;
-    const vy = (curY - state.prevY) / Math.max(dt, 1e-3);
-    state.prevY = curY;
-    state.airtime = (state.airtime || 0) + ((THREE.MathUtils.clamp(-vy / 12, -1, 1)) - (state.airtime || 0)) * Math.min(1, dt * 6);
-    camera.position.y += state.airtime * 0.24;
-    camera.rotateX(state.airtime * 0.018);
-
-    // 失重/极速颤抖（贴地视角）
-    const mult = train.speedMult || 1;
-    const shake = Math.min(1.3, mult * 0.75 + Math.abs(state.airtime) * 0.25);
-    camera.rotateZ(Math.sin(t * 8.3) * 0.007 * shake);
-    camera.rotateX(Math.sin(t * 11.7) * 0.005 * shake);
-    // 过弯侧倾（用轨道切线变化近似）
-    if (state.prevTan) {
-      const dot = THREE.MathUtils.clamp(state.prevTan.dot(tan.set(0, 0, 0)), -1, 1);
-      void dot;
-    }
-
-    // 轨道切线变化 → 弯道侧倾（沿曲率方向压弯）
-    {
-      const tanN = meta.curve.getTangentAt(u);
-      if (!state.prevTan) state.prevTan = tanN.clone();
-      const cross = state.prevTan.x * tanN.z - state.prevTan.z * tanN.x;
-      state.bank = (state.bank || 0) + ((THREE.MathUtils.clamp(-cross * 9, -0.22, 0.22)) - (state.bank || 0)) * Math.min(1, dt * 5);
-      state.prevTan.copy(tanN);
-      camera.rotateZ(state.bank);
-    }
-
-    // 表速（1.6× 换算，给足速度感）
-    const ms = (train.speedMult || 1) * meta.speedU * meta.length * 1.55;
-    state.speedKmh = ms * 3.6 * 1.55;
-    state.peakKmh = Math.max(state.peakKmh, state.speedKmh);
-    // FOV：俯冲时拉满
-    const fov = 72 + Math.min(26, mult * 13);
-    camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);
-    camera.updateProjectionMatrix();
-  }
-
-  return { state, keys: {}, start, stop, setKey: () => false, clearKeys: () => {}, addLook, update };
+  const forward = new THREE.Vector3();
+  const prev = new THREE.Vector3();
+  return createRide('coaster', {
+    trainIndex: 0, speedKmh: 0, peakKmh: 0, laps: 0, lastU: 0, bank: 0, airtime: 0, fov: 77,
+  }, {
+    start(s) {
+      let nearest = Infinity;
+      meta.trains.forEach((train, i) => {
+        const u = meta.leadU(train);
+        const distance = Math.min(u, 1 - u);
+        if (distance < nearest) { nearest = distance; s.trainIndex = i; }
+      });
+      s.lastU = meta.leadU(meta.trains[s.trainIndex]);
+      prev.set(0, 0, 0);
+    },
+    stop() { meta.setThrill(0); },
+    advance(s) {
+      meta.setThrill(1);
+      const train = meta.trains[s.trainIndex];
+      const delta = meta.leadU(train) - s.lastU;
+      s.progress = Math.min(1, s.progress + (delta < -0.5 ? delta + 1 : Math.max(0, delta)));
+      s.laps = Math.floor(s.progress);
+      s.speedKmh = (train.speedMult || 1) * meta.speedU * meta.length * 3.6 * 1.55;
+      s.peakKmh = Math.max(s.peakKmh, s.speedKmh);
+    },
+    sample(s, dt, t, camera) {
+      const train = meta.trains[s.trainIndex];
+      s.lastU = meta.leadU(train);
+      meta.getSeatPose(s.lastU, camera.position, camera.quaternion);
+      forward.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      const turn = (prev.x * forward.z - prev.z * forward.x) / Math.max(dt, 0.001);
+      prev.copy(forward);
+      s.bank = damp(s.bank, clamp(-turn * 0.09, -0.18, 0.18), 5, dt);
+      s.airtime = damp(s.airtime, -forward.y, 6, dt);
+      camera.translateY(s.airtime * 0.08);
+      applyView(camera, s, dt, -0.08 + s.airtime * 0.025, s.bank, 69 + Math.min(19, (train.speedMult || 1) * 8));
+    },
+  });
 }
 
 /* ================================================================== */
@@ -588,8 +374,6 @@ export function createSpeedFx(scene) {
   let intensity = 0; // 0..1
   let nitro = 0;
 
-  const camera = new THREE.PerspectiveCamera();
-
   function setState(speedNorm, nitroOn) {
     intensity = Math.min(1, Math.max(0, speedNorm));
     nitro = nitroOn ? 1 : 0;
@@ -600,9 +384,10 @@ export function createSpeedFx(scene) {
       const s = spray[cursor];
       cursor = (cursor + 1) % SPRAY_COUNT;
       s.life = 1;
-      s.x = pos.x + (Math.random() - 0.5) * 1.6 * right + (Math.random() - 0.5) * 0.5 * forward;
+      const across = (Math.random() - 0.5) * 1.6, along = (Math.random() - 0.5) * 0.5;
+      s.x = pos.x + across * right.x + along * forward.x;
       s.y = 0.2 + Math.random() * 0.4;
-      s.z = pos.z + (Math.random() - 0.5) * 1.6 * right.z + (Math.random() - 0.5) * 0.5 * forward.z;
+      s.z = pos.z + across * right.z + along * forward.z;
       s.vx = right.x * (Math.random() - 0.5) * 6 + forward.x * (Math.random() - 0.2) * 3;
       s.vz = right.z * (Math.random() - 0.5) * 6 + forward.z * (Math.random() - 0.2) * 3;
       s.vy = 2 + Math.random() * 3.5;
@@ -642,7 +427,6 @@ export function createSpeedFx(scene) {
 
     // 速度线：在相机前方空间内把短线沿 z 拉长，绕相机轴旋绕
     if (lines.visible) {
-      const rad = cam.fov * Math.PI / 180;
       const base = 1.6;
       for (let i = 0; i < LINE_COUNT; i++) {
         const sd = lineSeeds[i];
@@ -668,264 +452,50 @@ export function createSpeedFx(scene) {
   return { group, setState, emitSpray, update };
 }
 
-/* ------------------------------------------------------------------ */
-/*  4) 旋转木马第一人称：骑上木马随转盘旋转，上下起伏，可加速与环视       */
-/* ------------------------------------------------------------------ */
+// 旋转木马：直接取鞍座所在木马的世界位姿，不再重复推算转盘相位和起伏。
 export function createCarouselRide(carousel) {
   const info = carousel.userData.carousel;
-  const DURATION = 16; // 骑一圈完整的木马：约 16 秒
-  const state = {
-    active: false, phase: 'ready', entering: 0,
-    yawLook: 0, pitchLook: 0, boost: 1, timeRiding: 0,
-    horseIndex: 2, finished: false, duration: DURATION, progress: 0, lapAngle: 0, lastAngle: 0,
-  };
-  let enterCb = null;
-  const look = { dx: 0, dy: 0 };
-  const camPos = new THREE.Vector3();
-  const target = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
-  const fwd = new THREE.Vector3();
-  const right = new THREE.Vector3();
-
-  function start(cb) {
-    state.active = true; state.phase = 'entering'; state.entering = 0.9;
-    state.yawLook = 0; state.pitchLook = 0; state.boost = 1; state.timeRiding = 0;
-    state.finished = false; state.progress = 0; state.lapAngle = 0; state.lastAngle = info.getAngle();
-    state.horseIndex = 2;
-    enterCb = cb;
-  }
-  function stop() {
-    state.active = false; state.phase = 'ready';
-    carousel.userData.setSpeedBoost?.(1);
-    state.boost = 1;
-    state.finished = false;
-  }
-  function addLook(dx, dy) { look.dx += dx; look.dy += dy; }
-
-  function update(dt, t, camera) {
-    if (!state.active) return;
-    if (state.phase === 'entering') {
-      state.entering -= dt;
-      if (state.entering <= 0) {
-        state.phase = 'riding';
-        if (enterCb) enterCb({ mode: 'carousel' });
-      }
-      return;
-    }
-    state.timeRiding += dt;
-    // 乘坐期间略微加速，避免转速过快
-    state.boost += (1.3 - state.boost) * Math.min(1, dt * 1.6);
-    carousel.userData.setSpeedBoost?.(state.boost);
-
-    const ang = info.getAngle();
-    // 进度：转满约 1.5 圈（或时长到达）即完成一轮
-    let dAng = ang - state.lastAngle;
-    if (dAng < 0) dAng += Math.PI * 2;
-    state.lastAngle = ang;
-    state.lapAngle += dAng;
-    state.progress = Math.min(1, Math.max(state.timeRiding / DURATION, state.lapAngle / (Math.PI * 2.6)));
-    state.finished = state.progress >= 1;
-    const H = info.horses.length;
-    const h = info.horses[state.horseIndex % H];
-    const radius = info.R * 0.68;
-    // 转盘顺时针（俯视）转动：木马世界角 = 初始角 + 旋转角
-    const a = h.a + ang;
-    // 与 carousel 里的木马动画保持一致：柔和上下起伏，不随转速加快
-    const bob = info.bob || { amp: 0.06, freq: 1.7, camRoll: 0.008 };
-    const bobPh = t * bob.freq + h.phase;
-    const bobY = Math.sin(bobPh) * bob.amp;
-    const px = info.center.x + Math.cos(a) * radius;
-    const pz = info.center.z + Math.sin(a) * radius;
-    const py = info.center.y + 0.52 + 1.18 + bobY + 0.82; // 骑手头部在木马鞍上方的视点
-
-    // 切线方向（俯视顺时针）：d/dθ (cosθ, sinθ) = (-sinθ, cosθ)
-    fwd.set(-Math.sin(a), 0, Math.cos(a));
-    right.set(fwd.z, 0, -fwd.x);
-
-    state.yawLook += look.dx * 0.0026;
-    state.pitchLook = THREE.MathUtils.clamp(state.pitchLook - look.dy * 0.0022, -0.85, 0.85);
-    look.dx = 0; look.dy = 0;
-    state.yawLook *= Math.exp(-dt * 0.5);
-    state.pitchLook *= Math.exp(-dt * 0.7);
-
-    camPos.set(px, py, pz);
-    const yaw = state.yawLook;
-    target.copy(camPos)
-      .addScaledVector(fwd, Math.cos(yaw) * 10)
-      .addScaledVector(right, Math.sin(yaw) * 10);
-    target.y += state.pitchLook * 7 - 0.8;
-    camera.position.copy(camPos);
-    camera.up.copy(up);
-    camera.lookAt(target);
-    // 木马起伏（已大幅减弱，避免晃眼）
-    camera.rotateZ(Math.sin(bobPh) * bob.camRoll);
-
-    const fov = 68;
-    camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
-    camera.updateProjectionMatrix();
-  }
-
-  return { state, keys: {}, start, stop, setKey: () => false, clearKeys: () => {}, addLook, update };
+  return createRide('carousel', { horseIndex: info.seatIndex, duration: 16, boost: 1, fov: 68 }, {
+    stop() { info.setSpeedBoost(1); },
+    advance(s, dt) {
+      s.boost = damp(s.boost, 1.3, 1.6, dt);
+      info.setSpeedBoost(s.boost);
+    },
+    sample(s, dt, t, camera) {
+      const { horse } = info.horses[s.horseIndex];
+      horse.localToWorld(camera.position.set(-0.09, 1.03, 0));
+      horse.getWorldQuaternion(camera.quaternion);
+      camera.rotateY(-Math.PI / 2);
+      applyView(camera, s, dt, -0.11 - horse.rotation.z * 0.75, 0, 68);
+    },
+  });
 }
 
-/* ------------------------------------------------------------------ */
-/*  5) 大摆锤第一人称：坐在环形座舱里，随摆臂冲向 60° 高空              */
-/* ------------------------------------------------------------------ */
+// 摆锤和海盗船的座位都面向局部 +X；适度抵消俯仰，仍让前方护栏留在视野下部。
+function createSwingRide(mode, info, seat, eye, gain) {
+  return createRide(mode, { duration: 18, theta: 0, peakDeg: 0, excite: 0, fov: 68 }, {
+    advance(s, dt) {
+      const th = info.getTheta();
+      const speed = Math.abs(th - s.theta) / Math.max(dt, 0.001);
+      s.excite = damp(s.excite, Math.min(1, speed * gain), 5, dt);
+      s.peakDeg = Math.max(s.peakDeg, Math.abs(th) * 180 / Math.PI);
+    },
+    sample(s, dt, t, camera) {
+      s.theta = info.getTheta();
+      seat.localToWorld(camera.position.copy(eye));
+      seat.getWorldQuaternion(camera.quaternion);
+      camera.rotateY(-Math.PI / 2);
+      applyView(camera, s, dt, -0.09 - s.theta * 0.2, 0, 68 + s.excite * 14);
+    },
+  });
+}
+
 export function createPendulumRide(pendulum) {
   const info = pendulum.userData.pendulum;
-  const DURATION = 18;
-  const state = { active: false, phase: 'ready', entering: 0, yawLook: 0, pitchLook: 0, timeRiding: 0, theta: 0, excite: 0, finished: false, duration: DURATION, progress: 0, peakDeg: 0 };
-  let enterCb = null;
-  const look = { dx: 0, dy: 0 };
-  const camPos = new THREE.Vector3();
-  const target = new THREE.Vector3();
-  const fwd = new THREE.Vector3();
-  const right = new THREE.Vector3();
-  const worldUp = new THREE.Vector3(0, 1, 0);
-  const q = new THREE.Quaternion();
-  const localFwd = new THREE.Vector3(1, 0, 0);
-  const seatLocal = new THREE.Vector3(0, 0.42, 0);
-
-  function start(cb) {
-    state.active = true; state.phase = 'entering'; state.entering = 0.9;
-    state.yawLook = 0; state.pitchLook = 0; state.timeRiding = 0;
-    state.finished = false; state.progress = 0; state.peakDeg = 0;
-    enterCb = cb;
-  }
-  function stop() {
-    state.active = false; state.phase = 'ready';
-    state.finished = false;
-  }
-  function addLook(dx, dy) { look.dx += dx; look.dy += dy; }
-
-  function update(dt, t, camera) {
-    if (!state.active) return;
-    if (state.phase === 'entering') {
-      state.entering -= dt;
-      if (state.entering <= 0) {
-        state.phase = 'riding';
-        if (enterCb) enterCb({ mode: 'pendulum' });
-      }
-      return;
-    }
-    state.timeRiding += dt;
-    state.progress = Math.min(1, state.timeRiding / DURATION);
-    state.peakDeg = Math.max(state.peakDeg, Math.abs(info.getTheta()) * 180 / Math.PI);
-    state.finished = state.progress >= 1;
-    // 相机跟着座舱的真实世界位姿（座舱位于吊点下方；local +x 是乘坐时的"前方"）
-    // 视点前移到座舱外沿，避开中心鼓与乘客，看到的是开阔的乐园与天空
-    info.cabin.getWorldQuaternion(q);
-    camPos.set(0.95, 0.26, 0.18).applyQuaternion(q).add(info.cabin.getWorldPosition(new THREE.Vector3()));
-    fwd.copy(localFwd).applyQuaternion(q); fwd.y *= 0.18; fwd.normalize(); // 摆动时略微仰视，但保持地平线稳定
-    right.crossVectors(fwd, worldUp).normalize();
-
-    // 摆动幅度 → 刺激度
-    const th = info.getTheta();
-    const swingSpeed = Math.abs(th - (state.prevTheta ?? th)) / Math.max(dt, 1e-3);
-    state.prevTheta = th;
-    state.excite += (Math.min(1, swingSpeed * 0.55) - state.excite) * Math.min(1, dt * 5);
-
-    state.yawLook += look.dx * 0.0026;
-    state.pitchLook = THREE.MathUtils.clamp(state.pitchLook - look.dy * 0.0022, -0.9, 0.9);
-    look.dx = 0; look.dy = 0;
-    state.yawLook *= Math.exp(-dt * 0.55);
-    state.pitchLook *= Math.exp(-dt * 0.8);
-
-    const yaw = state.yawLook;
-    target.copy(camPos)
-      .addScaledVector(fwd, Math.cos(yaw) * 10)
-      .addScaledVector(right, Math.sin(yaw) * 10);
-    target.y += state.pitchLook * 7;
-    camera.position.copy(camPos);
-    camera.up.copy(worldUp);
-    camera.lookAt(target);
-    // 摆到高处时身体后仰的感觉（只倾斜一点点，避免看着晕）
-    camera.rotateZ(-th * 0.12 + Math.sin(t * 17) * 0.004 * state.excite);
-
-    const fov = 68 + state.excite * 18;
-    camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);
-    camera.updateProjectionMatrix();
-  }
-
-  return { state, keys: {}, start, stop, setKey: () => false, clearKeys: () => {}, addLook, update };
+  return createSwingRide('pendulum', info, info.cabin, new THREE.Vector3(1.29, 0.37, 0), 0.55);
 }
 
-/* ------------------------------------------------------------------ */
-/*  6) 海盗船第一人称：坐在甲板船舷边，船头随摇臂上下翻飞               */
-/* ------------------------------------------------------------------ */
 export function createShipRide(ship) {
   const info = ship.userData.ship;
-  const DURATION = 18;
-  const state = { active: false, phase: 'ready', entering: 0, yawLook: 0, pitchLook: 0, timeRiding: 0, excite: 0, finished: false, duration: DURATION, progress: 0, peakDeg: 0 };
-  let enterCb = null;
-  const look = { dx: 0, dy: 0 };
-  const camPos = new THREE.Vector3();
-  const target = new THREE.Vector3();
-  const fwd = new THREE.Vector3();
-  const right = new THREE.Vector3();
-  const worldUp = new THREE.Vector3(0, 1, 0);
-  const q = new THREE.Quaternion();
-  const seatLocal = new THREE.Vector3(1.75, 1.38, -0.42); // 甲板前部座位视点（在主桅之前，船头方向 +x，靠左舷 -z）
-  const localFwd = new THREE.Vector3(1, 0, 0);
-
-  function start(cb) {
-    state.active = true; state.phase = 'entering'; state.entering = 0.9;
-    state.yawLook = 0; state.pitchLook = 0; state.timeRiding = 0;
-    state.finished = false; state.progress = 0; state.peakDeg = 0;
-    enterCb = cb;
-  }
-  function stop() {
-    state.active = false; state.phase = 'ready';
-    state.finished = false;
-  }
-  function addLook(dx, dy) { look.dx += dx; look.dy += dy; }
-
-  function update(dt, t, camera) {
-    if (!state.active) return;
-    if (state.phase === 'entering') {
-      state.entering -= dt;
-      if (state.entering <= 0) {
-        state.phase = 'riding';
-        if (enterCb) enterCb({ mode: 'ship' });
-      }
-      return;
-    }
-    state.timeRiding += dt;
-    state.progress = Math.min(1, state.timeRiding / DURATION);
-    state.peakDeg = Math.max(state.peakDeg, Math.abs(info.getTheta()) * 180 / Math.PI);
-    state.finished = state.progress >= 1;
-    // 座位世界坐标（ship 局部 → 世界）
-    info.ship.updateWorldMatrix(true, false);
-    camPos.copy(seatLocal).applyMatrix4(info.ship.matrixWorld);
-    info.ship.getWorldQuaternion(q);
-    fwd.copy(localFwd).applyQuaternion(q); fwd.y *= 0.2; fwd.normalize(); // 压低俯仰，保持视野较平
-    right.crossVectors(fwd, worldUp).normalize();
-
-    const th = info.getTheta();
-    const swingSpeed = Math.abs(th - (state.prevTheta ?? th)) / Math.max(dt, 1e-3);
-    state.prevTheta = th;
-    state.excite += (Math.min(1, swingSpeed * 0.6) - state.excite) * Math.min(1, dt * 5);
-
-    state.yawLook += look.dx * 0.0026;
-    state.pitchLook = THREE.MathUtils.clamp(state.pitchLook - look.dy * 0.0022, -0.9, 0.9);
-    look.dx = 0; look.dy = 0;
-    state.yawLook *= Math.exp(-dt * 0.55);
-    state.pitchLook *= Math.exp(-dt * 0.8);
-
-    const yaw = state.yawLook;
-    target.copy(camPos)
-      .addScaledVector(fwd, Math.cos(yaw) * 10)
-      .addScaledVector(right, Math.sin(yaw) * 10);
-    target.y += state.pitchLook * 7;
-    camera.position.copy(camPos);
-    camera.up.copy(worldUp);
-    camera.lookAt(target);
-    camera.rotateZ(-th * 0.10 + Math.sin(t * 16) * 0.004 * state.excite);
-
-    const fov = 68 + state.excite * 16;
-    camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);
-    camera.updateProjectionMatrix();
-  }
-
-  return { state, keys: {}, start, stop, setKey: () => false, clearKeys: () => {}, addLook, update };
+  return createSwingRide('ship', info, info.ship, new THREE.Vector3(1.55, 1.55, -0.30), 0.6);
 }

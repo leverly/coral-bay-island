@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addPavingDetail } from './surfaceDetail.js';
 
 /** 计算 Catmull-Rom 平滑折线（XZ 平面） */
 export function catmullRom2D(points, segments = 24) {
@@ -19,41 +20,59 @@ export function catmullRom2D(points, segments = 24) {
 
 /** 沿平滑折线构建一条扁平带状网格（小径） */
 export function buildRibbon(points, { halfWidth = 0.95, lift = 0.06, yAt = () => 0, material, edgeMaterial, uScale = 0.25, edgeHeight = 0.2, edgeWidth = 0.24 }) {
-  const samples = points.map(([x, z]) => ({ x, z, y: yAt(x, z) }));
-  const widths = [];
-  let arc = 0;
-  for (let i = 0; i < samples.length; i++) {
-    if (i > 0) arc += Math.hypot(samples[i].x - samples[i - 1].x, samples[i].z - samples[i - 1].z);
-    // 宽度按弧长缓慢起伏（不能按采样点索引，否则采样加密时会变成高频锯齿）
-    widths.push(halfWidth * (0.93 + 0.07 * Math.sin(arc * 0.45 + 0.6)));
-  }
-  const positions = [], normals = [], uvs = [], indices = [];
-
-  for (let i = 0; i < samples.length; i++) {
-    const p = samples[i];
-    const prev = samples[Math.max(0, i - 1)];
-    const next = samples[Math.min(samples.length - 1, i + 1)];
-    let tx = next.x - prev.x, tz = next.z - prev.z;
-    const len = Math.hypot(tx, tz) || 1;
-    tx /= len; tz /= len;
-    const nx = -tz, nz = tx;
-    const w = widths[i];
-    for (const side of [-1, 1]) {
-      const x = p.x + nx * w * side;
-      const z = p.z + nz * w * side;
-      positions.push(x, yAt(x, z) + lift, z);
-      normals.push(0, 1, 0);
-      uvs.push(side < 0 ? 0 : 1, i * uScale);
+  // 稀疏直线段也要贴坡；不改变外部灯柱、长椅使用的 samplePath 结果。
+  const samples = [];
+  let length = 0;
+  for (const [x, z] of points) {
+    const start = samples.at(-1);
+    const span = start ? Math.hypot(x - start.x, z - start.z) : 0;
+    if (start && span < 1e-6) continue;
+    const steps = Math.max(1, Math.ceil(span / 0.65));
+    for (let j = 1; j <= steps; j++) {
+      const sx = j === steps ? x : start.x + (x - start.x) * j / steps;
+      const sz = j === steps ? z : start.z + (z - start.z) * j / steps;
+      const y = yAt(sx, sz);
+      const prev = samples.at(-1);
+      if (prev) length += Math.hypot(sx - prev.x, y - prev.y, sz - prev.z);
+      samples.push({ x: sx, z: sz, y, arc: length });
     }
-    if (i < samples.length - 1) {
-      const a = i * 2;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const group = new THREE.Group();
+  const n = samples.length;
+  if (n < 2) return group;
+  addPavingDetail(material);
+  const closed = n > 2 && Math.hypot(samples[0].x - samples[n - 1].x, samples[0].z - samples[n - 1].z) < 1e-5;
+  // 环路首尾共享切线；贴图和宽度变化在闭合处恰好走完整周期。
+  const rate = scale => closed ? Math.round(length * scale) / length : scale;
+  const widthRate = rate(0.45 / (2 * Math.PI)) * 2 * Math.PI;
+  const pathRate = rate(uScale), curbRate = rate(0.4);
+  const positions = [], uvs = [], indices = [];
+  const strips = 4, stride = strips + 1;
+  for (let i = 0; i < n; i++) {
+    const p = samples[i];
+    const prev = samples[i - 1] ?? samples[closed ? n - 2 : 0];
+    const next = samples[i + 1] ?? samples[closed ? 1 : n - 1];
+    const dx = next.x - prev.x, dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz) || 1;
+    p.nx = -dz / len;
+    p.nz = dx / len;
+    p.w = halfWidth * (0.93 + 0.07 * Math.sin(p.arc * widthRate + 0.6));
+    // 两侧、四分点与中心分别采样，防止山坡上横跨两边的长三角穿地。
+    for (let j = 0; j <= strips; j++) {
+      const u = j / strips, offset = p.w * (2 * u - 1);
+      const x = p.x + p.nx * offset, z = p.z + p.nz * offset;
+      const y = offset === 0 ? p.y : yAt(x, z);
+      positions.push(x, y + lift, z);
+      uvs.push(u, p.arc * pathRate);
+      if (i < n - 1 && j < strips) {
+        const a = i * stride + j, b = a + stride;
+        indices.push(a, a + 1, b, a + 1, b + 1, b);
+      }
     }
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
@@ -61,24 +80,15 @@ export function buildRibbon(points, { halfWidth = 0.95, lift = 0.06, yAt = () =>
   ribbon.receiveShadow = true;
   ribbon.renderOrder = 2;
 
-  const group = new THREE.Group();
   group.add(ribbon);
 
   if (edgeMaterial) {
     // 两侧低矮路缘石（梯形截面：内侧竖直、外侧收坡，带石顶面）
     for (const side of [-1, 1]) {
       const cp = [], uvs = [], ci = [];
-      const n = samples.length;
-      const strip = (col, i) => i * 4 + col;
       for (let i = 0; i < n; i++) {
         const p = samples[i];
-        const prev = samples[Math.max(0, i - 1)];
-        const next = samples[Math.min(n - 1, i + 1)];
-        let tx = next.x - prev.x, tz = next.z - prev.z;
-        const len = Math.hypot(tx, tz) || 1;
-        tx /= len; tz /= len;
-        const nx = -tz, nz = tx;
-        const w = widths[i];
+        const { nx, nz, w } = p;
         const ix = p.x + nx * (w + 0.02) * side;
         const iz = p.z + nz * (w + 0.02) * side;
         const ox = p.x + nx * (w + 0.02 + edgeWidth) * side;
@@ -88,11 +98,11 @@ export function buildRibbon(points, { halfWidth = 0.95, lift = 0.06, yAt = () =>
         const top = Math.max(iy, oy) + edgeHeight;
         // 0 内底、1 内顶、2 外顶、3 外底
         cp.push(ix, iy - 0.05, iz, ix, top, iz, ox, top - 0.03, oz, ox, oy - 0.06, oz);
-        const v = i * 0.4;
+        const v = p.arc * curbRate;
         uvs.push(0, v, 0.15, v, 0.35, v, 0.5, v);
         if (i < n - 1) {
-          const a = strip(0, i), b = strip(0, i + 1);
-          if (side > 0) {
+          const a = i * 4, b = a + 4;
+          if (side < 0) {
             for (let k = 0; k < 3; k++) ci.push(a + k, b + k, a + k + 1, a + k + 1, b + k, b + k + 1);
           } else {
             for (let k = 0; k < 3; k++) ci.push(a + k, a + k + 1, b + k, a + k + 1, b + k + 1, b + k);

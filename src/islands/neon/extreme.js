@@ -8,6 +8,7 @@ export function createMaglevWorld() {
   const LENGTH = 420;
   const LAPS = 2;
   const LANE_HALF = 3.1;
+  const PAD_HALF = 1.15;
   // 弯道曲率：正值右弯、负值左弯，用来给车施加离心力
   const CURVE_STEP = 35;
   const curves = [];
@@ -30,7 +31,7 @@ export function createMaglevWorld() {
   function createRun() {
     return {
       key: KEY, phase: 'racing', t: 0, time: 0,
-      s: 0, lap: 0, lane: 0, laneVel: 0, speed: 20,
+      LENGTH, s: 0, lap: 0, lane: 0, laneVel: 0, speed: 20, peakSpeed: 20, boosting: false,
       heat: 0, overheating: false, boostActive: 0, padsHit: 0,
       score: 0, events: [], result: null,
       pads: boostPads.map((p) => ({ ...p })), bestLap: null, lapStart: 0,
@@ -44,7 +45,9 @@ export function createMaglevWorld() {
     const steer = clamp(Number(input.steer) || 0, -1, 1);
     const throttle = clamp(input.throttle != null ? Number(input.throttle) : 1, 0, 1);
     const brake = clamp(input.brake != null ? Number(input.brake) : 0, 0, 1);
-    const wantBoost = !!input.boost && run.heat < 0.96 && !run.overheating;
+    const wantBoost = !!input.boost && brake <= 0.05 && run.heat < 0.96 && !run.overheating;
+    run.boosting = wantBoost;
+    run.boostActive = Math.max(0, run.boostActive - dt);
 
     const curve = curveAt(run.s);
     const speedRatio = clamp(run.speed / 62, 0, 1.4);
@@ -79,8 +82,9 @@ export function createMaglevWorld() {
       if (p.taken) continue;
       if (run.s >= p.s && prevS < p.s) {
         p.taken = true;
-        if (Math.abs(run.lane - p.lane) < 1.15) {
+        if (Math.abs(run.lane - p.lane) < PAD_HALF) {
           run.padsHit++;
+          run.boostActive = 0.65;
           run.speed = Math.min(66, run.speed + 9);
           run.heat = Math.max(0, run.heat - 0.22);
           run.score += 200;
@@ -89,6 +93,7 @@ export function createMaglevWorld() {
       }
     }
 
+    run.peakSpeed = Math.max(run.peakSpeed, run.speed);
     while (run.s >= LENGTH) {
       run.s -= LENGTH;
       run.lap++;
@@ -98,7 +103,7 @@ export function createMaglevWorld() {
       // 新一圈重置路面拾取
       for (const p of run.pads) p.taken = false;
       if (run.lap >= LAPS) {
-        const kmh = Math.round(run.speed * 3.6 * 1.85);
+        const kmh = Math.round(run.peakSpeed * 3.6);
         run.events.push({ type: 'finish', ok: true });
         return (run.result = finish(run, true, '', kmh));
       }
@@ -122,6 +127,6 @@ export function createMaglevWorld() {
     return run.result;
   }
 
-  return { key: KEY, LENGTH, LAPS, LANE_HALF, curves, curveAt, boostPads, createRun, step, finish };
+  return { key: KEY, LENGTH, LAPS, LANE_HALF, PAD_HALF, curves, curveAt, boostPads, createRun, step, finish };
 }
 

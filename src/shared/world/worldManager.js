@@ -99,19 +99,16 @@ export function createWorldManager(scene, { builders, onTravelRequest } = {}) {
     getIsland(id) { return islands[id] || null; },
     isBuilt(id) { return id === 'coral' || !!islands[id]?.built; },
     update(t, dt, activeIsland, playerPos) {
-      // 隧道站动画
-      for (const id of Object.keys(stations)) {
-        const st = stations[id];
-        st.update?.(t);
-        st.marker?.update(t);
-      }
+      // 主题岛的圆牌由各岛统一更新，潜航场景仅在隧道内更新。
+      const station = stations[activeIsland];
+      station?.update?.(t);
+      if (activeIsland === 'coral') station?.marker?.update(t);
       if (activeIsland && activeIsland !== 'coral') {
         const mod = islands[activeIsland];
         if (mod?.built) {
           mod.update(t, dt, playerPos ? { x: playerPos.x - ISLAND_ORIGIN[activeIsland].x, z: playerPos.z - ISLAND_ORIGIN[activeIsland].z } : null);
         }
       }
-      for (const fn of tunnelScenery.updatables) fn(t, dt);
     },
     /** 取当前岛上所有交互点（步行 update 时按岛切换） */
     getInteractables(activeIsland) {

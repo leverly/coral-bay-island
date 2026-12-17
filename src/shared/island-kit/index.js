@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { islandHeightAt, islandRadiusAt, islandRadialT } from '../world/fields.js';
+import { islandHeightAt } from '../world/fields.js';
+import { createOceanGrid, waveGLSL } from '../core/waterSurface.js';
+import { addGroundDetail } from '../core/surfaceDetail.js';
 import { getSharedNoise } from '../core/noiseTexture.js';
 import { buildRibbon, samplePath } from '../core/pathBuilder.js';
 import { ISLAND_THEMES } from '../../islands/themes.js';
@@ -37,7 +39,6 @@ function paintTerrain(id, SIZE, TEX) {
       const x = ((px + 0.5) / TEX - 0.5) * SIZE;
       const z = ((py + 0.5) / TEX - 0.5) * SIZE;
       const h = hAt(x, z);
-      const rt = islandRadialT(id, x, z);
       const n1 = vnoise(x * 0.11 + 3.1, z * 0.11 + 7.7);
       const n2 = vnoise(x * 0.37 + 11.0, z * 0.37 + 2.0);
       const n3 = vnoise(x * 1.15 + 5.0, z * 1.15 + 9.0);
@@ -142,6 +143,7 @@ export function createThemeTerrain(id, { size = 132, seg = 260, texSize = 768 } 
     emissiveIntensity: id === 'neon' ? 0.35 : 0,
     emissiveMap: id === 'neon' ? map : null,
   });
+  addGroundDetail(mat, geo);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.name = `${id}-terrain`;
@@ -154,10 +156,12 @@ export function createThemeWater(id, {
   size = 560, seg = 180, sunColor = '#ffd08a', skyTop = '#2a5cbc', skyMid = '#e9a98c', horizon = '#ffc07a',
 } = {}) {
   const noise = getSharedNoise();
-  const geo = new THREE.PlaneGeometry(size, size, seg, seg);
-  geo.rotateX(-Math.PI / 2);
+  const geo = createOceanGrid(size, seg, 172, 5);
   const uniforms = {
     uTime: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(-0.45, 0.55, 0.5).normalize() },
+    uFogDensity: { value: 0.0036 },
+    uHalfSize: { value: size * 0.5 },
     uDeep: { value: new THREE.Color(deep) },
     uShallow: { value: new THREE.Color(shallow) },
     uLagoon: { value: new THREE.Color(lagoon) },
@@ -176,24 +180,18 @@ export function createThemeWater(id, {
       varying vec3 vW;
       varying vec3 vN;
       varying float vCrest;
-      float wh(vec2 p,float t){
-        float h=0.0;
-        h+=sin(p.x*0.16+t*0.9)*0.34;
-        h+=sin(p.y*0.21-t*0.75+1.3)*0.28;
-        h+=sin((p.x*0.31+p.y*0.26)+t*1.25)*0.16;
-        h+=sin((p.x*0.55-p.y*0.48)+t*1.9)*0.08;
-        return h;
-      }
+      varying vec2 vIslandXZ;
+      ${waveGLSL}
       void main(){
-        vec3 p=position;
-        vec4 wp=modelMatrix*vec4(p,1.0);
-        float h=wh(wp.xz,uTime);
-        float e=0.6;
-        float hx=wh(wp.xz+vec2(e,0.0),uTime);
-        float hz=wh(wp.xz+vec2(0.0,e),uTime);
-        wp.y+=h;
-        vCrest=h;
-        vN=normalize(vec3(-(hx-h)/e,1.0,-(hz-h)/e));
+        vIslandXZ=position.xz;
+        vec4 wp=modelMatrix*vec4(position,1.0);
+        float r=length(vIslandXZ);
+        float amp=mix(0.32,1.0,smoothstep(33.0,76.0,r));
+        float shortWave=1.0-smoothstep(72.0,140.0,r);
+        vec3 wave=oceanWave(vIslandXZ,uTime,vec4(0.34,0.28,0.16*shortWave,0.08*shortWave))*amp;
+        wp.y+=wave.x;
+        vCrest=wave.x;
+        vN=normalize(vec3(-wave.y,1.0,-wave.z));
         vW=wp.xyz;
         gl_Position=projectionMatrix*viewMatrix*wp;
       }
@@ -205,9 +203,14 @@ export function createThemeWater(id, {
       varying vec3 vW;
       varying vec3 vN;
       varying float vCrest;
+      uniform vec3 uSunDir;
+      uniform float uFogDensity, uHalfSize;
+      varying vec2 vIslandXZ;
       ${coastGLSL(id)}
       void main(){
-        vec2 xz=vW.xz;
+        // 岸线、泄湖、噪声都锚在岛内；视线、雾和细节衰减使用真实相机距离。
+        vec2 xz=vIslandXZ;
+        float dCam=distance(cameraPosition,vW);
         float dist=length(xz);
         float edge=coastEdge(xz);
         float t=uTime;
@@ -215,9 +218,9 @@ export function createThemeWater(id, {
         vec4 nB=texture2D(uNoise,xz*0.17+vec2(-t*0.03,t*0.02));
         vec4 nC=texture2D(uNoise,xz*0.52+vec2(t*0.06,t*0.045));
         vec2 g=(nA.rg-0.5)*0.7+(nB.rg-0.5)*0.5+(nC.rg-0.5)*0.32;
-        float farT=smoothstep(60.0,240.0,dist);
-        g*=mix(1.0,0.35,farT);
-        vec3 N=normalize(vN+vec3(g.x,0.0,g.y)*0.9);
+        float farT=smoothstep(45.0,200.0,dCam);
+        g*=mix(0.62,0.24,farT);
+        vec3 N=normalize(vN+vec3(g.x,0.0,g.y));
         vec3 V=normalize(cameraPosition-vW);
         vec3 R=reflect(-V,N);
         R.y=abs(R.y)+0.02;
@@ -229,8 +232,9 @@ export function createThemeWater(id, {
         float caustic=texture2D(uNoise,xz*0.11+vec2(t*0.02,-t*0.017)).g;
         caustic=smoothstep(0.58,0.82,caustic);
         col+=uLagoon*caustic*0.18*(0.35+lagoonT)*(1.0-farT);
-        float diff=max(dot(N,vec3(0.25,0.9,0.3)),0.0);
-        col*=0.72+0.42*diff;
+        vec3 L=normalize(uSunDir);
+        float diff=max(dot(N,L),0.0);
+        col*=0.82+0.38*diff;
         // 天空反射
         float ndv=max(dot(N,V),0.0);
         float fres=0.04+0.96*pow(1.0-ndv,5.0);
@@ -239,14 +243,13 @@ export function createThemeWater(id, {
         sky=mix(sky,uSkyTop,smoothstep(0.16,0.62,rd.y));
         col=mix(col,sky,clamp(fres*0.72+0.05,0.0,0.84));
         // 太阳波光带
-        vec3 L=normalize(vec3(0.0,0.42,0.0));
         vec2 R2=normalize(R.xz+1e-5);
-        float heading=max(dot(R2,normalize(vec2(0.5,0.5))),0.0);
+        float heading=max(dot(R2,normalize(L.xz+1e-5)),0.0);
         float shimmer=0.55*nB.g+0.45*nC.a;
         float streak=pow(heading,48.0)*(0.25+0.85*smoothstep(0.48,0.86,shimmer));
         float sparkle=smoothstep(0.86,0.98,nC.a*0.6+nB.a*0.4)*smoothstep(0.62,0.96,heading);
         float spec=pow(max(dot(N,normalize(V+L)),0.0),240.0);
-        float nearK=1.0-smoothstep(60.0,220.0,dist)*0.8;
+        float nearK=1.0-farT*0.8;
         col+=uSunColor*nearK*(streak*0.36+spec*1.0+sparkle*0.9);
         // 岸线泡沫
         float shore=smoothstep(edge-2.2,edge+0.8,dist)*(1.0-smoothstep(edge+1.4,edge+8.0,dist));
@@ -256,8 +259,9 @@ export function createThemeWater(id, {
         float crest=smoothstep(0.62,1.2,vCrest);
         float foam=clamp(crest*0.34+shoreBreak*0.84,0.0,1.0)*foamNoise;
         col=mix(col,uFoam,foam*0.78);
-        float fog=1.0-exp(-pow(distance(cameraPosition,vW)*0.0036,2.0));
-        col=mix(col,mix(uHorizon,uSkyMid,0.4),clamp(fog,0.0,1.0));
+        float fog=1.0-exp(-pow(dCam*uFogDensity,2.0));
+        float rim=smoothstep(0.78,1.0,max(abs(xz.x),abs(xz.y))/uHalfSize);
+        col=mix(col,uHorizon*0.92,max(fog,rim));
         gl_FragColor=vec4(col,1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -265,6 +269,7 @@ export function createThemeWater(id, {
     `,
   });
   const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'theme-water';
   mesh.position.y = -0.02;
   mesh.frustumCulled = false;
   mesh.renderOrder = 1;
@@ -303,7 +308,8 @@ export function createThemeSky({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
-    vertexShader: `varying vec3 vDir; void main(){ vDir=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    // 天空只跟随相机旋转，避免登岛环绕时日轮与屏幕眩光产生视差。
+    vertexShader: `varying vec3 vDir; void main(){ vDir=position; gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0); }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uTop,uMid,uHorizon,uSun,uSunDir,uCloudColor,uAuroraColor;
       uniform float uTime,uClouds,uStars,uAurora,uBands,uRing;
@@ -331,7 +337,7 @@ export function createThemeSky({
         // 光环（星梦双月环/未来日环）
         if(uRing>0.01){
           float rd=abs(h-0.34);
-          col+=uSun*uRing*smoothstep(0.035,0.0,rd)*0.7;
+          col+=uSun*uRing*(1.0-smoothstep(0.0,0.035,rd))*0.7;
         }
         float sd=max(dot(d,normalize(uSunDir)),0.0);
         col+=uSun*(pow(sd,12.0)*0.24+pow(sd,180.0)*1.0);

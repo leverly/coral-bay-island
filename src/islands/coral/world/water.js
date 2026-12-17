@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getSharedNoise } from '../../../shared/core/noiseTexture.js';
+import { createOceanGrid, waveGLSL } from '../../../shared/core/waterSurface.js';
 
 const vertexShader = /* glsl */ `
   uniform float uTime;
@@ -9,35 +10,20 @@ const vertexShader = /* glsl */ `
   varying vec3 vNormalW;
   varying float vCrest;
 
-  // 多组方向波叠加：返回高度
-  float waveHeight(vec2 p, float t) {
-    float h = 0.0;
-    h += sin(p.x * 0.16 + t * 0.9) * 0.42;
-    h += sin(p.y * 0.21 - t * 0.75 + 1.3) * 0.34;
-    h += sin((p.x * 0.31 + p.y * 0.26) + t * 1.25) * 0.22;
-    h += sin((p.x * 0.55 - p.y * 0.48) + t * 1.9) * 0.10;
-    return h;
-  }
-
+  ${waveGLSL}
   void main() {
-    vec3 p = position;
-    vec4 wp = modelMatrix * vec4(p, 1.0);
-    float t = uTime;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
     float dist = length(wp.xz);
-
-    // 靠近岛屿的浅水区收敛波幅，远海更汹涌
     float openSea = smoothstep(56.0, 126.0, dist);
-    float amp = uWaveAmp * mix(0.5, 1.12, openSea);
-
-    float h = waveHeight(wp.xz, t) * amp;
-    float e = 0.6;
-    float hx = waveHeight(wp.xz + vec2(e, 0.0), t) * amp;
-    float hz = waveHeight(wp.xz + vec2(0.0, e), t) * amp;
-    vCrest = h;
-
-    wp.y += h;
+    float amp = uWaveAmp * mix(0.45, 1.12, openSea);
+    // 网格变粗前先收掉短波，再将长涌平滑融入远海。
+    float shortWave = 1.0 - smoothstep(94.0, 142.0, dist);
+    float swell = 1.0 - smoothstep(130.0, 210.0, dist);
+    vec3 wave = oceanWave(wp.xz, uTime, vec4(0.42, 0.34, 0.22 * shortWave, 0.10 * shortWave)) * amp * swell;
+    vCrest = wave.x;
+    wp.y += wave.x;
     vWorldPos = wp.xyz;
-    vNormalW = normalize(vec3(-(hx - h) / e, 1.0, -(hz - h) / e));
+    vNormalW = normalize(vec3(-wave.y, 1.0, -wave.z));
     gl_Position = projectionMatrix * viewMatrix * wp;
   }
 `;
@@ -52,6 +38,7 @@ const fragmentShader = /* glsl */ `
   uniform float uSunIntensity;
   uniform vec3 uFoamColor;
   uniform vec3 uFogColor;
+  uniform float uFogDensity;
   uniform vec3 uSkyTint;
   uniform vec3 uSkyTop;
   uniform vec3 uSkyMid;
@@ -103,7 +90,8 @@ const fragmentShader = /* glsl */ `
     vec4 nB = texture2D(uNoise, wp2);
     vec4 nC = texture2D(uNoise, wp3);
     vec2 g = (nA.rg - 0.5) * 0.72 + (nB.rg - 0.5) * 0.55 + (nC.rg - 0.5) * 0.34;
-    float farT = smoothstep(60.0, 260.0, dist);
+    float dCam = distance(cameraPosition, vWorldPos);
+    float farT = smoothstep(45.0, 240.0, dCam);
     g *= mix(1.0, 0.35, farT);
 
     vec3 N = normalize(vNormalW);
@@ -145,7 +133,7 @@ const fragmentShader = /* glsl */ `
     float sparkle = smoothstep(0.86, 0.98, nC.a * 0.6 + nB.a * 0.4) * smoothstep(0.62, 0.96, heading);
     float spec = pow(max(dot(N, normalize(V + L)), 0.0), 280.0);
     float sunScale = clamp(uSunIntensity / 2.2, 0.45, 1.3);
-    float nearK = 1.0 - smoothstep(60.0, 220.0, dist) * 0.8;
+    float nearK = 1.0 - smoothstep(60.0, 220.0, dCam) * 0.8;
     col += uSunColor * sunScale * nearK * (streak * 0.40 + band + spec * 1.2 + sparkle * 1.1);
 
     // 浪峰泡沫
@@ -161,8 +149,7 @@ const fragmentShader = /* glsl */ `
     col = mix(col, foamCol, foam * 0.80);
 
     // 距离雾（与场景 FogExp2 近似一致）
-    float dCam = distance(cameraPosition, vWorldPos);
-    float fog = 1.0 - exp(-pow(dCam * 0.0042, 2.0));
+    float fog = 1.0 - exp(-pow(dCam * uFogDensity, 2.0));
     col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
 
     gl_FragColor = vec4(col, 1.0);
@@ -173,9 +160,8 @@ const fragmentShader = /* glsl */ `
 
 export function createWater() {
   const noise = getSharedNoise();
-  // 近处高细分 + 远处平面：320×320 覆盖 720m 已足够，保留原尺寸
-  const geo = new THREE.PlaneGeometry(720, 720, 256, 256);
-  geo.rotateX(-Math.PI / 2);
+  // 保留约 10km 海面与原顶点数，岸边网格间距约 1.2m（原整面缩放后约 39m）。
+  const geo = createOceanGrid(10080, 256, 312, 18);
 
   const uniforms = {
     uTime: { value: 0 },
@@ -188,6 +174,7 @@ export function createWater() {
     uSunIntensity: { value: 2.15 },
     uFoamColor: { value: new THREE.Color('#fff7ea') },
     uFogColor: { value: new THREE.Color('#eeb48c') },
+    uFogDensity: { value: 0.0034 },
     uSkyTint: { value: new THREE.Color('#ffc9a2') },
     uSkyTop: { value: new THREE.Color('#2a5cbc') },
     uSkyMid: { value: new THREE.Color('#e9a98c') },

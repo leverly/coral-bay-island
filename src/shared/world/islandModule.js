@@ -72,8 +72,9 @@ export function createIslandModule(id, builder) {
       if (!built) return;
       for (const fn of built.updatables || []) fn(t, dt);
       for (const m of markers) {
+        if (!playerPos) { m.group.visible = false; continue; }
         m.update(t);
-        if (playerPos && m.group.visible) m.trackPlayer(playerPos.x, playerPos.z, dt);
+        if (m.group.visible) m.trackPlayer(playerPos.x, playerPos.z, dt);
       }
     },
     dispose() {

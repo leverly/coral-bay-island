@@ -81,9 +81,9 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
   sc.right = 68;
   sc.top = 68;
   sc.bottom = -68;
-  sc.updateProjectionMatrix();
   sc.near = 10;
   sc.far = 230;
+  sc.updateProjectionMatrix();
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.035;
   sun.shadow.radius = 4;
@@ -172,7 +172,10 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     if (!TIME_DEFS[name]) name = 'golden';
     timeName = name;
     targetK = TIMES.indexOf(name);
-    if (instant) currentK = targetK;
+    if (instant) {
+      currentK = targetK;
+      envDirty = true;
+    }
   }
   function cycleTime() {
     const idx = (TIMES.indexOf(timeName) + 1) % TIMES.length;
@@ -191,8 +194,10 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
   let pmrem = null;
   let envRT = null;
   let envDirty = true;
-  let envFrames = 0;
-  if (renderer) {
+  let lastEnvK = 1;
+  let themeWater = null;
+  let themeSky = null;
+  if (renderer && (!renderer.extensions || renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'))) {
     try {
       pmrem = new THREE.PMREMGenerator(renderer);
       pmrem.compileEquirectangularShader?.();
@@ -201,9 +206,11 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
 
   function buildEnvironment() {
     if (!pmrem) return;
+    let tex;
     try {
       const W = 64, H = 32;
-      const data = new Float32Array(W * H * 4);
+      const data = new Uint16Array(W * H * 4);
+      const half = THREE.DataUtils.toHalfFloat;
       const top = cur.skyTop, mid = cur.skyMid, hor = cur.horizon, sunC = cur.sunGlow;
       const sea = cur.deep;
       for (let y = 0; y < H; y++) {
@@ -213,7 +220,8 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
           const u = (x + 0.5) / W;
           const az = (u - 0.5) * Math.PI * 2;
           const ce = Math.cos(el), se = Math.sin(el);
-          const dx = Math.sin(az) * ce, dy = se, dz = Math.cos(az) * ce;
+          // three 的 equirectUv 用 atan(z, x)；反向换算须与实际太阳方位一致。
+          const dx = Math.cos(az) * ce, dy = se, dz = Math.sin(az) * ce;
           let r, g, b;
           if (dy >= 0) {
             const t1 = Math.min(1, dy / 0.25);
@@ -222,7 +230,7 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
             g = hor.g + (mid.g - hor.g) * t1 + (top.g - mid.g) * t2;
             b = hor.b + (mid.b - hor.b) * t1 + (top.b - mid.b) * t2;
             const sd = dx * cur.sunDir.x + dy * cur.sunDir.y + dz * cur.sunDir.z;
-            const glow = Math.pow(Math.max(0, sd), 8) * 1.2 + Math.pow(Math.max(0, sd), 64) * 3.0;
+            const glow = (Math.pow(Math.max(0, sd), 8) * 0.35 + Math.pow(Math.max(0, sd), 64) * 2.2) * cur.sunIntensity / 2.2;
             r += sunC.r * glow; g += sunC.g * glow; b += sunC.b * glow;
           } else {
             const t = Math.min(1, -dy / 0.4);
@@ -231,40 +239,70 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
             b = hor.b * (1 - t) + sea.b * t;
           }
           const i = (y * W + x) * 4;
-          data[i] = Math.max(0, Math.min(1, r)); data[i + 1] = Math.max(0, Math.min(1, g));
-          data[i + 2] = Math.max(0, Math.min(1, b)); data[i + 3] = 1;
+          data[i] = half(r); data[i + 1] = half(g);
+          data[i + 2] = half(b); data[i + 3] = half(1);
         }
       }
-      const bytes = new Uint8Array(W * H * 4);
-      for (let i = 0; i < data.length; i++) bytes[i] = Math.round(data[i] * 255);
-      const tex = new THREE.DataTexture(bytes, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
+      // Color 已在线性域；不要再做一次 sRGB 解码，也不要截去太阳的 HDR 高光。
+      tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.HalfFloatType);
       tex.mapping = THREE.EquirectangularReflectionMapping;
-      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.colorSpace = THREE.LinearSRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
       tex.magFilter = THREE.LinearFilter;
       tex.minFilter = THREE.LinearFilter;
       tex.needsUpdate = true;
-      const rt = pmrem.fromEquirectangular(tex);
-      if (envRT) envRT.dispose();
-      envRT = rt;
-      scene.environment = rt.texture;
-      scene.environmentIntensity = 0.32;
-      tex.dispose();
+      envRT = pmrem.fromEquirectangular(tex, envRT);
+      scene.environment = envRT.texture;
+      scene.environmentIntensity = 0.26;
     } catch {
-      /* 环境贴图失败时静默降级 */
+      /* 环境贴图不可用时仍保留主光与补光 */
+    } finally {
+      tex?.dispose();
     }
+  }
+
+  function setEnvironmentOverride(env) {
+    envOverride = env || null;
+    const center = sun.target.position;
+    if (env?.center) center.fromArray(env.center);
+    else center.set(0, 0, 0);
+    sun.target.updateMatrixWorld();
+    // 隧道中目标岛仍不可见；按岛心取已构建的天空、海面，不依赖 visible。
+    const root = env && scene.children.find(obj => obj.isGroup && obj.position.equals(center) && obj.getObjectByName('theme-water'));
+    themeWater = root?.getObjectByName('theme-water')?.material.uniforms;
+    themeSky = root?.getObjectByName('theme-sky')?.material.uniforms;
+    envDirty = true;
+    if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+  }
+
+  function applyTheme(e) {
+    if (e.sunDir) cur.sunDir.fromArray(e.sunDir).normalize();
+    if (e.sunColor != null) cur.sunColor.set(e.sunColor);
+    cur.sunGlow.copy(cur.sunColor);
+    cur.sunIntensity = e.sunIntensity ?? cur.sunIntensity;
+    if (e.hemiSky != null) cur.hemiSky.set(e.hemiSky);
+    if (e.hemiGround != null) cur.hemiGround.set(e.hemiGround);
+    cur.hemiIntensity = e.hemiIntensity ?? cur.hemiIntensity;
+    if (e.fogColor != null) cur.fog.set(e.fogColor);
+    cur.fogDensity = e.fogDensity ?? cur.fogDensity;
+    cur.exposure = e.exposure ?? cur.exposure;
+    cur.skyTop.copy(themeSky?.uTop.value ?? cur.hemiSky);
+    cur.skyMid.copy(themeSky?.uMid.value ?? cur.hemiSky);
+    cur.horizon.copy(themeSky?.uHorizon.value ?? cur.fog);
+    cur.deep.copy(themeWater?.uDeep.value ?? cur.hemiGround);
+    if (themeSky) themeSky.uSunDir.value.copy(cur.sunDir);
+    if (themeWater) {
+      themeWater.uSunDir.value.copy(cur.sunDir);
+      themeWater.uFogDensity.value = cur.fogDensity;
+      cur.shallow.copy(themeWater.uShallow.value);
+      cur.lagoon.copy(themeWater.uLagoon.value);
+    }
+    cur.grade.mist.set(cur.fog.r, cur.fog.g, cur.fog.b);
   }
 
   function update(dt, t) {
     const d = targetK - currentK;
-    if (Math.abs(d) > 0.0005) {
-      currentK += d * Math.min(1, dt * 1.6);
-      envDirty = true;
-      envFrames = 0;
-    } else if (currentK !== targetK) {
-      currentK = targetK;
-      envDirty = true;
-      envFrames = 0;
-    }
+    currentK = Math.abs(d) > 0.0005 ? currentK + d * Math.min(1, dt * 1.6) : targetK;
     const k = Math.max(0, Math.min(2, currentK));
     let a, b, w;
     if (k <= 1) { a = PARAMS.day; b = PARAMS.golden; w = k; }
@@ -272,8 +310,9 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     lerpParams(a, b, w);
     cur.night = Math.max(0, Math.min(1, k - 1));
 
-    // 灯光
-    sun.position.copy(cur.sunDir).multiplyScalar(95);
+    // 先合成唯一的有效参数，再让灯光、反射与后处理读取同一份结果。
+    if (envOverride) applyTheme(envOverride);
+    sun.position.copy(sun.target.position).addScaledVector(cur.sunDir, 95);
     sun.color.copy(cur.sunColor);
     sun.intensity = cur.sunIntensity;
     fill.intensity = Math.max(0.10, 0.30 - 0.08 * (k - 1));
@@ -306,6 +345,7 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     wu.uSunDir.value.copy(cur.sunDir);
     wu.uSunColor.value.copy(cur.sunGlow);
     wu.uFogColor.value.copy(cur.fog);
+    if (wu.uFogDensity) wu.uFogDensity.value = cur.fogDensity;
     wu.uSkyTint.value.copy(cur.skyTint);
     if (wu.uSkyTop) wu.uSkyTop.value.copy(cur.skyTop);
     if (wu.uSkyMid) wu.uSkyMid.value.copy(cur.skyMid);
@@ -316,33 +356,12 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     scene.fog.color.copy(cur.fog);
     scene.fog.density = cur.fogDensity;
 
-    // 环境贴图更新（过渡中每 8 帧重建一次，稳定后 1 次）
-    if (envDirty) {
-      envFrames++;
-      if (envFrames >= 8 || Math.abs(targetK - currentK) < 0.002) {
-        envFrames = 0;
-        buildEnvironment();
-        if (Math.abs(targetK - currentK) < 0.0005) envDirty = false;
-      }
-    }
-
-    // 主题岛环境覆盖：主光/半球光/雾/曝光由当前主题岛接管
-    if (envOverride) {
-      const e = envOverride;
-      if (e.sunColor) sun.color.set(e.sunColor);
-      if (e.sunIntensity != null) sun.intensity = e.sunIntensity;
-      if (e.sunDir) {
-        const cx = e.center ? e.center[0] : 0, cy = e.center ? e.center[1] : 0, cz = e.center ? e.center[2] : 0;
-        sun.target.position.set(cx, cy, cz);
-        sun.target.updateMatrixWorld();
-        sun.position.set(cx, cy, cz).add(new THREE.Vector3(e.sunDir[0], e.sunDir[1], e.sunDir[2]).normalize().multiplyScalar(95));
-      }
-      if (e.hemiSky) hemi.color.set(e.hemiSky);
-      if (e.hemiGround) hemi.groundColor.set(e.hemiGround);
-      if (e.hemiIntensity != null) hemi.intensity = e.hemiIntensity;
-      if (e.fogColor) scene.fog.color.set(e.fogColor);
-      if (e.fogDensity != null) scene.fog.density = e.fogDensity;
-      if (e.exposure != null && renderer) renderer.toneMappingExposure = e.exposure;
+    // 换岛立即更新；时段渐变只在光照明显变化和最终稳定时烘焙，避免尾段连续重算。
+    const timeChanged = !envOverride && k !== lastEnvK && (Math.abs(k - lastEnvK) >= 0.45 || k === targetK);
+    if (envDirty || timeChanged) {
+      buildEnvironment();
+      lastEnvK = k;
+      envDirty = false;
     }
 
     // 夜间灯光增强
@@ -356,9 +375,7 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
 
   // 初始时段
   setTime(initial, true);
-  lerpParams(PARAMS[initial], PARAMS[initial], 0);
-  envDirty = false;
-  buildEnvironment();
+  update(0, 0);
 
   return {
     sun,
@@ -381,8 +398,6 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     registerNightLight(obj, base, kind = 'light') {
       nightLights.push({ obj, base, kind });
     },
-    setEnvironmentOverride(env) {
-      envOverride = env || null;
-    },
+    setEnvironmentOverride,
   };
 }

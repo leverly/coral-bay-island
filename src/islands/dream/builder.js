@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createSkygliderWorld } from './extreme.js';
+import { glidePoint, GLIDE_SCALE } from './sport.js';
 import { islandHeightAt } from '../../shared/world/fields.js';
 import {
   createThemeTerrain, createThemeWater, createThemeSky, glowMat, makeLabelTexture,
@@ -14,6 +16,7 @@ import {
   createFlowerField, createRockScatter, createCloudBank, makeInstanced, bigRock,
 } from '../../shared/island-kit/nature.js';
 import { buildRibbon, samplePath } from '../../shared/core/pathBuilder.js';
+import { crystalChords, makeBalloon, moonLake } from './experiences.js';
 
 /* ================================================================== */
 /*  星梦浮岛 DREAMWEAVER ISLES —— 奇幻想象主题                           */
@@ -24,19 +27,20 @@ const h = (x, z) => islandHeightAt('dream', x, z);
 
 /* 水晶几何：尖顶六棱晶柱（带晶面明暗） */
 function crystalGeom(radius, height, sides = 6) {
-  const g = new THREE.CylinderGeometry(radius * 0.55, radius, height * 0.78, sides, 1);
-  g.translate(0, height * 0.39, 0);
-  const tip = new THREE.ConeGeometry(radius * 0.55, height * 0.22, sides);
-  tip.translate(0, height * 0.89, 0);
-  const merged = new THREE.BufferGeometry();
-  const pos = [], norm = [];
-  for (const geo of [g, tip]) {
-    const ng = geo.toNonIndexed();
-    pos.push(...ng.attributes.position.array);
-    norm.push(...ng.attributes.normal.array);
+  // 共用棱线，不留内部封盖；逐面法线让斜切面在近处也能分辨。
+  const vertices = [];
+  const point = (i, scale, y) => {
+    const a = i * Math.PI * 2 / sides;
+    return [radius * scale * Math.sin(a), height * y, radius * scale * Math.cos(a)];
+  };
+  for (let i = 0; i < sides; i++) {
+    const a = point(i, 1, 0), b = point(i + 1, 1, 0);
+    const c = point(i, 0.68, 0.76), d = point(i + 1, 0.68, 0.76);
+    vertices.push(...a, ...b, ...c, ...c, ...b, ...d, ...c, ...d, 0, height, 0, ...b, ...a, 0, 0, 0);
   }
-  merged.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  merged.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  merged.computeVertexNormals();
   return merged;
 }
 
@@ -97,6 +101,8 @@ export function buildDream() {
   const updatables = [];
   const rng = createRng(5503);
   const crystalMats = [];
+  const experiences = {};
+  const walkDecks = [];
 
   // ---------------- 地形 / 海 / 天 ----------------
   root.add(createThemeTerrain('dream'));
@@ -345,6 +351,7 @@ export function buildDream() {
     plat.position.set(0, 0.1, 2.9);
     g.add(plat);
     bakeStatic(g, { except: [core, ...rings] });
+    experiences.dream_crystal = crystalChords(g, crystalGeom, core, rings);
     root.add(g);
     // 林间小水晶簇（散布在周边）
     const clusterSpots = scatterSpots('dream', rng, {
@@ -573,39 +580,9 @@ export function buildDream() {
       floatRocks.push(rk);
     }
     // 云顶热气球（王城东侧可互动）
-    const balloon = new THREE.Group();
-    const bx = P.balloon.x + 8.5, bz = P.balloon.z + 5.5, by = h(bx, bz) + 13;
-    balloon.position.set(bx, by, bz);
-    const env = new THREE.Mesh(new THREE.SphereGeometry(2.6, 22, 16), uniqueMat('#ff8ad8', { roughness: 0.5, emissive: '#b0468a', emissiveIntensity: 0.3 }));
-    env.scale.set(1, 1.22, 1); env.castShadow = true; balloon.add(env);
-    const stripeMats = [uniqueMat('#ffe08a', { roughness: 0.5 }), uniqueMat('#9b6bff', { roughness: 0.5 }), uniqueMat('#8fe4ff', { roughness: 0.5 })];
-    for (let i = 0; i < 3; i++) {
-      const stripe = new THREE.Mesh(new THREE.TorusGeometry(2.35 - i * 0.15, 0.14, 8, 26), stripeMats[i]);
-      stripe.rotation.x = Math.PI / 2;
-      stripe.position.y = -0.6 + i * 0.72;
-      balloon.add(stripe);
-    }
-    // 彩色布片（球体下部纵向）
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 2.2), i % 2 ? stripeMats[0] : stripeMats[2]);
-      panel.position.set(Math.cos(a) * 1.95, -1.55, Math.sin(a) * 1.95);
-      panel.rotation.y = -a + Math.PI / 2;
-      panel.rotation.x = -0.3;
-      balloon.add(panel);
-    }
-    const basket = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.82, 1.1), new THREE.MeshStandardMaterial({ map: plankTexture('basket', { base: '#8a5a36', dark: '#4d3118', light: '#b88a5a', planks: 6 }), roughness: 0.85 }));
-    basket.position.y = -3.7; basket.castShadow = true; balloon.add(basket);
-    for (const [dx, dz] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) {
-      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.0, 4), M('#e9d8b8', { roughness: 0.8 }));
-      rope.position.set(dx, -2.4, dz); balloon.add(rope);
-    }
-    // 火焰喷口
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 6), uniqueMat('#ffd27a', { emissive: '#ff9a2a', emissiveIntensity: 2.0, roughness: 0.3 }));
-    flame.position.y = -2.85;
-    balloon.add(flame);
-    balloon.userData.baseY = by; balloon.userData.phase = 1.2;
-    root.add(balloon);
+    // 起飞点在互动牌上方偏东南，整个球囊避开王城外光环。
+    const launch = new THREE.Vector3(P.balloon.x + 1.5, h(P.balloon.x, P.balloon.z) + 13, P.balloon.z + 1.6);
+    experiences.dream_balloon = makeBalloon(root, updatables, launch, new THREE.Vector3(x, y + 7, z));
     // 王城广场两座灯柱
     const lampMat = uniqueMat('#ffe6b0', { emissive: '#ffb44a', emissiveIntensity: 1.7, roughness: 0.4 });
     const lamps = [];
@@ -624,9 +601,6 @@ export function buildDream() {
       halo.rotation.z = t * 0.25;
       halo2.rotation.z = -t * 0.18;
       halo.position.y = y + 4.0 + Math.sin(t * 0.9) * 0.18;
-      balloon.position.y = balloon.userData.baseY + Math.sin(t * 0.55 + balloon.userData.phase) * 0.85;
-      balloon.rotation.y = Math.sin(t * 0.2) * 0.22;
-      flame.scale.y = 0.85 + 0.3 * Math.sin(t * 8.0);
       for (const rk of floatRocks) {
         const u = rk.userData;
         rk.position.y = u.y0 + Math.sin(t * 0.5 + u.ph) * 0.55;
@@ -645,10 +619,7 @@ export function buildDream() {
     const x = P.lake.x, z = P.lake.z;
     const y = h(x, z);
     const lakeY = Math.max(y, 0.15) + 0.24;
-    const lakeMat = uniqueMat('#3a3a9a', { roughness: 0.06, metalness: 0.5, emissive: '#2a2470', emissiveIntensity: 0.48 });
-    const lake = new THREE.Mesh(new THREE.CircleGeometry(4.6, 44), lakeMat);
-    lake.rotation.x = -Math.PI / 2; lake.position.set(x, lakeY, z);
-    root.add(lake);
+    const lakeCenter = new THREE.Vector3(x, lakeY, z);
     // 湖底（暗紫，托住湖面与坡地缝隙）
     const lakeBed = new THREE.Mesh(new THREE.CylinderGeometry(4.55, 4.95, 1.6, 36), new THREE.MeshStandardMaterial({ map: rockTexture('lakeBed', { base: '#3a3468', dark: '#221d48', light: '#5c5494', moss: 0.3 }), roughness: 0.96, color: '#cfc8ec' }));
     lakeBed.position.set(x, lakeY - 0.85, z);
@@ -668,16 +639,6 @@ export function buildDream() {
       stone.castShadow = true; stone.receiveShadow = true;
       root.add(stone);
     }
-    // 湖面双月光斑
-    const moonRefs = [];
-    for (const [dx2, dz2, r, col] of [[-1.2, -0.6, 1.2, '#ffd6f2'], [0.75, 0.42, 0.72, '#b6e4ff']]) {
-      const moonRef = new THREE.Mesh(new THREE.CircleGeometry(r, 26), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.72 }));
-      moonRef.rotation.x = -Math.PI / 2;
-      moonRef.position.set(x + dx2, lakeY + 0.03, z + dz2);
-      moonRef.userData.phase = dx2;
-      root.add(moonRef);
-      moonRefs.push(moonRef);
-    }
     // 湖面星光点
     const starPts = [];
     for (let i = 0; i < 26; i++) {
@@ -691,7 +652,7 @@ export function buildDream() {
     }
     // 湖心小浮岛（一棵发光小树 + 月光石）
     {
-      const ix = x + 0.4, iz = z - 0.3;
+      const ix = x + 0.25, iz = z - 1.72;
       const isle = makeFloatingIsle(rng, { radius: 1.15, depth: 1.2, crystals: 2, crystalColors: ['#ff8ad8', '#8fe4ff'], tree: true });
       // 注意：湖心岛在这里是「露出水面」的，改用石盘 + 草顶
       isle.position.set(ix, lakeY + 0.42, iz);
@@ -718,6 +679,9 @@ export function buildDream() {
       const plank = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, len), deckMat);
       plank.castShadow = true; plank.receiveShadow = true;
       house.add(plank);
+      walkDecks.push({ group: house, mesh: plank, material: 'wood' });
+      const lookout = house.localToWorld(new THREE.Vector3(0, 1.64, len / 2 - 0.32));
+      experiences.dream_moon = moonLake(root, updatables, lakeCenter, lookout);
       for (const s of [-1, 1]) {
         for (const k of [-0.42, 0.42]) {
           const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.5, 6), M('#574a7e', { roughness: 0.85 }));
@@ -744,9 +708,7 @@ export function buildDream() {
       root.add(orb);
     }
     updatables.push((t) => {
-      lakeMat.emissiveIntensity = 0.38 + 0.18 * Math.sin(t * 0.9);
-      for (const r of moonRefs) r.scale.setScalar(1 + Math.sin(t * 1.2 + r.userData.phase) * 0.07);
-      for (const sp of starPts) sp.material.opacity = 0.55 + 0.45 * Math.sin(t * 2.0 + sp.userData.ph);
+      for (const sp of starPts) sp.scale.setScalar(0.65 + 0.45 * Math.sin(t * 2.0 + sp.userData.ph));
     });
   }
 
@@ -836,6 +798,30 @@ export function buildDream() {
       root.add(ring);
       upRings.push(ring);
     }
+    // 航线目标和御风台周围的装饰浮岛分开；判定平面垂直于水平航向。
+    const sim = createSkygliderWorld();
+    const gateMat = new THREE.MeshBasicMaterial({ color: '#ffdf78' });
+    const course = new THREE.Group();
+    for (const { s, x, y, r } of sim.rings) {
+      const gate = new THREE.Mesh(new THREE.TorusGeometry(r * GLIDE_SCALE, 0.078, 8, 40), gateMat);
+      glidePoint(s, x, y, gate.position);
+      const tangent = glidePoint(s + 0.1).sub(glidePoint(s - 0.1)).setY(0);
+      gate.lookAt(tangent.add(gate.position));
+      course.add(gate);
+    }
+    bakeStatic(course);
+    root.add(course);
+    const hazardMat = M('#74314f', { flatShading: true, emissive: '#af2340', emissiveIntensity: 0.56 });
+    const warningMat = new THREE.MeshBasicMaterial({ color: '#ff755d', wireframe: true });
+    glide.obstacles = sim.rocks.map(({ s, x, y, r }) => {
+      const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(r * GLIDE_SCALE, 1), hazardMat);
+      glidePoint(s, x, y, rock.position);
+      const shell = new THREE.Mesh(rock.geometry, warningMat);
+      shell.scale.setScalar(1.01);
+      rock.add(shell);
+      root.add(rock);
+      return rock;
+    });
     const glideRocks = [];
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 + 0.4;
@@ -875,6 +861,7 @@ export function buildDream() {
     const dockM = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.26, 7), deckMat);
     dockM.position.y = 0.26; dockM.castShadow = true; dockM.receiveShadow = true;
     dg.add(dockM);
+    walkDecks.push({ group: dg, mesh: dockM, material: 'wood' });
     for (let i = 0; i < 4; i++) {
       for (const s of [-1.25, 1.25]) {
         const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 2.4, 7), M('#4f4478', { roughness: 0.92 }));
@@ -929,7 +916,7 @@ export function buildDream() {
     updatables,
     spawn: { x: P.spawn.x, z: P.spawn.z, yaw: P.spawn.yaw, pitch: 0.02 },
     station: { x: P.station.x, z: P.station.z, yaw: P.station.yaw },
-    projects,
+    projects, experiences, walkDecks,
     obstacles: [
       [12.5, -7.5, 4.2], [-10, -4, 7.4], [-1.5, 1.5, 1.6], [9, 11, 4.9], [0, -15, 3.7],
     ],
@@ -942,8 +929,6 @@ export function buildDream() {
       { t: 'c', x: 9, z: 11, r: 4.8 },
       // 御风台
       { t: 'c', x: 0, z: -15, r: 3.25 },
-      // 码头甲板
-      { t: 'r', x: 18, z: 14.2, hx: 1.55, hz: 3.55, rot: 0.15 },
     ],
     env: {
       sunColor: '#ffd9f0', sunIntensity: 2.2, sunDir: [-0.32, 0.45, 0.55],
