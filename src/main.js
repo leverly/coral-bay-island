@@ -19,7 +19,9 @@ import {
   STAR_POINTS, STAR_BONUS_ALL, GREET_POINTS,
 } from './shared/game/economy.js';
 import { makeAdmissionRule } from './islands/coral/entrance.js';
-import { createOpeningShot } from './islands/coral/openingShot.js';
+import { createIslandIntro } from './shared/scene/islandIntro.js';
+import { heightAt as coralHeightAt } from './islands/coral/terrain.js';
+import { islandHeightAt } from './shared/world/fields.js';
 import { createPost } from './shared/scene/post.js';
 import { createSettingsUI } from './shared/ui/settingsUI.js';
 import { createCarpetFx } from './shared/game/ambientAudio.js';
@@ -269,7 +271,7 @@ const collectibles = {
 };
 const pointsHud = createPointsHud();
 const festival = { lit: false, glow: 0 };
-const openingShot = createOpeningShot();
+const openingShot = createIslandIntro();
 zoneUI = createZoneLoaderUI();
 zoneBadge = createZoneBadge();
 
@@ -488,7 +490,9 @@ function enterWalk(spawn = null) {
   camera.fov = 62;
   camera.updateProjectionMatrix();
   refreshEntryState();
+  refreshRideSubtitles();
   refreshMarkerRecords();
+  syncZoneBadge();
   pointsHud.show(true);
   if (fromOpening) {
     // 开场镜头最后一帧已与步行视角重合，直接接管，不做混合
@@ -497,6 +501,77 @@ function enterWalk(spawn = null) {
   } else {
     beginBlend(0.6);
   }
+}
+
+/* ================================================================== */
+/*  登岛开场：全景俯视环绕一周 → 缓慢切入出生点第一人称视角              */
+/* ================================================================== */
+let introContext = null; // { id, spawnLocal, arrived }
+function islandHeightFn(id) {
+  return id === 'coral' ? coralHeightAt : (x, z) => islandHeightAt(id, x, z);
+}
+function startIslandIntro(id, spawnLocal, { arrived = false } = {}) {
+  const o = ISLAND_ORIGIN[id] || { x: 0, z: 0 };
+  const want = {
+    x: spawnLocal?.x ?? 0, z: spawnLocal?.z ?? 0,
+    yaw: spawnLocal?.yaw ?? 0, pitch: spawnLocal?.pitch ?? 0,
+  };
+  // 出生点落在障碍/坡地内时，先按步行碰撞解析到最近可站点，保证开场最后一帧与实际步行位置完全重合
+  visitor.teleport(o.x + want.x, o.z + want.z, want.yaw, want.pitch);
+  const sp = {
+    x: visitor.visitor.pos.x - o.x,
+    z: visitor.visitor.pos.z - o.z,
+    yaw: want.yaw, pitch: want.pitch,
+  };
+  openingShot.prepare({ islandId: id, origin: o, heightAt: islandHeightFn(id), spawn: sp });
+  introContext = { id, spawnLocal: sp, arrived };
+  mode = 'opening';
+  visitor.setActive(false);
+  visitor.clearKeys();
+  visitor.setAnalog?.(0, 0);
+  if (document.pointerLockElement === canvas || document.pointerLockElement === document.body) document.exitPointerLock?.();
+  interact.setVisible(false);
+  if (id === 'coral') interact.inter.update({ x: 1e9, z: 1e9 });
+  zoneBadge.hide();
+  pointsHud.show(false);
+  openingShot.poseInitial(camera);
+  openingShot.begin();
+}
+function currentIslandIntro() { return openingShot; }
+
+/** 主题岛开场结束：平滑接管为步行 */
+function enterNewIslandWalk(id, spawnLocal = null) {
+  const sp = spawnLocal || ISLAND_SPAWNS[id] || { x: 0, z: 0, yaw: 0 };
+  rideGoalDone.clear();
+  coasterNotified = false;
+  mode = 'walk';
+  document.body.classList.add('mode-walk');
+  document.body.classList.remove('mode-riding');
+  visitor.setDynamicColliders?.([]);
+  visitor.setActive(true);
+  const o = ISLAND_ORIGIN[id];
+  visitor.teleport(o.x + sp.x, o.z + sp.z, sp.yaw, sp.pitch || 0);
+  visitor.snap(camera);
+  camera.fov = 62;
+  camera.updateProjectionMatrix();
+  interact.setVisible(false);
+  zoneBadge.hide();
+  pointsHud.show(true);
+  const islandInter = worldManager.getInteractables(id);
+  if (islandInter) islandInter.update({ x: visitor.visitor.pos.x - o.x, z: visitor.visitor.pos.z - o.z });
+  sfx.fanfare?.() || sfx.pickup?.();
+}
+
+function finishIslandIntro() {
+  const ctx = introContext;
+  introContext = null;
+  if (!ctx) return;
+  if (ctx.id === 'coral') {
+    enterWalk(ctx.spawnLocal);
+  } else {
+    enterNewIslandWalk(ctx.id, ctx.spawnLocal);
+  }
+  if (ctx.arrived) settingsUI.showToast(`抵达 · ${ISLAND_BY_ID[ctx.id]?.name || ''}`, 2600);
 }
 
 function endAnyRide(resetRace = true) {
@@ -793,14 +868,15 @@ async function travelToIsland(targetId) {
       W.visited[targetId] = true;
       gameState.save();
       travelLock = false;
-      mode = 'walk';
       document.body.classList.add('mode-walk');
       document.body.classList.remove('mode-riding');
       if (targetId === 'coral') {
         setCoralVisible(true);
         if (worldManager.islands[prev]?.root) worldManager.islands[prev].root.visible = false;
         refreshEntryState(true);
-        syncZoneBadge();
+        refreshRideSubtitles();
+        refreshMarkerRecords();
+        refreshGuideBoard();
       } else {
         const mod = worldManager.ensureIsland(targetId);
         if (mod?.root) mod.root.visible = true;
@@ -809,22 +885,18 @@ async function travelToIsland(targetId) {
           if (id !== targetId && worldManager.islands[id]?.built) worldManager.islands[id].root.visible = false;
         }
       }
-      visitor.setActive(true);
       ensureIslandVisible(targetId);
-      teleportToIslandSpawn(targetId);
       applyIslandEnv(targetId);
-      interact.setVisible(targetId === 'coral');
-      const islandInter = worldManager.getInteractables(targetId);
-      if (islandInter) {
-        const oo = ISLAND_ORIGIN[targetId] || { x: 0, z: 0 };
-        islandInter.update({ x: visitor.visitor.pos.x - oo.x, z: visitor.visitor.pos.z - oo.z });
+      visitor.setDynamicColliders?.([]);
+      // 抵达后同样播放「全景俯视环绕一周 → 切入出生点」开场
+      let spLocal;
+      if (targetId === 'coral') {
+        const sp = getVisitorSpawn();
+        spLocal = { x: sp.x, z: sp.z, yaw: sp.yaw, pitch: sp.pitch || 0 };
+      } else {
+        spLocal = ISLAND_SPAWNS[targetId] || { x: 0, z: 0, yaw: 0 };
       }
-      camera.fov = 62;
-      camera.updateProjectionMatrix();
-      pointsHud.show(true);
-      syncZoneBadge();
-      settingsUI.showToast(`抵达 · ${ISLAND_BY_ID[targetId].name}`, 2600);
-      sfx.fanfare?.() || sfx.pickup?.();
+      startIslandIntro(targetId, spLocal, { arrived: true });
       starMap.refresh();
     },
   });
@@ -910,50 +982,21 @@ function enterCoralInitial() {
   starMap.refresh();
   document.body.classList.add('mode-walk');
   document.body.classList.remove('mode-riding');
-  if (!openingShot.done) {
-    mode = 'opening';
-    visitor.setActive(false);
-    interact.setVisible(false);
-    interact.inter.update(visitor.visitor.pos);
-    openingShot.poseInitial(camera);
-    openingShot.begin();
-  } else {
-    mode = 'walk';
-    const sp = getVisitorSpawn();
-    visitor.teleport(sp.x, sp.z, sp.yaw, sp.pitch || 0);
-    visitor.snap(camera);
-    visitor.setActive(true);
-    interact.setVisible(true);
-    interact.inter.update(visitor.visitor.pos);
-    camera.fov = 62;
-    camera.updateProjectionMatrix();
-    pointsHud.show(true);
-  }
+  const sp = getVisitorSpawn();
+  startIslandIntro('coral', sp);
 }
 
-/** 从首页进入某座主题岛：直接落到岛上出生点开始步行 */
+/** 从首页进入某座主题岛：先播放全景开场，再落到岛上出生点开始步行 */
 function enterNewIsland(id) {
   currentIsland = id;
   showOnlyIsland(id);
   ensureIslandVisible(id);
   applyIslandEnv(id);
   markIslandVisited(id);
-  mode = 'walk';
+  visitor.setDynamicColliders?.([]);
   document.body.classList.add('mode-walk');
   document.body.classList.remove('mode-riding');
-  visitor.setDynamicColliders?.([]);
-  visitor.setActive(true);
-  teleportToIslandSpawn(id);
-  visitor.snap(camera);
-  camera.fov = 62;
-  camera.updateProjectionMatrix();
-  interact.setVisible(false);
-  zoneBadge.hide();
-  pointsHud.show(true);
-  const islandInter = worldManager.getInteractables(id);
-  const o = ISLAND_ORIGIN[id];
-  if (islandInter) islandInter.update({ x: visitor.visitor.pos.x - o.x, z: visitor.visitor.pos.z - o.z });
-  sfx.fanfare?.() || sfx.pickup?.();
+  startIslandIntro(id, ISLAND_SPAWNS[id] || { x: 0, z: 0, yaw: 0 });
 }
 
 let enterLock = false;
@@ -1458,14 +1501,15 @@ function frame(dt) {
 
   if (mode === 'opening') {
     for (const fn of world.updatables) fn(elapsed, dt);
-    // 开场全景推近镜头；加载遮罩消失后开始走时间（帧间隔用未截断的真实值，低帧率下也按真实时长完成）
+    if (currentIsland !== 'coral') worldManager.update(elapsed, dt, currentIsland, null);
+    // 登岛开场：全景俯视环绕一周 → 缓慢切入出生点（用未截断的真实帧间隔保证低帧率下也按真实时长完成）
     const finished = openingShot.update(Math.max(dt, lastRawDt), camera);
     atmosphere.update(dt, elapsed);
     shadowTick++;
     if (shadowTick % 2 === 0) renderer.shadowMap.needsUpdate = true;
     ambient.update(dt, elapsed, { mode: 'opening' });
     post.render(dt, elapsed, atmosphere, 0);
-    if (finished) enterWalk();
+    if (finished) finishIslandIntro();
     return;
   }
 
