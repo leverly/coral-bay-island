@@ -118,7 +118,7 @@ export const META = {
           "type": "experience",
           "reward": 25,
           "desc": "左右转动阀门，让压力表指针停在绿区，唤醒间歇泉",
-          "x": 1, "z": 15, "radius": 2.4,
+          "x": 1, "z": 15, "radius": 4.0,
           "controls": "horizontal",
           "landmark": "火山南麓"
         }
