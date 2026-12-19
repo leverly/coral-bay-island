@@ -130,6 +130,11 @@ const CSS = `
   background:linear-gradient(100deg,transparent,rgba(255,255,255,.5),transparent);transform:skewX(-22deg);
   animation:ih-sheen 2.9s ease-in-out infinite}
 @keyframes ih-sheen{0%,52%{left:-45%}100%{left:118%}}
+.ih__flight{display:flex;align-items:center;gap:12px;min-height:52px;margin-top:17px;padding:7px 14px;border:1px solid #9ccbe850;border-radius:13px;background:linear-gradient(110deg,#37678952,#14354b22);text-decoration:none;color:#e5f6ff;font-size:14px;letter-spacing:.1em}
+.ih__flight svg{width:33px;fill:#abe2f5;transform:rotate(28deg)}
+.ih__flight span{margin-left:auto;font-size:11px;letter-spacing:.06em;color:#bcddeb}
+.ih__flight:hover,.ih__flight:focus-visible{background:#24567899;border-color:#86eaff}
+@media(max-height:600px){.ih__card{max-height:94dvh;overflow:auto}.ih__flight{margin-top:8px;min-height:44px}}
 .ih__hint{position:absolute;left:0;right:0;bottom:18px;z-index:2;text-align:center;pointer-events:none;
   font-size:10.5px;letter-spacing:.22em;color:rgba(190,230,255,.42)}
 .ih__hint b{color:rgba(255,225,168,.78);font-weight:800}
@@ -223,6 +228,10 @@ export function createIslandHome({ getState, getCurrent, onEnter } = {}) {
           <button class="ih__enter" type="button" data-enter>进入珊瑚湾</button>
         </div>
       </section>
+      <a class="ih__flight" href="?flight=1" data-flight>
+        <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 1l2.2 6 .9 7L34 24v3l-12.5-3-1 5 5 3v2L18 33l-7.5 1v-2l5-3-1-5L2 27v-3l12.9-10 .9-7Z"/></svg>
+        <b>掠海长空</b><span>五岛空战 · 迎击旗舰　↗</span>
+      </a>
     </main>
     <div class="ih__hint">点击海岛 · 即刻启程 · <b>1–5</b> 切换 / <b>Enter</b> 启程</div>
   `;
@@ -277,7 +286,10 @@ export function createIslandHome({ getState, getCurrent, onEnter } = {}) {
     const highlights = new Set([...stops.map(p => p.name), ...isl.highlights]);
     highlights.delete(isl.sport?.name);
     const chips = [...highlights].slice(0, 4).map(h => `<span class="ih__chip">${h}</span>`);
-    if (isl.sport) chips.push(`<span class="ih__chip ih__chip--hot">${isl.sport.icon} ${isl.sport.name} · ${isl.sport.cost} 点</span>`);
+    if (isl.sport) {
+      const price = state().world?.unlocked?.[isl.sport.key] ? '免费重玩' : `解锁 ${isl.sport.cost} 点`;
+      chips.push(`<span class="ih__chip ih__chip--hot">${isl.sport.icon} ${isl.sport.name} · ${price}</span>`);
+    }
     root.style.setProperty('--c', isl.color);
     root.style.setProperty('--accent', isl.accent || '#ffd166');
     pMeta.textContent = `${isl.en} · ${isl.theme}`;
@@ -335,7 +347,7 @@ export function createIslandHome({ getState, getCurrent, onEnter } = {}) {
       setActive(ISLANDS[(idx + step + ISLANDS.length) % ISLANDS.length].id);
       e.preventDefault();
     } else if (e.key === 'Enter') {
-      if (document.activeElement === enterBtn) return;
+      if (document.activeElement === enterBtn || document.activeElement?.hasAttribute('data-flight')) return;
       enter(activeId);
       e.preventDefault();
     }

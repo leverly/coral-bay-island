@@ -19,7 +19,8 @@ import {
   createRockScatter, createCloudBank, makeInstanced, weatheredRock, rockMaterial,
 } from '../../shared/island-kit/nature.js';
 import { buildRibbon, samplePath } from '../../shared/core/pathBuilder.js';
-import { plantUnderstory, springExperience, canopyExperience, craterExperience } from './experiences.js';
+import { plantUnderstory, springExperience, canopyExperience, craterExperience, raftingExperience } from './experiences.js';
+import { createRainforestLife } from './rainforestLife.js';
 
 /* ================================================================== */
 /*  翡翠原屿 EMERALD WILDS —— 自然风光主题                               */
@@ -64,26 +65,33 @@ export function buildEmerald() {
     camp: { x: 10.5, z: 9.5 },
     spring: { x: 14.8, z: 9.6 },
     canopy: { x: 13.6, z: 0.8 },
-    crater: { x: 0.5, z: -7.4 },
-    craterCore: { x: 0.5, z: -10.5 },
-    lava: { x: 0.5, z: -14.0 },
-    ziplineStart: { x: -8, z: 14 },
-    ziplineEnd: { x: 2, z: -6 },
+    crater: { x: 4.5, z: -21.4 },
+    craterCore: { x: 4.5, z: -24.0 },
+    lava: { x: 4.5, z: -27.5 },
+    ziplineStart: { x: -18, z: 18 },
+    ziplineEnd: { x: 4, z: -22 },
+    rafting: { x: -8, z: 24.0 },
   };
   const siteProjects = META.zones.flatMap(zone => zone.projects);
   const birds = siteProjects.find(p => p.key === 'emerald_birds');
   const geyser = siteProjects.find(p => p.key === 'emerald_geyser');
-  // 圆牌立在入径外侧，不占用屋顶下方、阀门前的步行和操作空间。
+  const rafting = siteProjects.find(p => p.key === 'emerald_rafting');
+  // 圆牌立在入径外侧，不占用屋顶下方、阀门前和漂流下水口的操作空间。
   const birdSign = { x: birds.x + 2.5, z: birds.z - 1.55 };
   const ventSign = { x: geyser.x + 1.5, z: geyser.z - 1.55 };
-  const signPosts = [birdSign, ventSign].map(p => ({ t: 'c', ...p, r: .15 }));
+  const raftingSign = { x: rafting.x + 2.1, z: rafting.z - 1.25 };
+  const signPosts = [birdSign, ventSign, raftingSign].map(p => ({ t: 'c', ...p, r: .15 }));
+  const riverPath = [[-4.4, 31], [-3.4, 26], [-1.9, 24], [-.4, 16], [.8, 8], [-.8, 0], [-2.4, -9], [-.5, -18], [2.1, -29], [1.4, -39]];
+  const riverSamples = samplePath(riverPath, 14);
+  const riverY = (x, z) => h(x, z) - .62;
   const avoidSpots = [
     ...signPosts.map(({ x, z }) => ({ x, z, r: 2.1 })),
-    // 甲板前留出进场空间，后方留出落枝航线和整座泉池。
+    // 甲板前留出进场空间，后方留出落枝航线、泉池和漂流下水口。
     { x: birds.x - 1, z: birds.z, r: 4.5 },
     { x: geyser.x, z: geyser.z, r: 3.4 }, { x: geyser.x, z: geyser.z + 3.8, r: 3.8 },
+    { x: rafting.x, z: rafting.z, r: 5.2 },
     { x: 10.5, z: 9.5, r: 8.2 }, { x: 16.2, z: 7.2, r: 4.2 }, { x: 16.5, z: -2, r: 5.6 },
-    { x: 0.5, z: -11, r: 8.5 }, { x: -8, z: 14, r: 6.8 }, { x: 2, z: -6, r: 4.8 },
+    { x: 4.5, z: -24, r: 8.5 }, { x: -18, z: 18, r: 6.8 }, { x: 4, z: -22, r: 4.8 },
     { x: 21, z: 17.5, r: 5.0 }, { x: 19.5, z: 15, r: 2.6 }, { x: 13.6, z: 0.8, r: 2.6 },
   ];
 
@@ -99,6 +107,9 @@ export function buildEmerald() {
     [[2, -6], [-1, -6.6], [-2.5, -7.8]],
     [[-15.5, 4], [birds.x + 1.15, birds.z]],
     [[0, 8], [.5, 10.4], [geyser.x, geyser.z - 1.15]],
+    [[-22, 30], [-15, 24], [rafting.x + 1.1, rafting.z]],
+    [[-16, -34], [-11, -24], [-7, -14], [-3, -4]],
+    [[18, 31], [13, 20], [10, 8], [9, -4]],
   ];
   const pathSamples = pathPolylines.map(line => samplePath(line, 8));
   const nearPath = (x, z, gap = 1.5) => {
@@ -134,11 +145,43 @@ export function buildEmerald() {
     root.add(pathGroup);
   }
 
+  // ---------------- 峡谷主河流：河床、白沫和瀑布落差 ----------------
+  {
+    const riverMat = new THREE.MeshStandardMaterial({
+      color: '#287f8d', emissive: '#073844', emissiveIntensity: .34,
+      roughness: .18, metalness: .08, transparent: true, opacity: .92,
+    });
+    const foamMat = new THREE.MeshBasicMaterial({ color: '#d8fff4', transparent: true, opacity: .58, depthWrite: false });
+    const bankMat = new THREE.MeshStandardMaterial({ color: '#596d57', roughness: .98 });
+    const river = buildRibbon(riverSamples, {
+      halfWidth: 2.25, lift: .015, yAt: riverY, material: riverMat,
+      edgeMaterial: bankMat, edgeWidth: .44, edgeHeight: .18, uScale: .075,
+    });
+    river.name = 'emerald-canyon-river';
+    root.add(river);
+    const foam = buildRibbon(riverSamples, {
+      halfWidth: .16, lift: .07, yAt: (x, z) => riverY(x, z) + .05,
+      material: foamMat, uScale: .42,
+    });
+    foam.name = 'emerald-river-foam';
+    root.add(foam);
+    // 河流弯道与落差处用深色岩块压住水面边缘，形成真实浅滩尺度。
+    const riverRocks = riverSamples.filter((_, i) => i % 7 === 0).map(([x, z], i) => ({
+      x: x + (i % 2 ? 1.8 : -1.7), z, y: h(x, z), scale: .55 + (i % 3) * .18,
+    }));
+    root.add(createRockScatter(rng, riverRocks, { color: '#52645f', color2: '#374944', size: .9 }));
+    updatables.push((t) => {
+      riverMat.emissiveIntensity = .25 + .1 * (1 + Math.sin(t * 1.7));
+      foamMat.opacity = .42 + .18 * (1 + Math.sin(t * 2.4));
+      foam.rotation.y = Math.sin(t * .08) * .012;
+    });
+  }
+
   // ---------------- 雨林植被（全岛批量实例） ----------------
   const wind = { value: 0 };
   updatables.push(t => { wind.value = t; });
   const forestSpots = scatterSpots('emerald', rng, {
-    count: 250, minH: 1.3, maxH: 11.5, minR: 7, maxR: 1.0, avoid: avoidSpots, minGap: 1.9,
+    count: 340, minH: 1.3, maxH: 13.5, minR: 7, maxR: 1.0, spread: 48, avoid: avoidSpots, minGap: 1.9,
     reject: (x, z, hh) => nearPath(x, z, 2.2) || (hh > 9 && rng() < 0.45),
   });
   root.add(createBroadleafForest('emerald', rng, forestSpots, {
@@ -148,14 +191,14 @@ export function buildEmerald() {
 
   // 高海拔松林（火山肩部）
   const pineSpots = scatterSpots('emerald', rng, {
-    count: 42, minH: 10, maxH: 15.8, minR: 10, maxR: 0.85, avoid: avoidSpots, minGap: 1.8,
+    count: 54, minH: 10, maxH: 18, minR: 10, maxR: 0.85, spread: 48, avoid: avoidSpots, minGap: 1.8,
     reject: (x, z) => nearPath(x, z, 2.0),
   });
   root.add(createConifers('emerald', rng, pineSpots, { palette: ['#366048', '#497557', '#355744', '#557a4c'], wind, scale: 0.92 }));
 
   // 灌木丛
   const bushSpots = scatterSpots('emerald', rng, {
-    count: 130, minH: 0.95, maxH: 9, minR: 4, maxR: 0.95, avoid: avoidSpots, minGap: 1.1,
+    count: 190, minH: 0.95, maxH: 10.5, minR: 4, maxR: 0.95, spread: 48, avoid: avoidSpots, minGap: 1.1,
     reject: (x, z) => nearPath(x, z, 1.6),
   });
   {
@@ -174,7 +217,7 @@ export function buildEmerald() {
 
   // 草丛
   const grassSpots = scatterSpots('emerald', rng, {
-    count: 1400, minH: 1.0, maxH: 10.8, minR: 3, maxR: 0.97, avoid: avoidSpots, minGap: 0.3,
+    count: 2200, minH: 1.0, maxH: 12.8, minR: 3, maxR: 0.97, spread: 48, avoid: avoidSpots, minGap: 0.3,
     reject: (x, z) => nearPath(x, z, 1.0),
   });
   const grassIM = createGrassTufts('emerald', rng, grassSpots, {
@@ -188,7 +231,7 @@ export function buildEmerald() {
 
   // 野花
   const flowerSpots = scatterSpots('emerald', rng, {
-    count: 260, minH: 0.85, maxH: 7, minR: 5, maxR: 0.95, avoid: avoidSpots, minGap: 0.34,
+    count: 360, minH: 0.85, maxH: 8, minR: 5, maxR: 0.95, spread: 48, avoid: avoidSpots, minGap: 0.34,
     reject: (x, z) => nearPath(x, z, 1.3) || Math.sin(x * 0.6) * Math.cos(z * 0.55) < 0.05,
   });
   root.add(createFlowerField('emerald', rng, flowerSpots, {
@@ -198,19 +241,19 @@ export function buildEmerald() {
 
   // 岩石与礁石
   const rockSpots = scatterSpots('emerald', rng, {
-    count: 66, minH: 1.2, maxH: 16, minR: 6, maxR: 0.96, avoid: avoidSpots, minGap: 1.5,
+    count: 110, minH: 1.2, maxH: 18, minR: 6, maxR: 0.96, spread: 48, avoid: avoidSpots, minGap: 1.5,
     reject: (x, z) => nearPath(x, z, 1.6),
   });
   root.add(createRockScatter(rng, rockSpots, { color: '#88857b', color2: '#696b60', size: 0.9 }));
   // 海岸礁石（沿水线一圈）
   const shoreRocks = [];
-  for (let i = 0; i < 48; i++) {
-    const a = (i / 48) * Math.PI * 2 + rng.range(-0.06, 0.06);
-    let r = 28;
-    for (; r < 44; r += 0.4) {
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * Math.PI * 2 + rng.range(-0.06, 0.06);
+    let r = 42;
+    for (; r < 66; r += 0.4) {
       if (h(Math.cos(a) * r, Math.sin(a) * r) < 0.3) break;
     }
-    if (r > 42) continue;
+    if (r > 63) continue;
     const rr = r + rng.range(-0.8, 1.5);
     const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
     if (Math.hypot(x - P.spawn.x, z - P.spawn.z) < 4.5 || Math.hypot(x - P.station.x, z - P.station.z) < 3.5) continue;
@@ -218,6 +261,19 @@ export function buildEmerald() {
     shoreRocks.push({ x, z, y: h(x, z), scale: rng.range(0.55, 1.35) });
   }
   root.add(createRockScatter(rng, shoreRocks, { color: '#717471', color2: '#555a57', size: 1.0 }));
+
+  // 热带雨林生态层：香蕉、蕨类、板根树冠动物与河岸彩羽鸟。
+  const lifeSpots = scatterSpots('emerald', rng, {
+    count: 34, minH: .8, maxH: 12, minR: 7, maxR: .98, spread: 48,
+    avoid: avoidSpots, minGap: 2.3, reject: (x, z) => nearPath(x, z, 1.2),
+  });
+  const life = createRainforestLife({
+    spots: lifeSpots,
+    animals: [[-18, h(-18, -4) + 5.7, -4], [-10, h(-10, 3) + 7.2, 3], [15, h(15, -11) + 5.8, -11], [23, h(23, 8) + 4.6, 8]],
+    rng,
+  });
+  root.add(life.group);
+  updatables.push((t) => life.update(t));
 
   // ==================================================================
   //  1) 雨林驿站（南侧台地，登岛点）
@@ -1084,9 +1140,9 @@ export function buildEmerald() {
       ctx.strokeStyle = '#e8c27a'; ctx.lineWidth = 6; ctx.strokeRect(6, 6, w - 12, hh - 12);
       ctx.fillStyle = '#ffe6a8'; ctx.textAlign = 'center';
       ctx.font = 'bold 44px "PingFang SC",sans-serif';
-      ctx.fillText('火山飞索 · 出发塔', w / 2, 62);
+      ctx.fillText('峡谷飞行 · 出发塔', w / 2, 62);
       ctx.font = 'bold 22px "PingFang SC",sans-serif'; ctx.fillStyle = '#e2c890';
-      ctx.fillText('VOLCANO ZIPLINE', w / 2, 106);
+      ctx.fillText('CANYON FLIGHT', w / 2, 106);
     });
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.56), new THREE.MeshStandardMaterial({ map: zipSign, roughness: 0.6, side: THREE.DoubleSide }));
     sign.position.set(0, 13.9, -1.62);
@@ -1165,8 +1221,8 @@ export function buildEmerald() {
 
     // 塔下集合点：木牌、装备架、木凳
     const campG = new THREE.Group();
-    const cy = h(-8, 14);
-    campG.position.set(-8, cy, 14);
+    const cy = h(sx, sz);
+    campG.position.set(sx, cy, sz);
     for (const s of [-0.72, 0.72]) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 1.5, 6), woodMat);
       post.position.set(s, 0.75, 2.4);
@@ -1178,9 +1234,9 @@ export function buildEmerald() {
       ctx.strokeStyle = '#e2c27a'; ctx.lineWidth = 8; ctx.strokeRect(8, 8, w - 16, hh - 16);
       ctx.fillStyle = '#ffe6a8'; ctx.textAlign = 'center';
       ctx.font = 'bold 54px "PingFang SC",sans-serif';
-      ctx.fillText('火山飞索营地', w / 2, 82);
+      ctx.fillText('峡谷飞行营地', w / 2, 82);
       ctx.font = 'bold 30px "PingFang SC",sans-serif'; ctx.fillStyle = '#e0c890';
-      ctx.fillText('152 m 高空滑索 · 终点制动落地', w / 2, 142);
+      ctx.fillText('峡谷上空滑翔 · 穿环后安全落地', w / 2, 142);
     });
     const bd = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.8, 0.1), woodMat);
     bd.position.set(0, 1.4, 2.4);
@@ -1215,6 +1271,39 @@ export function buildEmerald() {
       flag.rotation.y = Math.sin(t * 2.6) * 0.32;
       flag.scale.x = 1 + Math.sin(t * 3.8) * 0.06;
     });
+  }
+
+  // ---------------- 峡谷激流漂流下水口 ----------------
+  {
+    const g = new THREE.Group();
+    const gy = h(P.rafting.x, P.rafting.z);
+    g.position.set(P.rafting.x, gy, P.rafting.z);
+    const deckMat = new THREE.MeshStandardMaterial({ map: plankTexture('raftingDeck', { base: '#966b3e', dark: '#5a3920', light: '#c0915a', planks: 9 }), roughness: .9 });
+    const ropeMat = M('#c39154', { roughness: .84 });
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(4.8, .18, 2.2), deckMat);
+    deck.position.set(0, .18, -.4); deck.rotation.y = -.12; deck.castShadow = true; deck.receiveShadow = true; g.add(deck);
+    for (const x of [-2, 2]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(.08, .1, 1.8, 7), ropeMat);
+      post.position.set(x, .9, -.4); post.castShadow = true; g.add(post);
+    }
+    const raft = new THREE.Group();
+    raft.position.set(riverSamples[0][0] - P.rafting.x, riverY(...riverSamples[0]) - gy + .34, riverSamples[0][1] - P.rafting.z);
+    const tubeMat = M('#df6b35', { roughness: .42, metalness: .02 });
+    for (const s of [-1, 1]) {
+      const tube = new THREE.Mesh(new THREE.CapsuleGeometry(.26, 1.35, 6, 12), tubeMat);
+      tube.rotation.z = Math.PI / 2; tube.position.z = s * .58; raft.add(tube);
+    }
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(1.8, .08, 1.35), M('#d7b16c', { roughness: .8 }));
+    floor.position.y = -.2; raft.add(floor);
+    g.add(raft);
+    const label = makeLabelTexture('峡谷激流漂流', { bg: '#165a5a', fg: '#effff0', sub: 'RIVER RAFTING', icon: '🛶', w: 512, h: 160, border: '#9be8d0' });
+    const board = new THREE.Mesh(new THREE.BoxGeometry(2.7, .84, .09), ropeMat);
+    board.position.set(0, 2.06, .72); g.add(board);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(2.58, .75), new THREE.MeshStandardMaterial({ map: label, roughness: .65, side: THREE.DoubleSide }));
+    face.position.set(0, 2.06, .78); g.add(face);
+    bakeStatic(g, { except: [raft] });
+    root.add(g);
+    experiences[rafting.key] = raftingExperience({ raft, path: riverSamples, yAt: riverY, origin: g.position });
   }
 
   // ---------------- 码头 / 隧道站区域木栈道 ----------------
@@ -1288,14 +1377,19 @@ export function buildEmerald() {
       x: 13.6, z: 0.8, radius: 2.4, bg: '#2f7d42', fg: '#f6ffef', ring: '#a6e8a0',
     },
     {
-      key: 'emerald_crater', name: '火山口边缘', icon: '🌋', type: 'experience', reward: 25,
-      desc: '从栈道观察岩浆喷发与火星回落',
-      x: 0.5, z: -7.4, radius: 2.4, bg: '#c2542c', fg: '#fff3e0', ring: '#ffb08a',
+      key: 'emerald_crater', name: '峡谷玄武岩台地', icon: '🪨', type: 'experience', reward: 25,
+      desc: '从峡壁栈道观察地热烟雾与河谷全景',
+      x: 4.5, z: -21.4, radius: 2.4, bg: '#c2542c', fg: '#fff3e0', ring: '#ffb08a',
     },
     {
-      key: 'zipline', name: '火山飞索', icon: '🪂', type: 'sport', cost: 55,
-      desc: '152 m 高空飞索：A/D 压身过环，终点前按 S 制动',
-      x: -8, z: 14, radius: 3.0, bg: '#e58f2a', fg: '#3a2208', ring: '#ffd166',
+      key: 'zipline', name: '峡谷上空飞行', icon: '🪂', type: 'sport', cost: 55,
+      desc: '沿峡谷滑翔穿越 11 个靶环：A/D 横移，W/S 调整高度，末段 S 刹停',
+      x: -18, z: 18, radius: 3.0, bg: '#e58f2a', fg: '#3a2208', ring: '#ffd166',
+    },
+    {
+      key: 'emerald_rafting', name: '峡谷激流漂流', icon: '🛶', type: 'experience', reward: 30,
+      desc: '坐筏冲过峡谷河流的急弯、落差与白沫浪头',
+      x: P.rafting.x, z: P.rafting.z, radius: 3.2, bg: '#167a78', fg: '#effff0', ring: '#9be8d0',
     },
     { ...birds, signAt: birdSign, bg: '#135e51', fg: '#fff6d3', ring: '#f8ce66' },
     { ...geyser, signAt: ventSign, bg: '#176a7a', fg: '#fff9da', ring: '#91f2db' },
@@ -1309,7 +1403,7 @@ export function buildEmerald() {
     station: { x: P.station.x, z: P.station.z, yaw: P.station.yaw },
     projects, experiences, walkDecks,
     obstacles: [
-      [10.5, 9.5, 3.4], [15.4, 9.9, 2.9], [16.5, -2.0, 3.2], [0.5, -10.5, 3.2], [-8, 14, 2.2],
+      [10.5, 9.5, 3.4], [15.4, 9.9, 2.9], [16.5, -2.0, 3.2], [4.5, -24.0, 3.2], [-18, 18, 2.2],
     ],
     colliders: [
       // 雨林驿站主体
@@ -1320,12 +1414,13 @@ export function buildEmerald() {
       { t: 'c', x: 16.2, z: 7.1, r: 2.75 },
       // 古树树干 + 观景平台
       { t: 'c', x: 16.5, z: -2.0, r: 3.05 },
-      // 火山口观景栈道与熔岩池
+      // 峡壁观景栈道与玄武岩热雾台地
       { t: 'r', x: P.craterCore.x - 1.9, z: P.craterCore.z + 0.6, hx: 2.45, hz: 1.25, rot: 0.34 },
-      { t: 'c', x: 0.5, z: -14.0, r: 3.6 },
-      // 飞索营地出发塔 / 终点回收塔与气垫
-      { t: 'c', x: -8, z: 14, r: 2.1 },
-      { t: 'c', x: 2, z: -6, r: 1.7 },
+      { t: 'c', x: P.lava.x, z: P.lava.z, r: 3.6 },
+      // 峡谷飞行出发塔 / 终点回收塔与漂流下水平台
+      { t: 'c', x: -18, z: 18, r: 2.1 },
+      { t: 'c', x: 4, z: -22, r: 1.7 },
+      { t: 'c', x: P.rafting.x, z: P.rafting.z, r: 2.4 },
       ...dockPosts,
       ...fieldColliders,
       ...signPosts,

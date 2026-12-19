@@ -85,7 +85,7 @@ export function createExtremeHud() {
       <div class="xhud__rows" data-card-rows></div>
       <div class="xhud__acts">
         <button class="xhud__btn-sub" type="button" data-exit>返回海岛</button>
-        <button class="xhud__btn-main" type="button" data-retry>再来一局</button>
+        <button class="xhud__btn-main" type="button" data-retry>免费再来一局</button>
       </div>
     </div>
   `;

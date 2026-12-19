@@ -45,14 +45,15 @@ export function makeInstanced(geo, mat, items, { castShadow = true, receiveShado
 
 /** 在陆地高度场随机撒点（带避让与密度过滤） */
 export function scatterSpots(id, rng, {
-  count = 100, minH = 0.9, maxH = 99, minR = 0, maxR = 1, avoid = [], minGap = 0, reject = null, tries = 12,
+  count = 100, minH = 0.9, maxH = 99, minR = 0, maxR = 1, spread = 31,
+  avoid = [], minGap = 0, reject = null, tries = 12,
 } = {}) {
   const out = [];
   for (let i = 0; i < count; i++) {
     let ok = false;
     for (let t = 0; t < tries && !ok; t++) {
       const a = rng() * Math.PI * 2;
-      const rr = Math.sqrt(rng()) * 31 * maxR;
+      const rr = Math.sqrt(rng()) * spread * maxR;
       const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
       if (Math.hypot(x, z) < minR) continue;
       const h = islandHeightAt(id, x, z);

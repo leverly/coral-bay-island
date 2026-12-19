@@ -2,6 +2,15 @@ import { createIslandModule } from './islandModule.js';
 import { createTunnelScenery, createStationGate, coralStationSpot, islandStationSpot } from '../../tunnel/scenery.js';
 import { ISLAND_ORIGIN } from './origins.js';
 import { createMarker } from './interactables.js';
+import { createServiceFacilities } from './facilities.js';
+import { islandHeightAt } from './fields.js';
+
+const heightFns = {
+  emerald: (x, z) => islandHeightAt('emerald', x, z),
+  cloudveil: (x, z) => islandHeightAt('cloudveil', x, z),
+  dream: (x, z) => islandHeightAt('dream', x, z),
+  neon: (x, z) => islandHeightAt('neon', x, z),
+};
 
 /* ================================================================== */
 /*  五岛世界的运行时管理：                                                    */
@@ -15,8 +24,9 @@ const nextFrame = () => new Promise((resolve) => {
   else setTimeout(resolve, 0);
 });
 
-export function createWorldManager(scene, { builders, onTravelRequest } = {}) {
+export function createWorldManager(scene, { builders, onTravelRequest, onFacilityAction, onRegisterLights } = {}) {
   const requestTravel = typeof onTravelRequest === 'function' ? onTravelRequest : () => {};
+  const requestFacilityAction = typeof onFacilityAction === 'function' ? onFacilityAction : () => {};
   const islands = {};
   const stations = {};
   const tunnelScenery = createTunnelScenery();
@@ -55,6 +65,23 @@ export function createWorldManager(scene, { builders, onTravelRequest } = {}) {
       const data = mod.data;
       const o = ISLAND_ORIGIN[id];
       mod.root.position.copy(o);
+      // 四座主题岛统一补齐酒店和能量补给站；服务点不计入 projects。
+      const facilities = createServiceFacilities({
+        islandId: id,
+        parent: mod.root,
+        heightAt: heightFns[id],
+      });
+      data.facilities = facilities;
+      data.colliders = [...(data.colliders || []), ...facilities.colliders];
+      for (const service of facilities.services) {
+        const marker = createMarker(service);
+        marker.facility = service.facility;
+        marker.onUse = () => requestFacilityAction(service.key, service.facility, id);
+        mod.root.add(marker.group);
+        mod.inter.add(marker);
+        mod.markers.push(marker);
+      }
+      onRegisterLights?.(facilities.group);
       scene.add(mod.root);
       // 海底隧道站
       const spot = islandStationSpot(id, data);

@@ -1,6 +1,7 @@
 {
   "emerald_birds": { "start": [["E", 3.5]], "finish": [] },
   "emerald_geyser": { "start": [["D", 2], ["wait", 2.1]], "finish": [] },
+  "emerald_rafting": { "start": [["E", 0.2], ["A", 1], ["D", 1], ["W", 1], ["S", 1]], "finish": [["wait", 7.2]] },
   "cloudveil_pottery": { "start": [["W", 1.6], ["S", 1.6]], "finish": [["E", 1.5]] },
   "cloudveil_shadow": { "start": [["D", 1.6], ["A", 0.7]], "finish": [["A", 0.9], ["E", 1.5]] },
   "dream_orrery": { "start": [["D", 1.5], ["A", 0.7]], "finish": [["A", 0.8]] },

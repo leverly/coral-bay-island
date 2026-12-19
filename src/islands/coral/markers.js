@@ -24,6 +24,7 @@ export function createIslandInteractables(scene, world, onAction, { zone = null,
     m.title = cfg.title;
     m.sub = cfg.sub;
     m.icon = cfg.icon;
+    if (cfg.facility) m.facility = cfg.facility;
     scene.add(m.group);
     inter.add(m);
     markers.push(m);
@@ -88,7 +89,7 @@ export function createIslandInteractables(scene, world, onAction, { zone = null,
 
   /* ---- 中央广场能力补给点：复用东侧小吃亭，购买食物恢复行走体力 ---- */
   addMarker({
-    key: 'energy-shop', x: 5.4, z: 8.85, y: heightAt(5.4, 8.85), height: 2.45, radius: 2.6, signScale: 0.96,
+    key: 'energy-shop', facility: 'energy', x: 5.4, z: 8.85, y: heightAt(5.4, 8.85), height: 2.45, radius: 2.6, signScale: 0.96,
     bg: '#2c9a68', fg: '#f4fff1', ring: '#9affb2', icon: '🍙',
     title: '能力补给点', sub: '20 点 · 按 E 购买食物',
   }, 'energy-shop');
