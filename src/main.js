@@ -19,8 +19,8 @@ import { createPointsHud } from './shared/game/pointsHud.js';
 import { createEnergyHud } from './shared/game/energyHud.js';
 import { ENERGY_MAX, FOOD_COST, tickEnergy, buyEnergyFood as buyEnergyFoodState } from './shared/game/energy.js';
 import {
-  TICKET_PRICE, STARTING_POINTS, GIFT_MIN_POINTS, RIDE_COSTS, EXTREME_COSTS, projectCost,
-  STAR_POINTS, STAR_BONUS_ALL, GREET_POINTS,
+  TICKET_PRICE, RIDE_COSTS, STAR_POINTS, STAR_BONUS_ALL, recordGreeting,
+  unlockProject, completePaidProject, recordExtremeResult, projectOffer,
 } from './shared/game/economy.js';
 import { makeAdmissionRule } from './islands/coral/entrance.js';
 import { createIslandIntro } from './shared/scene/islandIntro.js';
@@ -332,9 +332,7 @@ function refreshRideSubtitles() {
     const m = interact.inter.findByKey(key);
     const cfg = RIDE_SUB[key];
     if (!m || !cfg) continue;
-    const cost = RIDE_COSTS[key] || 0;
-    const locked = !G.ticket;
-    const sub = locked ? `需先购票 · ${cost} 点` : `${cost} 点 · ${cfg.sub.replace('按 E ', '')}`;
+    const sub = G.ticket ? projectOffer(G, key) : `需先购票 · ${RIDE_COSTS[key]} 点`;
     m.setSign({ title: cfg.title, sub, icon: cfg.icon });
   }
 }
@@ -420,12 +418,6 @@ function updateWalkingEnergy(dt) {
 refreshMarkerRecords();
 window.addEventListener('beforeunload', () => saveEnergyProgress(true));
 
-// 点数初始化：首次进入 300 点；若余额不足以买票，园方补足到 GIFT_MIN_POINTS，避免卡关
-if (!G.ticket) {
-  if (!(G.points > 0)) G.points = STARTING_POINTS;
-  if (G.points < GIFT_MIN_POINTS) G.points = GIFT_MIN_POINTS;
-}
-G.points = Math.max(0, Math.round(Number(G.points) || 0));
 gameState.save();
 pointsHud.set(G.points, G.ticket);
 refreshEnergyHud();
@@ -737,26 +729,27 @@ function buyTicket() {
   return true;
 }
 
-function chargeRide(kind, costOverride = null) {
-  const cost = costOverride != null ? costOverride : projectCost(kind);
-  if (cost <= 0) return true;
-  if (G.points < cost) {
-    // 点数不足：拒绝登乘，角标抖动提示
+function chargeRide(key) {
+  if (!unlockProject(G, key)) {
     sfx.deny();
     pointsHud.flashFail();
+    settingsUI.showToast('点数不足 · 可先收集海星或完成免费体验', 2200);
     return false;
   }
-  G.points -= cost;
-  G.paidRides = (G.paidRides || 0) + 1;
-  gameState.save();
+  saveEnergyProgress(true);
   pointsHud.set(G.points, G.ticket);
+  if (currentIsland === 'coral') refreshRideSubtitles();
+  else refreshExperienceSigns(currentIsland);
   return true;
 }
 
 function startRide(kind) {
-  if (mode !== 'walk') return;
-  saveEnergyProgress(true);
-  if (currentIsland !== 'coral' || !isRideMode(kind) || !chargeRide(kind)) return;
+  if (mode !== 'walk' || currentIsland !== 'coral' || !isRideMode(kind)) return;
+  if (!G.ticket) {
+    settingsUI.showToast('请先在入口购买门票', 1800);
+    return;
+  }
+  if (!chargeRide(kind)) return;
   resetInput();
   sfx.click();
   visitor.setActive(false);
@@ -787,8 +780,7 @@ function startExtreme(key) {
   if (currentIsland !== islandId) return;
   const ride = extremeRides[key];
   if (!ride) return;
-  saveEnergyProgress(true);
-  if (!chargeRide(key, cfg.cost)) return;
+  if (!chargeRide(key)) return;
   resetInput();
   visitor.setActive(false);
   energyHud.show(false);
@@ -834,8 +826,6 @@ const EXTREME_META = {
 function retryExtreme() {
   if (!isExtremeMode(mode) || !extremeRides[mode].state.finishedShown) return;
   const key = mode;
-  const cfg = SPORT_BY_KEY[key];
-  if (!chargeRide(key, cfg.cost)) return;
   extremeHud.hideCard();
   resetInput();
   extremeRides[key].retry();
@@ -907,23 +897,6 @@ function returnToIsland() {
   camera.updateProjectionMatrix();
 }
 
-function recordExtremeResult(key, result) {
-  if (!result) return;
-  const W = G.world || (G.world = { projects: {}, records: {}, visited: { coral: true }, zones: {}, current: 'coral' });
-  W.projects[key] = true;
-  const rec = W.records[key] || (W.records[key] = { runs: 0, best: 0 });
-  rec.runs = (rec.runs || 0) + 1;
-  rec.best = Math.max(rec.best || 0, result.score || 0);
-  if (result.success) {
-    if (key === 'highline') rec.bestTime = rec.bestTime == null ? result.time : Math.min(rec.bestTime, result.time);
-    if (key === 'maglev') rec.bestLap = rec.bestLap == null ? result.bestLap : Math.min(rec.bestLap, result.bestLap);
-  }
-  gameState.save();
-  refreshMarkerRecords();
-  starMap.refresh();
-  pointsHud.set(G.points, G.ticket);
-}
-
 function startExperience(project) {
   const factory = worldManager.getIsland(currentIsland)?.data.experiences?.[project.key];
   if (!factory || project.islandId !== currentIsland || mode !== 'walk') return;
@@ -961,7 +934,10 @@ function endExperience(completed) {
 function refreshExperienceSigns(id) {
   for (const marker of worldManager.getIsland(id)?.markers || []) {
     const p = marker.project;
-    if (p?.type === 'experience' && G.world.projects[p.key] && !marker.completed) {
+    if (p?.type === 'sport') {
+      const sub = projectOffer(G, p.key);
+      if (marker.sub !== sub) marker.setSign({ title: p.name, sub, icon: p.icon });
+    } else if (p?.type === 'experience' && G.world.projects[p.key] && !marker.completed) {
       marker.completed = true;
       const repeat = touchJoy.reset ? '点互动重玩' : '按 E 重玩';
       marker.setSign({ title: p.name, sub: `已完成 · ${repeat}`, icon: p.icon });
@@ -1272,8 +1248,7 @@ function applyFestivalLights(instant) {
 /*  游戏结算                                                            */
 /* ================================================================== */
 function completeRide(rideId) {
-  sfx.reward();
-  if (!G.rides[rideId]) G.rides[rideId] = true;
+  const bonus = completePaidProject(G, rideId);
   const rec = G.records[rideId] || (G.records[rideId] = { rides: 0 });
   rec.rides = (rec.rides || 0) + 1;
   if (rideId === 'coaster') {
@@ -1288,9 +1263,15 @@ function completeRide(rideId) {
     rec.bestPlace = (rec.bestPlace == null || (race.state.playerPlace && race.state.playerPlace < rec.bestPlace)) ? race.state.playerPlace : rec.bestPlace;
   }
   gameState.save();
+  pointsHud.set(G.points, G.ticket);
+  if (bonus) {
+    refreshRideSubtitles();
+    sfx.reward();
+    pointsHud.pulseGain();
+    settingsUI.showToast(`首次完成 +${bonus} 点`, 1800);
+  }
   refreshMarkerRecords();
   checkParkCompletion();
-  pointsHud.set(G.points, G.ticket);
 }
 
 function onStarPickup(index) {
@@ -1312,8 +1293,7 @@ const greetedPeople = new WeakSet();
 crowdHub.userData.onPlayerGreet = (person) => {
   if (person && greetedPeople.has(person)) return;
   if (person) greetedPeople.add(person);
-  G.greets += 1;
-  G.points += GREET_POINTS;
+  recordGreeting(G);
   sfx.click();
   gameState.save();
   pointsHud.set(G.points, G.ticket);
@@ -1654,11 +1634,11 @@ function updateExtremeHud(key, sim, ride) {
 
 function showExtremeResult(key, result) {
   const cfg = SPORT_BY_KEY[key] || {};
-  const W = G.world || (G.world = { projects: {}, records: {}, visited: { coral: true }, zones: {}, current: 'coral' });
-  const rec = W.records[key] || (W.records[key] = { runs: 0, best: 0 });
-  const best = Math.max(rec.best || 0, result.score || 0);
-  // 首次结算即记录完成（不必等退出）
-  recordExtremeResult(key, result);
+  const bonus = recordExtremeResult(G, key, result);
+  const best = G.world.records[key].best;
+  gameState.save();
+  refreshExperienceSigns(currentIsland);
+  starMap.refresh();
   const rows = [];
   if (key === 'zipline') {
     rows.push(['用时', `${result.time.toFixed(1)}s`], ['穿过靶环', `${result.ringsHit}/${result.ringsTotal}`], ['落地速度', `${result.landingSpeed} km/h`], ['最佳连击', `x${result.maxCombo}`]);
@@ -1670,21 +1650,11 @@ function showExtremeResult(key, result) {
     rows.push(['总用时', `${result.time.toFixed(2)}s`], ['最快单圈', result.bestLap != null ? `${result.bestLap.toFixed(2)}s` : '—'], ['加速带', `${result.padsHit}/${extremeRides[key].world.boostPads.length * extremeRides[key].world.LAPS}`], ['极速', `${result.speedKmh} km/h`]);
   }
   onOverlayVisibilityChange(true);
-  extremeHud.showCard({ ...result, rows }, Math.round(best), result.success ? `${cfg.name} · 挑战成功` : `${cfg.name} · 挑战失败`, configSubTitle(key));
+  const subtitle = bonus ? `首通奖励 +${bonus} 点` : G.world.projects[key] ? '首通奖励已领取' : '首次成功可领取奖励';
+  extremeHud.showCard({ ...result, rows }, Math.round(best), `${cfg.name} · 挑战${result.success ? '成功' : '失败'}`, subtitle);
   if (result.success) sfx.fanfare?.(); else sfx.crash?.();
   pointsHud.set(G.points, G.ticket);
-  const bonus = result.success ? Math.round(result.score / 25) : 0;
-  if (bonus > 0) {
-    G.points += bonus;
-    gameState.save();
-    pointsHud.set(G.points, G.ticket);
-    pointsHud.pulseGain();
-    extremeHud.floatText(`+${bonus} 点`, '#ffd97a');
-  }
-}
-
-function configSubTitle(key) {
-  return { zipline: 'VOLCANO ZIPLINE', highline: 'CLOUD GORGE HIGHLINE', skyglider: 'SKYGLIDER', maglev: 'MAGLEV LOOP' }[key] || 'EXTREME';
+  if (bonus) pointsHud.pulseGain();
 }
 
 function frame(dt) {
@@ -1756,10 +1726,7 @@ function frame(dt) {
         G.racePlayed = true;
         if (prevBest === null || race.state.playerTime < prevBest) G.bestRace = race.state.playerTime;
         if (prevPlace === null || race.state.playerPlace < prevPlace) G.bestPlace = race.state.playerPlace;
-        gameState.save();
         completeRide('jetski');
-        if (G.bestPlace !== null && race.state.playerPlace < (prevPlace ?? 99)) { G.points += 40; gameState.save(); pointsHud.set(G.points, G.ticket); }
-        else if (prevBest !== null && race.state.playerTime < prevBest) { G.points += 30; gameState.save(); pointsHud.set(G.points, G.ticket); }
         exitRideToWalk();
       }
     }
@@ -1992,15 +1959,7 @@ function onZoneBuilt(rec) {
   // 区域游客共享相机与问候回调
   if (rec.crowd) {
     rec.crowd.userData.camera = camera;
-    rec.crowd.userData.onPlayerGreet = (person) => {
-      if (person && greetedPeople.has(person)) return;
-      if (person) greetedPeople.add(person);
-      G.greets += 1;
-      G.points += GREET_POINTS;
-      sfx.click();
-      gameState.save();
-      pointsHud.set(G.points, G.ticket);
-    };
+    rec.crowd.userData.onPlayerGreet = crowdHub.userData.onPlayerGreet;
     if (G.finaleDone) applyFestivalLights(true);
   }
   // 新区域灯光注册进时段/夜景系统

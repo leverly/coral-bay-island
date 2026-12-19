@@ -14,19 +14,18 @@ import {
   assert.ok(TICKET_PRICE > 0);
   assert.ok(STARTING_POINTS >= TICKET_PRICE, '初始点数应至少能买一张门票');
   assert.ok(GIFT_MIN_POINTS <= TICKET_PRICE, '保底点数不应超过票价');
-  assert.equal(STARTING_POINTS - TICKET_PRICE, 200, '购票后应剩 200 点');
+  assert.equal(STARTING_POINTS, 2000);
+  assert.equal(STARTING_POINTS - TICKET_PRICE, 1900, '购票后应剩 1900 点');
   const rides = Object.entries(RIDE_COSTS);
   assert.ok(rides.length === 6, '应有 6 座收费设施');
   for (const [k, v] of rides) {
     assert.ok(typeof k === 'string' && v > 0 && Number.isFinite(v), `${k} 票价应为正数`);
     assert.ok(Math.abs(v / 5 - Math.round(v / 5)) < 1e-9, `${k} 票价应为 5 的倍数`);
   }
-  // 全部设施总票价 + 门票应可被初始点数 + 海星/打招呼/破纪录奖励覆盖，避免卡死
+  // 即使全部中途退出，购票后的余额加海星收入也应能解锁全部设施。
   const allRides = rides.reduce((s, [, v]) => s + v, 0);
   const starIncome = 12 * STAR_POINTS + STAR_BONUS_ALL;
-  // 初始 300 买票后 200，可用资金 = 200 + 海星收益（实际还有打招呼/破纪录）
-  assert.ok(200 + starIncome >= allRides, `初始余额+海星收益(${200 + starIncome})应覆盖一轮全部设施(${allRides})`);
-  // 但若玩家没收集海星，仍会有意设计成需要靠打招呼/复玩奖励来补足：单次最多剩余资金不足以全体验
+  assert.ok(STARTING_POINTS - TICKET_PRICE + starIncome >= allRides);
   assert.ok(GREET_POINTS > 0 && STAR_BONUS_ALL > 0);
 }
 
@@ -76,7 +75,7 @@ import {
   const { createGameState } = await import('../src/shared/game/state.js');
 
   const s1 = createGameState();
-  assert.equal(s1.data.points, 300);
+  assert.equal(s1.data.points, STARTING_POINTS);
   assert.equal(s1.data.energy, 5);
   assert.equal(s1.data.energyWalkSeconds, 0);
   assert.equal(s1.data.ticket, false);
@@ -101,7 +100,7 @@ import {
   store.clear();
   store.set('coral-bay-adventure-v1', JSON.stringify({ coins: 42, ticket: true, collected: [0, 5] }));
   const s3 = createGameState();
-  assert.equal(s3.data.points, 300 + 42, '旧金币应并入点数');
+  assert.equal(s3.data.points, STARTING_POINTS + 42, '旧金币应并入点数');
   assert.equal(s3.data.ticket, true);
   assert.deepEqual(s3.data.collected, [0, 5]);
 
@@ -109,13 +108,13 @@ import {
   store.clear();
   store.set('coral-bay-adventure-v1', '{not json');
   const s4 = createGameState();
-  assert.equal(s4.data.points, 300);
+  assert.equal(s4.data.points, STARTING_POINTS);
 
   // reset 回到初始
   s4.data.points = 999;
   s4.save();
   s4.reset();
-  assert.equal(s4.data.points, 300);
+  assert.equal(s4.data.points, STARTING_POINTS);
   assert.equal(s4.data.ticket, false);
 
   delete globalThis.localStorage;

@@ -277,7 +277,10 @@ export function createIslandHome({ getState, getCurrent, onEnter } = {}) {
     const highlights = new Set([...stops.map(p => p.name), ...isl.highlights]);
     highlights.delete(isl.sport?.name);
     const chips = [...highlights].slice(0, 4).map(h => `<span class="ih__chip">${h}</span>`);
-    if (isl.sport) chips.push(`<span class="ih__chip ih__chip--hot">${isl.sport.icon} ${isl.sport.name} · ${isl.sport.cost} 点</span>`);
+    if (isl.sport) {
+      const price = state().world?.unlocked?.[isl.sport.key] ? '免费重玩' : `解锁 ${isl.sport.cost} 点`;
+      chips.push(`<span class="ih__chip ih__chip--hot">${isl.sport.icon} ${isl.sport.name} · ${price}</span>`);
+    }
     root.style.setProperty('--c', isl.color);
     root.style.setProperty('--accent', isl.accent || '#ffd166');
     pMeta.textContent = `${isl.en} · ${isl.theme}`;

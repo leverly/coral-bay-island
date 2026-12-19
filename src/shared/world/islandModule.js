@@ -40,7 +40,7 @@ export function createIslandModule(id, builder) {
       const m = createMarker({
         key: p.key, x: sign.x, z: sign.z, y: hFn(sign.x, sign.z), height: 2.7, radius: p.radius || 2.6,
         bg: p.bg || '#2f8f8a', fg: p.fg || '#fff8ea', ring: p.ring || '#ffd166', icon: p.icon || '✦',
-        title: p.name, sub: p.type === 'sport' ? `${use}挑战 · ${p.cost || 0} 点` : `${use}体验 · +${p.reward || 20} 点`,
+        title: p.name, sub: p.type === 'sport' ? `${use}解锁 · ${p.cost} 点` : `${use}体验 · 首通 +${p.reward ?? 20}`,
         signScale: 1.0,
       });
       m.position.set(p.x, hFn(p.x, p.z), p.z);
