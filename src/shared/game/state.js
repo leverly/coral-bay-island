@@ -2,6 +2,8 @@
 /*  冒险进度存档（localStorage）                                       */
 /* ================================================================== */
 
+import { normalizeEnergy } from './energy.js';
+
 const STORAGE_KEY = 'coral-bay-adventure-v1';
 
 function freshWorld() {
@@ -18,6 +20,8 @@ function fresh() {
   return {
     world: freshWorld(),
     points: 300,      // 点数余额（购票、乘坐设施消耗点数）
+    energy: 5,        // 行走体力格数（共 5 格）
+    energyWalkSeconds: 0, // 当前体力格已累计的真实行走秒数
     ticket: false,    // 是否已购买门票（购票并验票后入园）
     paidRides: 0,     // 已付费体验设施的次数
     coins: 0,         // 旧版金币存档（保留兼容读取）
@@ -82,6 +86,7 @@ export function createGameState() {
           data.points = Math.max(0, Number(data.points) || 0) + (Number(parsed.coins) || 0);
         }
         data.points = Math.max(0, Math.round(Number(data.points) || 0));
+        normalizeEnergy(data);
         data.ticket = !!data.ticket;
         hadSave = !!(data.coins || data.points !== 300 || data.ticket || data.stars || data.collected.length || Object.keys(data.rides).length || data.greets || data.racePlayed);
       }

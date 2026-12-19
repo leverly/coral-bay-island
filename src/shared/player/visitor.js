@@ -56,6 +56,7 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
 
   const keys = new Set();
   let lookScale = 1.0;
+  let movementLocked = false;
   const analog = { x: 0, y: 0, run: false }; // 触屏摇杆：x 右、y 前
   let jumpVy = 0, jumpY = 0, grounded = true;
   let camRef = null;
@@ -150,7 +151,8 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
       if (h < -0.1) return false;
     } else {
       const [lx, lz] = localXY(x, z);
-      if (Math.hypot(lx, lz) > 46) return false;
+      // 主题岛默认半径覆盖扩建后的云阙古洲；海岸高度仍是最终边界。
+      if (Math.hypot(lx, lz) > 60) return false;
       if (deckAt(lx, lz)) return true;
       const h = islandHeightAt(activeIsland, lx, lz);
       if (h < -0.1) return false;
@@ -204,6 +206,16 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
   function setActive(on) {
     visitor.active = on;
     if (!on) clearKeys();
+  }
+
+  /** 只锁定平面移动，保留相机视角和转头能力。 */
+  function setMovementLocked(locked) {
+    movementLocked = !!locked;
+    if (movementLocked) {
+      velocity.set(0, 0, 0);
+      visitor.speed = 0;
+      visitor.running = false;
+    }
   }
 
   function teleport(x, z, yaw, pitch = 0) {
@@ -260,13 +272,15 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
     fwd.set(-Math.sin(visitor.yaw), 0, -Math.cos(visitor.yaw));
     right.set(Math.cos(visitor.yaw), 0, -Math.sin(visitor.yaw));
     wish.set(0, 0, 0);
-    if (keys.has('up')) wish.add(fwd);
-    if (keys.has('down')) wish.sub(fwd);
-    if (keys.has('right')) wish.add(right);
-    if (keys.has('left')) wish.sub(right);
-    if (analog.x !== 0 || analog.y !== 0) {
-      wish.addScaledVector(right, analog.x);
-      wish.addScaledVector(fwd, analog.y);
+    if (!movementLocked) {
+      if (keys.has('up')) wish.add(fwd);
+      if (keys.has('down')) wish.sub(fwd);
+      if (keys.has('right')) wish.add(right);
+      if (keys.has('left')) wish.sub(right);
+      if (analog.x !== 0 || analog.y !== 0) {
+        wish.addScaledVector(right, analog.x);
+        wish.addScaledVector(fwd, analog.y);
+      }
     }
 
     const running = keys.has('run') || analog.run;
@@ -344,5 +358,5 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
   }
   function isJumping() { return !grounded; }
 
-  return { visitor, attach, setActive, update, teleport, snap, canStand, setMoveRule, addObstacles, addColliders, setKey, clearKeys, addLook, setAnalog, jump, isJumping, setLookSensitivity, getJumpY: () => jumpY, setIsland, setWorldObstacles, groundAt, localXY, getColliders: collidersNow, setDynamicColliders };
+  return { visitor, attach, setActive, setMovementLocked, update, teleport, snap, canStand, setMoveRule, addObstacles, addColliders, setKey, clearKeys, addLook, setAnalog, jump, isJumping, setLookSensitivity, getJumpY: () => jumpY, setIsland, setWorldObstacles, groundAt, localXY, getColliders: collidersNow, setDynamicColliders };
 }

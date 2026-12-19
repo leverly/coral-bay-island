@@ -86,6 +86,13 @@ export function createIslandInteractables(scene, world, onAction, { zone = null,
     if (tm) tm.dynamicSub = true;
   }
 
+  /* ---- 中央广场能力补给点：复用东侧小吃亭，购买食物恢复行走体力 ---- */
+  addMarker({
+    key: 'energy-shop', x: 5.4, z: 8.85, y: heightAt(5.4, 8.85), height: 2.45, radius: 2.6, signScale: 0.96,
+    bg: '#2c9a68', fg: '#f4fff1', ring: '#9affb2', icon: '🍙',
+    title: '能力补给点', sub: '20 点 · 按 E 购买食物',
+  }, 'energy-shop');
+
   /* ---- 广场喷泉旁（氛围互动） ---- */
   addMarker({
     key: 'fountain', x: LAYOUT.plaza.x + 3.0, z: LAYOUT.plaza.z, y: 1.05, height: 2.2, radius: 2.1, signScale: 0.85,

@@ -16,6 +16,8 @@ import { createIslandHome } from './shared/ui/islandHome.js';
 import { ZONES, ZONE_BY_ID, ZONE_IDS, zoneIdAt, zoneOfProject, isProjectDone, isZoneDone } from './islands/coral/zoneMap.js';
 import { createSfx } from './shared/game/audio.js';
 import { createPointsHud } from './shared/game/pointsHud.js';
+import { createEnergyHud } from './shared/game/energyHud.js';
+import { ENERGY_MAX, FOOD_COST, tickEnergy, buyEnergyFood as buyEnergyFoodState } from './shared/game/energy.js';
 import {
   TICKET_PRICE, STARTING_POINTS, GIFT_MIN_POINTS, RIDE_COSTS, EXTREME_COSTS, projectCost,
   STAR_POINTS, STAR_BONUS_ALL, GREET_POINTS,
@@ -281,6 +283,7 @@ const collectibles = {
 const pointsHud = createPointsHud(() => {
   if (mode === 'walk' && !zoneNav.loading && !settingsUI.isOpen()) starMap.open();
 });
+const energyHud = createEnergyHud();
 const festival = { lit: false, glow: 0 };
 const openingShot = createIslandIntro();
 zoneUI = createZoneLoaderUI();
@@ -335,7 +338,87 @@ function refreshRideSubtitles() {
     m.setSign({ title: cfg.title, sub, icon: cfg.icon });
   }
 }
+
+let energyWarningLevel = null;
+let energyDirty = false;
+let energySaveAccumulator = 0;
+function saveEnergyProgress(force = false) {
+  if (!force && !energyDirty) return;
+  gameState.save();
+  energyDirty = false;
+  energySaveAccumulator = 0;
+}
+function refreshEnergyHud() {
+  energyHud.set(G.energy, ENERGY_MAX);
+  if (G.energy > 1) energyWarningLevel = null;
+}
+function refreshEnergyShopSign() {
+  const marker = interact.inter.findByKey('energy-shop');
+  if (!marker) return;
+  const full = G.energy >= ENERGY_MAX;
+  marker.setSign({
+    title: '能力补给点',
+    sub: full ? '体力已满 · 可继续探索' : `${FOOD_COST} 点 · 食物补充 1 格（${G.energy}/${ENERGY_MAX}）`,
+    icon: '🍙',
+  });
+}
+function syncEnergyWalkLock() {
+  visitor.setMovementLocked?.(G.energy <= 0);
+}
+function buyEnergyFood() {
+  if (mode !== 'walk') return false;
+  const result = buyEnergyFoodState(G, G.points);
+  if (!result.ok) {
+    sfx.deny();
+    if (result.reason === 'full') settingsUI.showToast('体力已满，无需购买食物', 1600);
+    else {
+      pointsHud.flashFail();
+      settingsUI.showToast(`点数不足，还需要 ${FOOD_COST} 点购买食物`, 1800);
+    }
+    return false;
+  }
+  G.points = result.points;
+  gameState.save();
+  energyDirty = false;
+  energySaveAccumulator = 0;
+  refreshEnergyHud();
+  refreshEnergyShopSign();
+  pointsHud.set(G.points, G.ticket);
+  pointsHud.pulseGain();
+  energyHud.warn();
+  energyWarningLevel = null;
+  syncEnergyWalkLock();
+  sfx.pickup();
+  settingsUI.showToast(`购买食物 · 体力恢复 1 格（${G.energy}/${ENERGY_MAX}）`, 1800);
+  return true;
+}
+function updateWalkingEnergy(dt) {
+  const moving = mode === 'walk' && visitor.visitor.active && !starMap.isOpen()
+    && !zoneNav.loading && visitor.visitor.speed > 0.08;
+  if (moving) {
+    energyDirty = true;
+    energySaveAccumulator += Math.max(0, Number(dt) || 0);
+  }
+  const lost = tickEnergy(G, dt, moving);
+  if (lost > 0) {
+    saveEnergyProgress(true);
+    refreshEnergyHud();
+    refreshEnergyShopSign();
+    energyHud.warn();
+  } else if (energyDirty && (!moving || energySaveAccumulator >= 2)) {
+    saveEnergyProgress();
+  }
+  if (G.energy <= 1 && energyWarningLevel !== G.energy) {
+    energyWarningLevel = G.energy;
+    settingsUI.showToast(G.energy <= 0
+      ? '体力耗尽 · 请前往能力补给点购买食物'
+      : '体力只剩 1 格 · 请前往能力补给点补充食物', 2600);
+    energyHud.warn();
+  }
+  syncEnergyWalkLock();
+}
 refreshMarkerRecords();
+window.addEventListener('beforeunload', () => saveEnergyProgress(true));
 
 // 点数初始化：首次进入 300 点；若余额不足以买票，园方补足到 GIFT_MIN_POINTS，避免卡关
 if (!G.ticket) {
@@ -345,6 +428,8 @@ if (!G.ticket) {
 G.points = Math.max(0, Math.round(Number(G.points) || 0));
 gameState.save();
 pointsHud.set(G.points, G.ticket);
+refreshEnergyHud();
+refreshEnergyShopSign();
 
 // 验票围栏：未购票或不在闸口开口处不能穿入围栏线（仅珊瑚湾生效）
 const admissionRule = makeAdmissionRule(() => !!G.ticket);
@@ -353,6 +438,8 @@ visitor.setMoveRule(admissionRule);
 function getEntranceComplex() { return zoneLoader?.get('arrival')?.entranceComplex || null; }
 function refreshEntryState(instant = true) {
   pointsHud.set(G.points, G.ticket);
+  refreshEnergyHud();
+  refreshEnergyShopSign();
   getEntranceComplex()?.setOpen?.(!!G.ticket, instant);
   const ticketMarker = interact.inter.findByKey('ticket');
   if (ticketMarker) {
@@ -519,6 +606,7 @@ function enterWalk(spawn = null) {
   document.body.classList.add('mode-walk');
   document.body.classList.remove('mode-riding');
   visitor.setActive(true);
+  visitor.setMovementLocked?.(G.energy <= 0);
   const sp = spawn || getVisitorSpawn();
   visitor.teleport(sp.x, sp.z, sp.yaw, sp.pitch || 0);
   interact.setVisible(true);
@@ -530,6 +618,9 @@ function enterWalk(spawn = null) {
   refreshMarkerRecords();
   syncZoneBadge();
   pointsHud.show(true);
+  energyHud.show(true);
+  refreshEnergyHud();
+  refreshEnergyShopSign();
   if (fromOpening) {
     // 开场镜头最后一帧已与步行视角重合，直接接管，不做混合
     visitor.snap(camera);
@@ -568,6 +659,7 @@ function startIslandIntro(id, spawnLocal, { arrived = false } = {}) {
   if (id === 'coral') interact.inter.update({ x: 1e9, z: 1e9 });
   zoneBadge.hide();
   pointsHud.show(false);
+  energyHud.show(false);
   openingShot.poseInitial(camera);
   openingShot.begin();
 }
@@ -581,6 +673,7 @@ function enterNewIslandWalk(id, spawnLocal = null) {
   document.body.classList.remove('mode-riding');
   visitor.setDynamicColliders?.([]);
   visitor.setActive(true);
+  visitor.setMovementLocked?.(G.energy <= 0);
   const o = ISLAND_ORIGIN[id];
   visitor.teleport(o.x + sp.x, o.z + sp.z, sp.yaw, sp.pitch || 0);
   visitor.snap(camera);
@@ -589,6 +682,8 @@ function enterNewIslandWalk(id, spawnLocal = null) {
   interact.setVisible(false);
   zoneBadge.hide();
   pointsHud.show(true);
+  energyHud.show(true);
+  refreshEnergyHud();
   const islandInter = worldManager.getInteractables(id);
   if (islandInter) islandInter.update({ x: visitor.visitor.pos.x - o.x, z: visitor.visitor.pos.z - o.z });
   sfx.fanfare?.() || sfx.pickup?.();
@@ -660,10 +755,12 @@ function chargeRide(kind, costOverride = null) {
 
 function startRide(kind) {
   if (mode !== 'walk') return;
+  saveEnergyProgress(true);
   if (currentIsland !== 'coral' || !isRideMode(kind) || !chargeRide(kind)) return;
   resetInput();
   sfx.click();
   visitor.setActive(false);
+  energyHud.show(false);
   mode = kind;
   if (kind === 'jetski') race.beginPlayerRide();
   coralRides[kind].start();
@@ -690,9 +787,11 @@ function startExtreme(key) {
   if (currentIsland !== islandId) return;
   const ride = extremeRides[key];
   if (!ride) return;
+  saveEnergyProgress(true);
   if (!chargeRide(key, cfg.cost)) return;
   resetInput();
   visitor.setActive(false);
+  energyHud.show(false);
   mode = key;
   document.body.classList.remove('mode-walk');
   document.body.classList.add('mode-riding');
@@ -766,6 +865,30 @@ function syncCrowdCollisions() {
   visitor.setDynamicColliders(nearby);
 }
 
+function syncCloudveilCrowd() {
+  const mod = worldManager.getIsland(currentIsland);
+  const crowd = mod?.data?.crowd;
+  if (!crowd?.userData) {
+    visitor.setDynamicColliders([]);
+    return;
+  }
+  const o = ISLAND_ORIGIN[currentIsland];
+  const wp = visitor.visitor.pos;
+  const lx = wp.x - o.x, lz = wp.z - o.z;
+  crowd.userData.setPlayer?.(lx, wp.y, lz, mode === 'walk');
+  if (mode !== 'walk') {
+    visitor.setDynamicColliders([]);
+    return;
+  }
+  const nearby = [];
+  for (const person of crowd.userData.people || []) {
+    if (Math.abs(person.x - lx) < 4 && Math.abs(person.z - lz) < 4) {
+      nearby.push({ t: 'c', x: person.x + o.x, z: person.z + o.z, r: 0.24 * (person.group?.scale?.x || 1) });
+    }
+  }
+  visitor.setDynamicColliders(nearby);
+}
+
 // 优先返回原有站位，若被占用则由 teleport 在附近寻找合法落点。
 function returnToIsland() {
   mode = 'walk';
@@ -774,6 +897,10 @@ function returnToIsland() {
   const { pos, yaw, pitch } = visitor.visitor;
   visitor.teleport(pos.x, pos.z, yaw, pitch);
   visitor.setActive(true);
+  visitor.setMovementLocked?.(G.energy <= 0);
+  energyHud.show(true);
+  refreshEnergyHud();
+  refreshEnergyShopSign();
   beginBlend(0.55);
   visitor.snap(camera);
   camera.fov = 62;
@@ -800,7 +927,9 @@ function recordExtremeResult(key, result) {
 function startExperience(project) {
   const factory = worldManager.getIsland(currentIsland)?.data.experiences?.[project.key];
   if (!factory || project.islandId !== currentIsland || mode !== 'walk') return;
+  saveEnergyProgress(true);
   resetInput();
+  energyHud.show(false);
   const action = controlLabel(project, !!touchJoy.reset);
   const hint = text => settingsUI.showToast(`${action} · ${text}`, 4200);
   experience = createExperience(currentIsland, project, factory, sfx.experience, hint);
@@ -847,6 +976,7 @@ async function travelToIsland(targetId) {
   if (travelLock || !ISLAND_BY_ID[targetId] || targetId === currentIsland) return;
   if (mode !== 'walk') return;
   const route = getTunnelRoute(currentIsland, targetId);
+  saveEnergyProgress(true);
   travelLock = true;
   visitor.setActive(false);
   visitor.clearKeys();
@@ -870,6 +1000,7 @@ async function travelToIsland(targetId) {
     }
   }
   interact.setVisible(false);
+  energyHud.show(false);
   settingsUI.showToast('海底隧道 · 潜航中…', 2200);
   tunnelRide.start({
     from: currentIsland, to: targetId, duration: 4.2,
@@ -1064,6 +1195,8 @@ function onMarkerAction(key, action) {
   if (mode !== 'walk') return;
   if (key === 'ticket') {
     buyTicket();
+  } else if (key === 'energy-shop') {
+    buyEnergyFood();
   } else if (key.startsWith('tunnel-')) {
     starMap.open();
   } else if (SPORT_BY_KEY[key]) {
@@ -1701,6 +1834,7 @@ function frame(dt) {
     }
     if (currentIsland === 'coral') syncCrowdCollisions();
     visitor.update(dt, elapsed);
+    updateWalkingEnergy(dt);
     worldManager.update(elapsed, dt, currentIsland, visitor.visitor.pos);
     if (currentIsland === 'coral') {
       interact.update(elapsed, dt, visitor.visitor.pos);
@@ -1974,7 +2108,7 @@ window.__park = {
   getCurrentIsland: () => currentIsland,
   islandHome, enterIsland: enterIslandFromHome, loadIsland, isIslandLoaded,
   enterWalk, exitRideToWalk, startRide, buyTicket, openingShot, refreshMarkerRecords, refreshRideSubtitles, refreshGuideBoard, checkParkCompletion, completionSnapshot, festival,
-  game: { G, collectibles, completeRide, getState: () => gameState, pointsHud, RIDE_COSTS, TICKET_PRICE },
+  game: { G, collectibles, completeRide, getState: () => gameState, pointsHud, energyHud, RIDE_COSTS, TICKET_PRICE, ENERGY_MAX, FOOD_COST },
   getMode: () => mode,
   zoneLoader, zoneUI, zoneBadge, enterZone, ZONES, ZONE_BY_ID,
   getCurrentZoneId: () => currentZoneId,

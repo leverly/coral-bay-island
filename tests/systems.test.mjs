@@ -4,6 +4,10 @@ import {
   TICKET_PRICE, STARTING_POINTS, GIFT_MIN_POINTS, RIDE_COSTS,
   STAR_POINTS, STAR_BONUS_ALL, GREET_POINTS,
 } from '../src/shared/game/economy.js';
+import {
+  ENERGY_MAX, ENERGY_BAR_SECONDS, FOOD_COST,
+  tickEnergy, buyEnergyFood, normalizeEnergy,
+} from '../src/shared/game/energy.js';
 
 // 1) 经济常量自洽
 {
@@ -26,7 +30,42 @@ import {
   assert.ok(GREET_POINTS > 0 && STAR_BONUS_ALL > 0);
 }
 
-// 2) 存档模块：用内存 mock localStorage 验证读写/兼容/重置
+// 2) 体力规则：真实行走计时，体验项目/停留不消耗
+{
+  assert.equal(ENERGY_MAX, 5);
+  assert.equal(ENERGY_BAR_SECONDS, 120);
+  assert.ok(FOOD_COST > 0 && FOOD_COST % 5 === 0);
+
+  const data = { energy: ENERGY_MAX, energyWalkSeconds: 0 };
+  assert.equal(tickEnergy(data, 119.9, true), 0);
+  assert.equal(data.energy, ENERGY_MAX);
+  assert.equal(tickEnergy(data, 0.1, true), 1);
+  assert.equal(data.energy, 4);
+  assert.equal(data.energyWalkSeconds, 0);
+
+  const paused = { energy: 4, energyWalkSeconds: 119 };
+  assert.equal(tickEnergy(paused, 30, false), 0, '停留/体验帧不应消耗体力');
+  assert.equal(paused.energy, 4);
+  assert.equal(paused.energyWalkSeconds, 119);
+  assert.equal(tickEnergy(paused, 1, true), 1);
+  assert.equal(paused.energy, 3);
+
+  const empty = { energy: 0, energyWalkSeconds: 0 };
+  assert.equal(tickEnergy(empty, 999, true), 0, '耗尽后不应继续减少');
+  const bought = buyEnergyFood(empty, FOOD_COST + 1);
+  assert.deepEqual(bought, { ok: true, reason: 'bought', points: 1 });
+  assert.equal(empty.energy, 1);
+  assert.equal(buyEnergyFood(empty, FOOD_COST - 1).reason, 'points');
+  empty.energy = ENERGY_MAX;
+  assert.equal(buyEnergyFood(empty, 999).reason, 'full');
+
+  const legacy = { energy: 99, energyWalkSeconds: -4 };
+  normalizeEnergy(legacy);
+  assert.equal(legacy.energy, ENERGY_MAX);
+  assert.equal(legacy.energyWalkSeconds, 0);
+}
+
+// 3) 存档模块：用内存 mock localStorage 验证读写/兼容/重置
 {
   const store = new Map();
   globalThis.localStorage = {
@@ -38,16 +77,22 @@ import {
 
   const s1 = createGameState();
   assert.equal(s1.data.points, 300);
+  assert.equal(s1.data.energy, 5);
+  assert.equal(s1.data.energyWalkSeconds, 0);
   assert.equal(s1.data.ticket, false);
   assert.equal(s1.data.finaleDone, false);
   assert.ok(s1.data.records.coaster && typeof s1.data.records.coaster.rides === 'number');
   s1.data.points = 150;
+  s1.data.energy = 3;
+  s1.data.energyWalkSeconds = 42;
   s1.data.ticket = true;
   s1.data.collected = [1, 2, 2, 3];
   s1.save();
 
   const s2 = createGameState();
   assert.equal(s2.data.points, 150, '点数应持久化');
+  assert.equal(s2.data.energy, 3, '体力格数应持久化');
+  assert.equal(s2.data.energyWalkSeconds, 42, '当前体力格进度应持久化');
   assert.equal(s2.data.ticket, true);
   assert.deepEqual(s2.data.collected, [1, 2, 3], '海星索引应去重');
   assert.equal(s2.data.records.coaster.rides, 0, '嵌套 records 缺省合并应正常');
@@ -133,6 +178,14 @@ import {
   const holdYaw = v.visitor.yaw;
   for (let i = 0; i < 30; i++) v.update(1 / 60, 3 + i / 60);
   assert.ok(Math.abs(normalizeYaw(v.visitor.yaw - holdYaw)) < 1e-6, '松开转向键应停止转弯');
+  v.setKey('KeyW', true);
+  const lockedPos = v.visitor.pos.clone();
+  v.setMovementLocked(true);
+  for (let i = 0; i < 30; i++) v.update(1 / 60, 4 + i / 60);
+  assert.ok(v.visitor.pos.distanceTo(lockedPos) < 1e-9, '体力耗尽时应锁定平面移动');
+  v.setMovementLocked(false);
+  for (let i = 0; i < 30; i++) v.update(1 / 60, 5 + i / 60);
+  assert.ok(v.visitor.pos.distanceTo(lockedPos) > 0.05, '补给后应解除平面移动锁');
   v.setKey('KeyW', false);
 }
 
