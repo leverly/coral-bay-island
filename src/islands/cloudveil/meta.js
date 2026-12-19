@@ -124,6 +124,56 @@ export const META = {
           "desc": "64 m 高空走钢丝：A/D 稳住重心，抵抗山谷横风"
         }
       ]
+    },
+    {
+      "id": "garden",
+      "name": "留园水院",
+      "short": "水院",
+      "icon": "🌿",
+      "hint": "曲桥、漏窗与太湖石围成的静雅园林",
+      "projects": [
+        {
+          "key": "cloudveil_garden",
+          "name": "游园寻景",
+          "icon": "🌿",
+          "type": "experience",
+          "reward": 25,
+          "desc": "沿曲桥寻找三处花窗借景，完成一段园林漫游"
+        },
+        {
+          "key": "cloudveil_stone",
+          "name": "太湖石叠景",
+          "icon": "🪨",
+          "type": "experience",
+          "reward": 25,
+          "desc": "调整园石与花窗的视线，叠出一幅山水框景"
+        }
+      ]
+    },
+    {
+      "id": "craft",
+      "name": "苏作工坊",
+      "short": "工坊",
+      "icon": "🖌️",
+      "hint": "木版、园印与水榭曲声相伴",
+      "projects": [
+        {
+          "key": "cloudveil_print",
+          "name": "苏作木版印花",
+          "icon": "🖌️",
+          "type": "experience",
+          "reward": 25,
+          "desc": "推动木版完成一张园林窗花印样"
+        },
+        {
+          "key": "cloudveil_kunqu",
+          "name": "水榭听昆曲",
+          "icon": "🎶",
+          "type": "experience",
+          "reward": 30,
+          "desc": "在水榭跟随水袖节拍完成一折昆曲身段"
+        }
+      ]
     }
   ]
 };

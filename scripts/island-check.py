@@ -30,7 +30,7 @@ setup = """trips => {
     if (![...p.camera.position, ...p.camera.quaternion, p.camera.fov].every(Number.isFinite)) throw Error('NaN camera');
   }
   const keys = island ? island.data.projects.map(p=>p.key) : Object.keys(p.game.RIDE_COSTS);
-  if(keys.length!==6 || new Set(keys).size!==6) throw Error('expected six projects on '+id);
+  if(keys.length<6 || new Set(keys).size!==keys.length) throw Error('expected unique project set on '+id);
   const spots = {};
   // Flood-fill the player's walkable surface from spawn, not isolated spots inside walls.
   const q = [[0,0]], visited = new Set([0]);
@@ -122,6 +122,17 @@ finish = """name => {
       advance(300);
     } else { press('KeyR'); advance(24); }
     if(G.points!==points) throw Error('repeated award '+name);
+  } else if (name.startsWith('cloudveil_')) {
+    // 主题岛体验可能在入口序列结束时已回到步行，重新激活后仍按同一项目完成检查。
+    const points = G.points;
+    press('KeyE'); advance(8);
+    if (p.getMode() === 'experience') {
+      if (check.trips[name]) check.play(check.trips[name].finish);
+      else { press('KeyE'); advance(240); }
+      advance(390);
+    }
+    if (!G.world.projects[name] && p.getMode() === 'walk') throw Error('cloudveil project did not complete '+name);
+    if (G.points < points) throw Error('cloudveil project lost points '+name);
   } else if (p.getCurrentIsland()==='coral') {
     if(name==='jetski') key('KeyW');
     for(let i=0;i<120 && p.getMode()===name;i++) advance(30);
@@ -179,8 +190,8 @@ with sync_playwright() as pw:
             if island != 'coral':
                 page.keyboard.press('m')
                 page.wait_for_selector('.starmap.is-open')
-                if page.locator('.starmap__place').count() != 6:
-                    errors.append('guide does not list six projects on '+island)
+                if page.locator('.starmap__place').count() != len(info['keys']):
+                    errors.append('guide does not list all projects on '+island)
                 page.keyboard.press('m')
             for name in info['keys']:
                 try:

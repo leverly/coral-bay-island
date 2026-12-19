@@ -33,7 +33,8 @@ const cases = [
   ['neon', buildNeon, createMaglevRide],
 ];
 for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、事件与重试`, () => {
-  const { sport, root, experiences, projects: points } = scene(build);
+  const { sport, root, experiences, projects: points, crowd } = scene(build);
+  if (id === 'cloudveil') assert.ok(crowd?.userData?.count >= 24, '云阙应有游客人群');
   const ride = create({ sport });
   const gear = createEquipment(sport.kind);
   ride.attachEquipment(gear);
@@ -164,7 +165,7 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
   assert.equal(gear.rig.visible, false);
 
   const projects = Object.values(PROJECT_BY_KEY).filter(p => p.islandId === id && p.type === 'experience');
-  assert.equal(projects.length, 5);
+  assert.equal(projects.length, id === 'cloudveil' ? 9 : 5);
   assert.deepEqual(points.map(p => p.key).sort(), [...projects.map(p => p.key), sport.kind].sort());
   assert.equal(projects.filter(p => fieldTrips[p.key]).length, 2);
   for (const project of projects) {

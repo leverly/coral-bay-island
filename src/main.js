@@ -894,6 +894,7 @@ function returnToIsland() {
   mode = 'walk';
   document.body.classList.replace('mode-riding', 'mode-walk');
   if (currentIsland === 'coral') syncCrowdCollisions();
+  else if (currentIsland === 'cloudveil') visitor.setDynamicColliders?.([]);
   const { pos, yaw, pitch } = visitor.visitor;
   visitor.teleport(pos.x, pos.z, yaw, pitch);
   visitor.setActive(true);
@@ -903,6 +904,7 @@ function returnToIsland() {
   refreshEnergyShopSign();
   beginBlend(0.55);
   visitor.snap(camera);
+  if (currentIsland === 'cloudveil') syncCloudveilCrowd();
   camera.fov = 62;
   camera.updateProjectionMatrix();
 }
@@ -1716,6 +1718,7 @@ function frame(dt) {
   }
 
   if (currentIsland === 'coral' && mode !== 'walk') crowdHub.userData.setActive(false);
+  if (currentIsland === 'cloudveil' && mode !== 'walk') syncCloudveilCrowd();
   if (experience) {
     if (experience.update(dt, camera, touchJoy)) endExperience(true);
   } else if (mode === 'jetski') {
@@ -1833,6 +1836,8 @@ function frame(dt) {
       touchJoy.wasActive = false;
     }
     if (currentIsland === 'coral') syncCrowdCollisions();
+    else if (currentIsland === 'cloudveil') syncCloudveilCrowd();
+    else visitor.setDynamicColliders?.([]);
     visitor.update(dt, elapsed);
     updateWalkingEnergy(dt);
     worldManager.update(elapsed, dt, currentIsland, visitor.visitor.pos);
@@ -1855,7 +1860,6 @@ function frame(dt) {
       crowdHub.userData.setPlayer(visitor.visitor.pos.x, visitor.visitor.pos.y, visitor.visitor.pos.z, true);
       collectibles.update(dt, elapsed, visitor.visitor.pos);
     } else {
-      visitor.setDynamicColliders?.([]);
       const o = ISLAND_ORIGIN[currentIsland];
       const islandInter = worldManager.getInteractables(currentIsland);
       if (islandInter) islandInter.update({ x: visitor.visitor.pos.x - o.x, z: visitor.visitor.pos.z - o.z });

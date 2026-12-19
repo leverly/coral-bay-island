@@ -14,7 +14,7 @@ import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/shared/game/econo
   const newIslands = ISLANDS.filter((i) => !i.legacy);
   assert.equal(newIslands.length, 4);
   for (const isl of newIslands) {
-    assert.ok(isl.zones.length === 4, `${isl.id} 应有 4 个独立区域`);
+    assert.ok(isl.zones.length >= 4, `${isl.id} 应至少有 4 个独立区域`);
     assert.ok(isl.sport && isl.zones.some((z) => z.projects.some((p) => p.key === isl.sport.key)), `${isl.id} 的极限运动应位于主题区域`);
     const projects = isl.zones.flatMap((z) => z.projects);
     assert.equal(new Set(projects.map((p) => p.key)).size, projects.length, `${isl.id} 项目 key 不重复`);
@@ -30,13 +30,15 @@ import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/shared/game/econo
   const G0 = { rides: {}, records: {}, world: { projects: {} } };
   assert.deepEqual(islandProgress('emerald', G0).done, 0);
   for (const isl of newIslands) {
-    assert.equal(islandProgress(isl.id, G0).total, 6);
-    const old = isl.zones.flatMap(z => z.projects).filter(p => !p.landmark);
-    assert.equal(old.length, 4);
-    const saved = { world: { projects: Object.fromEntries(old.map(p => [p.key, true])) } };
-    assert.deepEqual(islandProgress(isl.id, saved), { done: 4, total: 6 });
+    const projects = isl.zones.flatMap(z => z.projects);
+    const total = projects.length;
+    assert.equal(islandProgress(isl.id, G0).total, total);
+    const sample = projects.slice(0, Math.min(4, total));
+    const saved = { world: { projects: Object.fromEntries(sample.map(p => [p.key, true])) } };
+    assert.deepEqual(islandProgress(isl.id, saved), { done: sample.length, total });
   }
-  assert.equal(ISLANDS.reduce((sum, isl) => sum + islandProgress(isl.id, G0).total, 0), 30);
+  const totalProjects = ISLANDS.reduce((sum, isl) => sum + islandProgress(isl.id, G0).total, 0);
+  assert.equal(totalProjects, 34);
   assert.equal(islandProgress('coral', G0).total, 6);
 }
 
