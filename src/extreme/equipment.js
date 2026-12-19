@@ -44,6 +44,12 @@ export function createEquipment(key) {
       tube(0.012, [[x,0.21,-0.37],[x-s*0.05,0.10,-0.39],[x,0.04,-0.40],[x+s*0.035,0.12,-0.38],[x,0.21,-0.37]], alloy);
       box(x,0.05,-0.405,0.08,0.04,0.036,trim);
       tube(0.024, [[x,0.05,-0.4],[x,-0.13,-0.48],[x*0.83,-0.24,-0.5]], rubber);
+      const wing = new THREE.BufferGeometry();
+      wing.setAttribute('position', new THREE.Float32BufferAttribute([
+        s*.18,-.18,-.34, s*.38,-.12,-.72, s*.94,.02,-.84, s*.72,-.10,-.28,
+      ], 3));
+      wing.setIndex([0,1,2,0,2,3]); wing.computeVertexNormals();
+      trim.side = THREE.DoubleSide; part(wing, trim);
     }
     move = (run, state, keys) => { rig.rotateZ(-state.bank * 0.45); trim.color.set(keys.down ? 0xff4936 : 0xff9d35); };
   } else if (key === 'skyglider') {

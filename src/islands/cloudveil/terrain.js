@@ -13,7 +13,8 @@ const bump = (x, z, cx, cz, r) => {
 };
 
 export function radius(th) {
-  return 31 + 3.4 * Math.sin(3 * th + 1.4) + 2.0 * Math.cos(4 * th - 0.2) + 1.1 * Math.sin(5 * th + 0.3);
+  // 扩建后的云阙古洲：外缘留出环岛园路、码头与水院游览缓冲带。
+  return 47 + 4.8 * Math.sin(3 * th + 1.4) + 2.8 * Math.cos(4 * th - 0.2) + 1.5 * Math.sin(5 * th + 0.3);
 }
 
 export function height(x, z) {
@@ -32,14 +33,18 @@ export function height(x, z) {
   const valley = -4.2 * canyonBand;
   // 北侧云阙台（古阁所在）
   const terrace = 6.8 * bump(x, z, 0, -19, 7.5);
+  // 扩建后的留园水院：中央低缓园台与一湾浅水，周边仍保持可漫步高地。
+  const gardenTerrace = 2.2 * bump(x, z, -13, -8, 14.5);
+  const gardenLake = -1.35 * bump(x, z, -11, -8, 5.8);
+  const westernGarden = 1.4 * bump(x, z, -26, 2, 9.0);
   // 茶山梯田：东南阶地，用台阶函数做出层层梯田
   const teaZone = bump(x, z, 14, 12, 8.5);
   const terraces = teaZone * (2.2 + Math.sin((x + z) * 0.55) * 0.7);
   const ripple = 0.12 * Math.sin(x * 0.35) * Math.cos(z * 0.31) * smooth(0.95, 0.6, t);
-  return base + westMount + eastMount + valley + terrace + terraces + beach + sea + ripple;
+  return base + westMount + eastMount + valley + terrace + gardenTerrace + gardenLake + westernGarden + terraces + beach + sea + ripple;
 }
 
 export const THEME = {
-  coastGLSL: `float coastEdge(vec2 p){ float th=atan(p.y,p.x); return 31.0 + 3.4*sin(3.0*th+1.4) + 2.0*cos(4.0*th-0.2) + 1.1*sin(5.0*th+0.3); }`,
+  coastGLSL: `float coastEdge(vec2 p){ float th=atan(p.y,p.x); return 47.0 + 4.8*sin(3.0*th+1.4) + 2.8*cos(4.0*th-0.2) + 1.5*sin(5.0*th+0.3); }`,
   palette: { sand: [226, 206, 168], grassA: [58, 120, 76], grassB: [32, 84, 58], rock: [128, 112, 96], deep: [28, 84, 96] },
 };

@@ -105,6 +105,8 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
   let timeName = 'golden';
   let currentK = 1; // 0=day, 1=golden, 2=dusk
   let targetK = 1;
+  let nightTarget = 0;
+  let nightBlend = 0;
   let envOverride = null; // 主题岛环境覆盖（null = 珊瑚湾时段控制）
 
   // 当前（插值后）参数，供天空/海面/后期/音频读取
@@ -126,6 +128,13 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
   };
 
   const nightLights = [];
+  const NIGHT_TINT = {
+    skyTop: new THREE.Color('#07152f'), skyMid: new THREE.Color('#16294f'),
+    horizon: new THREE.Color('#3b4268'), horizonWarm: new THREE.Color('#6f4e5c'),
+    deep: new THREE.Color('#061d3a'), shallow: new THREE.Color('#123f65'),
+    lagoon: new THREE.Color('#1d536d'), skyTint: new THREE.Color('#1a3158'),
+    fog: new THREE.Color('#17233e'), sunGlow: new THREE.Color('#8ca9df'),
+  };
 
   function lerpParams(a, b, k) {
     cur.sunDir.copy(a.sunDir).lerp(b.sunDir, k).normalize();
@@ -181,6 +190,12 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     const idx = (TIMES.indexOf(timeName) + 1) % TIMES.length;
     setTime(TIMES[idx]);
     return timeName;
+  }
+  /** 程序化夜间覆盖：不改变设置面板的三段时段，只压暗当前主题环境。 */
+  function setNight(enabled, instant = false) {
+    nightTarget = enabled ? 1 : 0;
+    envDirty = true;
+    if (instant) nightBlend = nightTarget;
   }
   // 兼容旧接口
   function setMode(m) {
@@ -333,10 +348,29 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     if (k <= 1) { a = PARAMS.day; b = PARAMS.golden; w = k; }
     else { a = PARAMS.golden; b = PARAMS.dusk; w = k - 1; }
     lerpParams(a, b, w);
-    cur.night = Math.max(0, Math.min(1, k - 1));
+    nightBlend += (nightTarget - nightBlend) * Math.min(1, Math.max(0, dt) * 1.8);
+    if (Math.abs(nightTarget - nightBlend) < 0.0005) nightBlend = nightTarget;
+    cur.night = Math.max(0, Math.min(1, Math.max(k - 1, nightBlend)));
 
     // 先合成唯一的有效参数，再让灯光、反射与后处理读取同一份结果。
     if (envOverride) applyTheme(envOverride);
+    if (nightBlend > 0.0001) {
+      const n = nightBlend;
+      cur.skyTop.lerp(NIGHT_TINT.skyTop, n);
+      cur.skyMid.lerp(NIGHT_TINT.skyMid, n);
+      cur.horizon.lerp(NIGHT_TINT.horizon, n);
+      cur.horizonWarm.lerp(NIGHT_TINT.horizonWarm, n);
+      cur.deep.lerp(NIGHT_TINT.deep, n);
+      cur.shallow.lerp(NIGHT_TINT.shallow, n);
+      cur.lagoon.lerp(NIGHT_TINT.lagoon, n);
+      cur.skyTint.lerp(NIGHT_TINT.skyTint, n);
+      cur.fog.lerp(NIGHT_TINT.fog, n);
+      cur.sunGlow.lerp(NIGHT_TINT.sunGlow, n);
+      cur.sunIntensity *= 1 - n * 0.9;
+      cur.hemiIntensity *= 1 - n * 0.72;
+      cur.exposure *= 1 - n * 0.42;
+      cur.fogDensity *= 1 + n * 0.12;
+    }
     sun.position.copy(sun.target.position).addScaledVector(cur.sunDir, 95);
     sun.color.copy(cur.sunColor);
     sun.intensity = cur.sunIntensity;
@@ -359,7 +393,7 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     su.uSunDir.value.copy(cur.sunDir);
     su.uSunGlow.value.copy(cur.sunGlow);
     su.uTime.value = t;
-    if (su.uNight) su.uNight.value = Math.max(0, k - 1);
+    if (su.uNight) su.uNight.value = cur.night;
 
     // 海面 uniforms
     const wu = water.uniforms;
@@ -391,8 +425,9 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     }
 
     // 夜间灯光增强
-    const boost = 1 + Math.max(0, k - 0.35) * 1.45;
-    const em = 1 + Math.max(0, k - 0.35) * 0.85;
+    const nightFactor = Math.max(0, k - 0.35, nightBlend * 1.6);
+    const boost = 1 + nightFactor * 1.45;
+    const em = 1 + nightFactor * 0.85;
     for (const item of nightLights) {
       if (item.kind === 'light') item.obj.intensity = item.base * boost;
       else if (item.kind === 'emissive') item.obj.emissiveIntensity = item.base * em;
@@ -410,6 +445,7 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     rim,
     update,
     setTime,
+    setNight,
     cycleTime,
     getTime: () => timeName,
     getTimeLabel: () => TIME_LABELS[timeName],

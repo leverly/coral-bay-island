@@ -1,7 +1,7 @@
 import { clamp, lerp, makeResult, consumeEvents, commonUpdate } from '../../extreme/simCommon.js';
 
 /* ------------------------------------------------------------------ */
-/*  1) 火山飞索 ZIPLINE：152m 斜拉钢索，俯冲加速 + 靶环 + 终点制动       */
+/*  1) 峡谷上空飞行 ZIPLINE（兼容 key）：峡谷滑翔 + 靶环 + 末段刹停       */
 /* ------------------------------------------------------------------ */
 export function createZiplineWorld() {
   const KEY = 'zipline';
@@ -18,7 +18,7 @@ export function createZiplineWorld() {
   function createRun() {
     return {
       key: KEY, phase: 'flying', t: 0, time: 0,
-      s: 0, lane: 0, laneVel: 0, speed: 4.5,
+      s: 0, lane: 0, laneVel: 0, height: 0, heightVel: 0, speed: 4.5,
       combo: 0, maxCombo: 0, ringsHit: 0, ringsTotal: rings.length,
       score: 0, events: [], result: null,
       rings: rings.map((r) => ({ ...r })),
@@ -30,9 +30,14 @@ export function createZiplineWorld() {
     dt = Math.min(dt, 0.05);
     commonUpdate(run, dt);
     const steer = clamp(Number(input.steer) || 0, -1, 1);
+    const lift = clamp(Number(input.lift) || 0, -1, 1);
     const brake = clamp(Number(input.brake) || 0, -1, 1);
 
-    // 横向摆荡：钢索有惯性，转向是给一个侧向加速度，带回正弹簧
+    // 翼装升沉：W/S 改变高度，带惯性和回中力，避免镜头瞬间跳变。
+    run.heightVel += lift * 13.5 * dt - run.heightVel * 2.8 * dt;
+    run.height = clamp(run.height + run.heightVel * dt, -4.2, 4.2);
+
+    // 横向修正：飞行路线有惯性，转向是给一个侧向加速度，带回正弹簧
     run.laneVel += steer * 17.0 * dt;
     run.laneVel += -run.lane * 1.2 * dt;
     run.laneVel *= Math.exp(-dt * 1.7);

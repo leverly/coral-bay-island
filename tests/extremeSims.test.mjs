@@ -14,7 +14,7 @@ import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/shared/game/econo
   const newIslands = ISLANDS.filter((i) => !i.legacy);
   assert.equal(newIslands.length, 4);
   for (const isl of newIslands) {
-    assert.ok(isl.zones.length === 4, `${isl.id} 应有 4 个独立区域`);
+    assert.ok(isl.zones.length >= 4, `${isl.id} 应至少有 4 个独立区域`);
     assert.ok(isl.sport && isl.zones.some((z) => z.projects.some((p) => p.key === isl.sport.key)), `${isl.id} 的极限运动应位于主题区域`);
     const projects = isl.zones.flatMap((z) => z.projects);
     assert.equal(new Set(projects.map((p) => p.key)).size, projects.length, `${isl.id} 项目 key 不重复`);
@@ -30,13 +30,15 @@ import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/shared/game/econo
   const G0 = { rides: {}, records: {}, world: { projects: {} } };
   assert.deepEqual(islandProgress('emerald', G0).done, 0);
   for (const isl of newIslands) {
-    assert.equal(islandProgress(isl.id, G0).total, 6);
-    const old = isl.zones.flatMap(z => z.projects).filter(p => !p.landmark);
-    assert.equal(old.length, 4);
-    const saved = { world: { projects: Object.fromEntries(old.map(p => [p.key, true])) } };
-    assert.deepEqual(islandProgress(isl.id, saved), { done: 4, total: 6 });
+    const projects = isl.zones.flatMap(z => z.projects);
+    const total = projects.length;
+    assert.equal(islandProgress(isl.id, G0).total, total);
+    const sample = projects.slice(0, Math.min(4, total));
+    const saved = { world: { projects: Object.fromEntries(sample.map(p => [p.key, true])) } };
+    assert.deepEqual(islandProgress(isl.id, saved), { done: sample.length, total });
   }
-  assert.equal(ISLANDS.reduce((sum, isl) => sum + islandProgress(isl.id, G0).total, 0), 30);
+  const totalProjects = ISLANDS.reduce((sum, isl) => sum + islandProgress(isl.id, G0).total, 0);
+  assert.equal(totalProjects, 35);
   assert.equal(islandProgress('coral', G0).total, 6);
 }
 
@@ -67,7 +69,10 @@ import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/shared/game/econo
     assert.ok(islandHeightAt(id, 90, 90) < -1, `${id} 远海应为海底`);
     assert.ok(islandRadialT(id, 0, 0) < 0.1);
   }
-  // 主题地貌差异：翡翠有高火山、云阙有山、星梦有湖、霓虹是环礁
+  // 主题地貌差异：翡翠有扩建海岸与峡谷河床、云阙有山、星梦有湖、霓虹是环礁
+  assert.ok(islandRadiusAt('emerald', 0) > 45, '翡翠峡谷雨林应明显扩建海岸线');
+  assert.ok(islandHeightAt('emerald', -18, 0) > islandHeightAt('emerald', 0, 0) + 6, '峡谷西侧应有抬升岩壁');
+  assert.ok(islandHeightAt('emerald', 0, 20) < islandHeightAt('emerald', -18, 20) - 3, '主河谷应低于两侧台地');
   let emMax = -99, clMax = -99;
   for (let x = -25; x <= 25; x += 2) for (let z = -25; z <= 25; z += 2) {
     emMax = Math.max(emMax, islandHeightAt('emerald', x, z));
@@ -79,7 +84,7 @@ import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/shared/game/econo
   assert.ok(islandHeightAt('neon', 0, 0) < 0, '霓虹环礁中心应为泄湖');
 }
 
-// 4) 火山飞索：跟随靶环能穿更多环，终点制动可成功落地
+// 4) 峡谷上空飞行：跟随靶环能穿更多环，终点制动可成功落地
 {
   const w = EXTREME_WORLDS.zipline();
   const r = w.createRun();
