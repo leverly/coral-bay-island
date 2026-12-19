@@ -5,6 +5,7 @@ import { ISLANDS, ISLAND_BY_ID, PROJECT_BY_KEY, SPORT_BY_KEY, islandProgress } f
 import { TUNNEL_ROUTES, getTunnelRoute, tunnelPose } from '../src/tunnel/routes.js';
 import { islandHeightAt, islandRadiusAt, islandRadialT } from '../src/shared/world/fields.js';
 import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/shared/game/economy.js';
+import { RAIN_FOREST_SPECIES } from '../src/islands/emerald/rainforestLife.js';
 
 // 1) 五岛注册表
 {
@@ -84,7 +85,15 @@ import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/shared/game/econo
   assert.ok(islandHeightAt('neon', 0, 0) < 0, '霓虹环礁中心应为泄湖');
 }
 
-// 4) 峡谷上空飞行：跟随靶环能穿更多环，终点制动可成功落地
+// 4) 翡翠热带雨林生态：至少 30 个有名字的物种，分布在多种生态位。
+{
+  assert.ok(RAIN_FOREST_SPECIES.length >= 30);
+  assert.equal(new Set(RAIN_FOREST_SPECIES.map(s => s.id)).size, RAIN_FOREST_SPECIES.length);
+  assert.ok(new Set(RAIN_FOREST_SPECIES.map(s => s.habitat)).size >= 5);
+  assert.ok(RAIN_FOREST_SPECIES.every(s => s.name && s.archetype && s.color));
+}
+
+// 5) 峡谷上空飞行：跟随靶环能穿更多环，终点制动可成功落地
 {
   const w = EXTREME_WORLDS.zipline();
   const r = w.createRun();

@@ -2,143 +2,189 @@ import * as THREE from 'three';
 import { M } from '../../shared/island-kit/kit.js';
 
 const TAU = Math.PI * 2;
+const matCache = new Map();
+const geoCache = new Map();
 
+function mat(color, options = {}) {
+  const key = `${color}:${options.emissive || ''}:${options.side || ''}`;
+  if (!matCache.has(key)) matCache.set(key, M(color, { roughness: .8, ...options }));
+  return matCache.get(key);
+}
+function geo(key, create) {
+  if (!geoCache.has(key)) geoCache.set(key, create());
+  return geoCache.get(key);
+}
 function part(parent, geometry, material, x = 0, y = 0, z = 0) {
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(x, y, z);
-  parent.add(mesh);
-  return mesh;
+  const m = new THREE.Mesh(geometry, material);
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
 }
 
-function leafGeometry(width = 1, length = 2) {
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute([
-    0, 0, 0, width * .32, length * .35, width * .08,
-    width * .08, length, 0, -width * .32, length * .35, -width * .08,
-  ], 3));
-  geo.setIndex([0, 1, 2, 0, 2, 3]);
-  geo.computeVertexNormals();
-  return geo;
-}
+const RAIN_FOREST_SPECIES = [
+  ['jaguar', '美洲豹', 'understory', 'quad', '#d39a3d', 1.55],
+  ['ocelot', '豹猫', 'understory', 'quad', '#b97432', .82],
+  ['sloth', '树懒', 'canopy', 'sloth', '#756044', .92],
+  ['howler-monkey', '吼猴', 'canopy', 'primate', '#352b26', .86],
+  ['spider-monkey', '蜘蛛猴', 'canopy', 'primate', '#4b352d', .7],
+  ['squirrel-monkey', '松鼠猴', 'canopy', 'primate', '#b8793d', .48],
+  ['tapir', '貘', 'understory', 'quad', '#34322f', 1.18],
+  ['capybara', '水豚', 'riverbank', 'quad', '#8b6748', .86],
+  ['anteater', '食蚁兽', 'understory', 'quad', '#5e4c3e', .82],
+  ['raccoon', '浣熊', 'riverbank', 'quad', '#67615c', .62],
+  ['toucan', '巨嘴鸟', 'canopy', 'bird', '#1d2934', .72],
+  ['lorikeet', '彩虹吸蜜鹦鹉', 'canopy', 'bird', '#1d9b73', .48],
+  ['macaw', '金刚鹦鹉', 'sky', 'bird', '#d94d35', .68],
+  ['harpy-eagle', '角雕', 'sky', 'raptor', '#5e4436', .9],
+  ['hummingbird', '蜂鸟', 'sky', 'bird', '#238db2', .25],
+  ['junglefowl', '冠鹤林鸟', 'understory', 'bird', '#b9573a', .62],
+  ['kingfisher', '翠鸟', 'riverbank', 'bird', '#258bb0', .38],
+  ['heron', '鹭鸟', 'wetland', 'bird', '#b9b8a6', .78],
+  ['hornbill', '犀鸟', 'canopy', 'bird', '#dd9c31', .66],
+  ['nightjar', '夜鹰', 'cliff', 'bird', '#55483c', .42],
+  ['iguana', '绿鬣蜥', 'riverbank', 'reptile', '#4a9b4e', .65],
+  ['caiman', '眼镜凯门鳄', 'wetland', 'reptile', '#455f48', 1.05],
+  ['anaconda', '森蚺', 'wetland', 'snake', '#6c7d38', .86],
+  ['chameleon', '变色龙', 'canopy', 'reptile', '#83a94e', .3],
+  ['dart-frog', '蓝箭毒蛙', 'wetland', 'frog', '#2369cf', .2],
+  ['red-eye-frog', '红眼树蛙', 'wetland', 'frog', '#48a967', .24],
+  ['stick-insect', '巨型竹节虫', 'understory', 'insect', '#8b7951', .3],
+  ['blue-morpho', '蓝闪蝶', 'understory', 'insect', '#3a83e4', .25],
+  ['dragonfly', '蜻蜓', 'riverbank', 'insect', '#57c9d1', .22],
+  ['river-fish', '河鱼群', 'riverbank', 'fish', '#e6a34b', .34],
+].map(([id, name, habitat, archetype, color, scale]) => ({ id, name, habitat, archetype, color, scale }));
 
-function bananaClump(parent, x, y, z, scale, rng) {
-  const group = new THREE.Group();
-  group.position.set(x, y, z);
-  group.rotation.y = rng() * TAU;
-  const trunk = M('#6f5a32', { roughness: .95 });
-  const greens = ['#247b43', '#3d9a4c', '#62ad51', '#1d653e'].map(c => M(c, { side: THREE.DoubleSide, roughness: .85 }));
-  part(group, new THREE.CylinderGeometry(.12 * scale, .19 * scale, 1.15 * scale, 7), trunk, 0, .56 * scale, 0);
-  const leaf = leafGeometry(1.1 * scale, 2.8 * scale);
-  for (let i = 0; i < 7; i++) {
-    const blade = part(group, leaf, greens[i % greens.length], 0, .85 * scale, 0);
-    blade.rotation.set(-.55 + i * .11, i * TAU / 7, -.08 + Math.sin(i) * .16);
-    blade.scale.y = .72 + rng() * .4;
+export { RAIN_FOREST_SPECIES };
+
+function leaf(parent, color, x, y, z, sx, sy, rot = 0) {
+  const l = part(parent, geo('leaf', () => new THREE.PlaneGeometry(1, 2)), mat(color, { side: THREE.DoubleSide }), x, y, z);
+  l.scale.set(sx, sy, sx * .25); l.rotation.set(-.4, rot, .15); return l;
+}
+function plantCluster(parent, p, index, rng) {
+  const g = new THREE.Group(); g.position.set(p.x, p.y, p.z); g.rotation.y = rng() * TAU;
+  const green = ['#176b43', '#24864a', '#4aa455', '#70b653'][index % 4];
+  const dark = ['#5c4b2f', '#6b5635', '#825b35'][index % 3];
+  const kind = index % 7;
+  if (kind === 0 || kind === 1) {
+    part(g, geo('palm-trunk', () => new THREE.CylinderGeometry(.06, .14, 2.8, 7)), mat(dark), 0, 1.35, 0);
+    for (let i = 0; i < 6; i++) leaf(g, green, 0, 2.65, 0, .55 + rng() * .35, 1.7 + rng() * .8, i * TAU / 6);
+  } else if (kind === 2) {
+    part(g, geo('banana-stem', () => new THREE.CylinderGeometry(.12, .2, 1.5, 7)), mat('#756038'), 0, .75, 0);
+    for (let i = 0; i < 5; i++) leaf(g, ['#257b43', '#3d9b4d', '#69b552'][i % 3], 0, 1.25, 0, .75 + rng() * .4, 2.2, i * TAU / 5);
+  } else if (kind === 3) {
+    for (let i = 0; i < 7; i++) leaf(g, green, 0, .15, 0, .3 + rng() * .2, 1 + rng() * .6, i * TAU / 7);
+  } else if (kind === 4) {
+    part(g, geo('bromeliad', () => new THREE.ConeGeometry(.35, .5, 8)), mat('#bd5149'), 0, .3, 0);
+    for (let i = 0; i < 8; i++) leaf(g, green, 0, .2, 0, .22, .8 + rng() * .4, i * TAU / 8);
+  } else if (kind === 5) {
+    for (let i = 0; i < 5; i++) {
+      const vine = part(g, geo('vine', () => new THREE.TorusGeometry(.32, .018, 5, 16, Math.PI * 1.7)), mat('#4b8a43'), (rng() - .5) * .6, 1 + i * .25, (rng() - .5) * .6);
+      vine.rotation.set(.2 * i, rng() * TAU, .4);
+    }
+  } else {
+    for (let i = 0; i < 6; i++) leaf(g, ['#d54743', '#e87845', '#efbd4f'][i % 3], 0, .45 + i * .12, 0, .16, .55, i * TAU / 6);
   }
-  group.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  parent.add(group);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  parent.add(g);
+  return g;
 }
 
-function fernClump(parent, x, y, z, scale, rng) {
-  const group = new THREE.Group();
-  group.position.set(x, y, z);
-  const leaf = leafGeometry(.32 * scale, 1.35 * scale);
-  const greens = ['#2b7043', '#4e9a50', '#82bd58'].map(c => M(c, { side: THREE.DoubleSide, roughness: .9 }));
-  for (let i = 0; i < 9; i++) {
-    const frond = part(group, leaf, greens[i % greens.length], 0, .03, 0);
-    frond.rotation.set(-.2 - rng() * .35, i * TAU / 9, (rng() - .5) * .2);
-    frond.scale.setScalar(.72 + rng() * .5);
+function makeAnimal(species, parent, position, rng) {
+  const g = new THREE.Group();
+  g.position.copy(position);
+  g.userData.species = species.id;
+  g.userData.phase = rng() * TAU;
+  g.userData.base = position.clone();
+  const fur = mat(species.color);
+  const dark = mat('#17191a');
+  const pale = mat(species.id === 'jaguar' ? '#f0c35c' : '#d8bd8c');
+  const s = species.scale;
+  const sphere = (sx, sy, sz, x, y, z, material = fur) => {
+    const m = part(g, geo(`sphere-${sx}-${sy}-${sz}`, () => new THREE.SphereGeometry(1, 8, 6)), material, x, y, z);
+    m.scale.set(sx * s, sy * s, sz * s); return m;
+  };
+  if (species.archetype === 'quad') {
+    sphere(.55, .3, .28, 0, .36, 0); sphere(.23, .2, .22, .42, .5, 0, pale);
+    for (const x of [-.3, .3]) for (const z of [-.16, .16]) part(g, geo('leg', () => new THREE.CapsuleGeometry(.045, .28, 3, 6)), fur, x * s, .12 * s, z * s);
+    const tail = part(g, geo('tail', () => new THREE.TorusGeometry(.24, .035, 5, 12, Math.PI * 1.5)), fur, -.5 * s, .48 * s, 0); tail.rotation.x = Math.PI / 2;
+  } else if (species.archetype === 'primate' || species.archetype === 'sloth') {
+    sphere(.25, .35, .22, 0, .42, 0); sphere(.18, .17, .17, .2, .73, 0, pale);
+    for (const x of [-1, 1]) part(g, geo('arm', () => new THREE.CapsuleGeometry(.035, .48, 3, 6)), fur, x * .23 * s, .48 * s, -.05 * s);
+    const tail = part(g, geo('tail', () => new THREE.TorusGeometry(.3, .025, 5, 14, Math.PI * 1.45)), fur, -.28 * s, .58 * s, 0); tail.rotation.set(Math.PI / 2, 0, -.4);
+  } else if (species.archetype === 'bird' || species.archetype === 'raptor') {
+    sphere(.24, .18, .3, 0, .28, 0); sphere(.13, .13, .13, .2, .4, 0, pale);
+    part(g, geo('beak', () => new THREE.ConeGeometry(.07, .25, 5)), mat(species.archetype === 'raptor' ? '#d8b43b' : '#e2a832'), .37 * s, .4 * s, 0).rotation.z = Math.PI / 2;
+    for (const side of [-1, 1]) {
+      const w = part(g, geo('wing', () => new THREE.PlaneGeometry(.42, .24)), fur, 0, .3 * s, side * .18 * s); w.rotation.y = side * .6;
+    }
+  } else if (species.archetype === 'reptile') {
+    sphere(.55, .16, .2, 0, .17, 0); sphere(.18, .14, .18, .5 * s, .2 * s, 0, pale);
+    const tail = part(g, geo('tail', () => new THREE.CapsuleGeometry(.06, .7, 3, 6)), fur, -.55 * s, .16 * s, 0); tail.rotation.z = -Math.PI / 2;
+  } else if (species.archetype === 'snake') {
+    const points = Array.from({ length: 8 }, (_, i) => new THREE.Vector3((i - 3.5) * .16 * s, Math.sin(i * 1.7) * .04, 0));
+    part(g, geo('snake', () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 16, .055 * s, 6)), fur, 0, .08, 0);
+  } else if (species.archetype === 'frog') {
+    sphere(.18, .12, .16, 0, .12, 0); sphere(.055, .055, .055, -.08, .22, .11, pale); sphere(.055, .055, .055, .08, .22, .11, pale);
+  } else if (species.archetype === 'insect') {
+    sphere(.07, .11, .16, 0, .12, 0, dark);
+    for (const side of [-1, 1]) { const w = part(g, geo('insect-wing', () => new THREE.PlaneGeometry(.22, .16)), fur, side * .12, .16, 0); w.rotation.y = side * .5; }
+  } else {
+    sphere(.18, .1, .32, 0, 0, 0); part(g, geo('fish-tail', () => new THREE.ConeGeometry(.15, .22, 4)), fur, -.27, 0, 0).rotation.z = -Math.PI / 2;
   }
-  parent.add(group);
+  parent.add(g);
+  return g;
 }
 
-function monkey(parent, x, y, z, scale, phase, rng) {
-  const group = new THREE.Group();
-  group.position.set(x, y, z);
-  group.rotation.y = rng() * TAU;
-  const fur = M('#6b422c', { roughness: .94 });
-  const face = M('#d39b68', { roughness: .78 });
-  part(group, new THREE.SphereGeometry(.28 * scale, 10, 8), fur, 0, .38 * scale, 0);
-  part(group, new THREE.SphereGeometry(.19 * scale, 10, 8), face, .18 * scale, .58 * scale, 0);
-  part(group, new THREE.SphereGeometry(.1 * scale, 8, 6), fur, .05 * scale, .82 * scale, 0);
-  for (const s of [-1, 1]) {
-    part(group, new THREE.CapsuleGeometry(.045 * scale, .35 * scale, 3, 6), fur, s * .22 * scale, .25 * scale, 0).rotation.z = s * .55;
-    part(group, new THREE.CapsuleGeometry(.035 * scale, .44 * scale, 3, 6), fur, s * .08 * scale, .35 * scale, -.22 * scale).rotation.x = s * .35;
-  }
-  const tail = part(group, new THREE.TorusGeometry(.23 * scale, .035 * scale, 6, 18, Math.PI * 1.55), fur, -.27 * scale, .5 * scale, .06 * scale);
-  tail.rotation.set(Math.PI / 2, .1, -.45);
-  group.userData.phase = phase;
-  parent.add(group);
-  return group;
+const anchors = {
+  canopy: [[-28, 8], [-18, -8], [15, -15], [25, 5], [32, -12], [0, -30], [-35, 14], [10, 25]],
+  understory: [[-25, 15], [-16, 0], [18, 10], [30, -4], [-28, -18], [12, -28], [34, 20]],
+  riverbank: [[-5, 25], [-4, 15], [-4, 5], [-4, -5], [-2, -15], [0, -25], [2, -35]],
+  wetland: [[-18, 29], [-28, 25], [12, 27], [30, 22], [40, 17]],
+  cliff: [[-12, -42], [12, -39], [-38, -8], [38, -10]],
+  sky: [[-28, 8], [-18, -8], [15, -15], [25, 5], [0, -30]],
+};
+
+function placeFor(species, i, terrainHeight, riverY, rng) {
+  const list = anchors[species.habitat] || anchors.understory;
+  const [x0, z0] = list[i % list.length];
+  const x = x0 + (rng() - .5) * 2.8, z = z0 + (rng() - .5) * 2.8;
+  const ground = terrainHeight?.(x, z) ?? 1;
+  let y = ground + .04;
+  if (species.habitat === 'riverbank') y = (riverY?.(x, z) ?? ground) + .25;
+  if (species.habitat === 'canopy') y = ground + 5.5 + (i % 3) * 1.4;
+  if (species.habitat === 'sky') y = ground + 9 + (i % 4) * 1.7;
+  if (species.habitat === 'cliff') y = ground + 2 + (i % 3) * .7;
+  return new THREE.Vector3(x, y, z);
 }
 
-function riverBird(parent, x, y, z, scale, phase, rng) {
-  const group = new THREE.Group();
-  group.position.set(x, y, z);
-  group.rotation.y = rng() * TAU;
-  const body = M(['#1c6c72', '#f0a83a', '#d95d4e'][Math.floor(rng() * 3)], { roughness: .72 });
-  const wing = M('#f4e7bc', { side: THREE.DoubleSide, roughness: .75 });
-  part(group, new THREE.SphereGeometry(.16 * scale, 9, 7), body, 0, .2 * scale, 0);
-  part(group, new THREE.SphereGeometry(.11 * scale, 9, 7), body, .17 * scale, .3 * scale, 0);
-  for (const s of [-1, 1]) {
-    const w = part(group, new THREE.PlaneGeometry(.27 * scale, .14 * scale), wing, 0, .24 * scale, s * .12 * scale);
-    w.rotation.y = s * .65;
-  }
-  group.userData.phase = phase;
-  parent.add(group);
-  return group;
-}
-
-function butterfly(parent, x, y, z, scale, phase, rng) {
-  const group = new THREE.Group();
-  group.position.set(x, y, z);
-  const mat = M(['#ffcf57', '#ff87ad', '#83d8ff', '#d8a4ff'][Math.floor(rng() * 4)], { side: THREE.DoubleSide, emissive: '#42273d', emissiveIntensity: .16 });
-  for (const s of [-1, 1]) {
-    const wing = part(group, new THREE.PlaneGeometry(.18 * scale, .26 * scale), mat, s * .1 * scale, 0, 0);
-    wing.rotation.y = s * .55;
-  }
-  group.userData.phase = phase;
-  parent.add(group);
-  return group;
-}
-
-/** 热带雨林分层生态：香蕉、蕨类、附生色块以及树冠猴群/河岸鸟/蝴蝶。 */
-export function createRainforestLife({ spots = [], animals = [], rng = Math.random } = {}) {
+export function createRainforestLife({ spots = [], rng = Math.random, terrainHeight = () => 1, riverY = terrainHeight } = {}) {
   const group = new THREE.Group();
   group.name = 'emerald-rainforest-life';
   const actors = [];
-  const plantSpots = spots.length ? spots : [
-    { x: -24, y: 1, z: 8 }, { x: 24, y: 1, z: 4 }, { x: -20, y: 1, z: -12 }, { x: 19, y: 1, z: -18 },
-  ];
-  plantSpots.slice(0, 26).forEach((p, i) => {
-    if (i % 3 === 0) bananaClump(group, p.x, p.y, p.z, rng.range?.(.55, 1.1) ?? (.55 + rng() * .55), rng);
-    else fernClump(group, p.x, p.y, p.z, rng.range?.(.55, 1.35) ?? (.55 + rng() * .8), rng);
-  });
-
-  const animalSpots = animals.length ? animals : [
-    [-18, 7, -4], [-10, 10, 3], [15, 8, -11], [23, 5, 8],
-  ];
-  animalSpots.forEach(([x, y, z], i) => actors.push(monkey(group, x, y, z, .8 + rng() * .5, i * 1.7, rng)));
-  for (let i = 0; i < 9; i++) {
-    const p = plantSpots[(i * 3 + 1) % plantSpots.length];
-    actors.push(riverBird(group, p.x + (rng() - .5) * 2, p.y + 1.1, p.z + (rng() - .5) * 2, .8 + rng() * .35, i * 1.3, rng));
-  }
-  for (let i = 0; i < 22; i++) {
-    const p = plantSpots[(i * 5 + 2) % plantSpots.length];
-    actors.push(butterfly(group, p.x + (rng() - .5) * 4, p.y + 1.1 + rng() * 1.7, p.z + (rng() - .5) * 4, .7 + rng() * .7, i * .73, rng));
+  const plantSpots = spots.length ? spots : Array.from({ length: 80 }, (_, i) => ({ x: Math.sin(i) * 35, y: terrainHeight(Math.sin(i) * 35, Math.cos(i) * 35) + .02, z: Math.cos(i) * 35 }));
+  // 乔木/灌木主层已由 builder 的 InstancedMesh 提供；这里补 42 个高辨识度热带物种簇，避免单体节点爆炸。
+  plantSpots.slice(0, 42).forEach((p, i) => plantCluster(group, p, i, rng));
+  RAIN_FOREST_SPECIES.forEach((species, i) => actors.push(makeAnimal(species, group, placeFor(species, i, terrainHeight, riverY, rng), rng)));
+  // 额外的鱼群、蜻蜓和蓝闪蝶让河岸在远景也有动态层次。
+  for (let i = 0; i < 8; i++) {
+    const spec = RAIN_FOREST_SPECIES[i % RAIN_FOREST_SPECIES.length];
+    const p = placeFor({ ...spec, habitat: i % 2 ? 'riverbank' : 'understory', scale: .55 }, i + 30, terrainHeight, riverY, rng);
+    actors.push(makeAnimal({ ...spec, id: `${spec.id}-ambient-${i}`, archetype: i % 2 ? 'insect' : 'fish', scale: .55, color: i % 2 ? '#56d1d4' : '#e6a34b' }, group, p, rng));
   }
   return {
     group,
+    species: RAIN_FOREST_SPECIES,
     update(t) {
       actors.forEach((actor, i) => {
+        const base = actor.userData.base;
         const phase = actor.userData.phase || i;
-        if (actor.children.length > 2 && i < animalSpots.length) {
-          actor.rotation.z = Math.sin(t * 1.2 + phase) * .06;
-          actor.position.y += Math.sin(t * .8 + phase) * .0008;
-        } else {
-          actor.position.x += Math.sin(t * .35 + phase) * .0018;
-          actor.position.y += Math.sin(t * 2.4 + phase) * .003;
-          actor.rotation.z = Math.sin(t * 7 + phase) * .18;
-        }
+        const id = actor.userData.species || '';
+        const aerial = id.includes('macaw') || id.includes('eagle') || id.includes('hummingbird') || id.includes('nightjar') || id.includes('butterfly') || id.includes('dragonfly');
+        actor.position.x = base.x + (aerial ? Math.sin(t * .35 + phase) * .8 : Math.sin(t * .7 + phase) * .025);
+        actor.position.y = base.y + (aerial ? Math.sin(t * 1.7 + phase) * .45 : Math.sin(t * .9 + phase) * .035);
+        actor.position.z = base.z + (aerial ? Math.cos(t * .3 + phase) * .7 : Math.cos(t * .55 + phase) * .025);
+        actor.rotation.y = Math.sin(t * .22 + phase) * .15;
+        actor.rotation.z = aerial ? Math.sin(t * 5 + phase) * .16 : Math.sin(t * 1.2 + phase) * .035;
       });
     },
   };

@@ -179,6 +179,13 @@ export function geyserExperience(site, updatables, colliders) {
             hint?.('压力达标，抬头看间歇泉喷发');
           }
         }
+        // 若输入释放事件在低帧率/焦点切换中丢失，只在玩家确实加过压后安全收束。
+        if (burst === Infinity && pressure > LOW && t > 4.2) {
+          pressure = THREE.MathUtils.clamp(pressure, LOW, HIGH);
+          burst = t;
+          cue('steam');
+          hint?.('压力达标，抬头看间歇泉喷发');
+        }
         const s = t - burst;
         const rise = ease(s, .34, 1.32) - ease(s, 3.26, 4.65);
         if (s >= 0) {
