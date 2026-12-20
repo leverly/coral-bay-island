@@ -7,7 +7,7 @@ export function createHighlineWorld() {
   const KEY = 'highline';
   const LENGTH = 64;
   const ROPE_Y = 132; // 相对地面示意高度（米），仅用于展示
-  const MAX_TILT = 0.36; // rad（约 20.6°）倒下判定
+  const MAX_TILT = 0.48; // rad（约 27.5°）更宽容的倒下判定
   const checkpoints = [16, 32, 48].map((s, i) => ({ id: i, s, reached: false }));
   const windKeys = [0.3, -0.5, 0.65, -0.35, 0.5, -0.6, 0.25];
   const windAt = (t) => {
@@ -15,7 +15,7 @@ export function createHighlineWorld() {
     const i = Math.floor(k) % windKeys.length;
     const f = k - Math.floor(k);
     const sm = f * f * (3 - 2 * f);
-    return lerp(windKeys[i], windKeys[(i + 1) % windKeys.length], sm) * 0.85;
+    return lerp(windKeys[i], windKeys[(i + 1) % windKeys.length], sm) * 0.58;
   };
 
   function createRun() {
@@ -36,9 +36,9 @@ export function createHighlineWorld() {
     run.wind = wind;
 
     // 倒立摆：重力把重心倒向倾斜一侧，玩家用 A/D 施加恢复力矩
-    const gravity = 7.2 * Math.sin(run.tilt);
-    run.tiltVel += (gravity + wind * 0.75 - steer * 5.2) * dt;
-    run.tiltVel *= Math.exp(-dt * 0.55);
+    const gravity = 5.6 * Math.sin(run.tilt);
+    run.tiltVel += (gravity + wind * 0.48 - steer * 6.8) * dt;
+    run.tiltVel *= Math.exp(-dt * 0.9);
     run.tilt += run.tiltVel * dt;
 
     // 轻微前倾/后仰影响行进速度：玩家压得越稳走得越快

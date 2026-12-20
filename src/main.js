@@ -17,8 +17,6 @@ import { ZONES, ZONE_BY_ID, ZONE_IDS, zoneIdAt, zoneOfProject, isProjectDone, is
 import { createSfx } from './shared/game/audio.js';
 import { createPointsHud } from './shared/game/pointsHud.js';
 import { createEnergyHud } from './shared/game/energyHud.js';
-import { createDayNightHud } from './shared/ui/dayNightHud.js';
-import { createDayNightCycle } from './shared/game/dayNight.js';
 import { createServiceFacilities } from './shared/world/facilities.js';
 import { heightAt as coralHeightAt } from './islands/coral/terrain.js';
 import { ENERGY_MAX, FOOD_COST, tickEnergy, buyEnergyFood as buyEnergyFoodState } from './shared/game/energy.js';
@@ -93,6 +91,8 @@ camera.position.set(0, 40, 60);
 const world = buildWorld(scene);
 const baseCoralObjects = [...world.coralObjects];
 const atmosphere = createAtmosphere(scene, world.sky, world.water, renderer);
+// 所有岛屿固定为白天，关闭自动夜幕与夜间调暗流程。
+atmosphere.setTime('day', true);
 const post = createPost(renderer, scene, camera);
 
 /* ---- 延迟绑定的控制器/对象（区域加载后绑定真实实例） ---- */
@@ -301,11 +301,9 @@ const collectibles = {
   },
 };
 const pointsHud = createPointsHud(() => {
-  if (mode === 'walk' && !nightActivityDisabled && !zoneNav.loading && !settingsUI.isOpen()) starMap.open();
+  if (mode === 'walk' && !zoneNav.loading && !settingsUI.isOpen()) starMap.open();
 });
 const energyHud = createEnergyHud();
-const dayNight = createDayNightCycle();
-const dayNightHud = createDayNightHud();
 const festival = { lit: false, glow: 0 };
 const openingShot = createIslandIntro();
 zoneUI = createZoneLoaderUI();
@@ -384,7 +382,7 @@ function refreshEnergyShopSign() {
 }
 function syncEnergyWalkLock() {
   // 夜间即使体力耗尽也允许走到酒店；睡眠本身仍会保持锁定。
-  visitor.setMovementLocked?.(G.energy <= 0 && dayNight.phase === 'day');
+  visitor.setMovementLocked?.(G.energy <= 0);
 }
 function buyEnergyFood() {
   if (mode !== 'walk') return false;
@@ -533,8 +531,6 @@ const coralRides = { jetski: jetRide, wheel: wheelRide, coaster: coasterRide,
   carousel: carouselRide, pendulum: pendulumRide, ship: shipRide };
 const isRideMode = (m) => Object.hasOwn(coralRides, m);
 const lookKeys = new Set();
-let nightActivityDisabled = false;
-
 function activeInteractables() {
   if (currentIsland === 'coral') return sharedInter;
   return worldManager.getInteractables(currentIsland) || null;
@@ -542,74 +538,16 @@ function activeInteractables() {
 function facilityMarker(key) {
   return activeInteractables()?.findByKey?.(key) || null;
 }
-function syncActivityGate(enabled) {
-  nightActivityDisabled = !enabled;
+function syncActivityGate() {
   const registry = activeInteractables();
   if (!registry?.items) return;
   for (const marker of registry.items) {
-    const service = marker.facility === 'hotel' || marker.facility === 'energy';
-    marker.enabled = service || enabled;
-    if (!marker.enabled) marker.group.visible = false;
+    marker.enabled = true;
+    marker.group.visible = true;
   }
-  if (enabled) {
-    for (const marker of registry.items) marker.group.visible = true;
-    refreshExperienceSigns(currentIsland);
-    refreshRideSubtitles();
-  }
+  refreshExperienceSigns(currentIsland);
+  refreshRideSubtitles();
   registry.update?.({ x: 1e9, z: 1e9 });
-}
-function syncDayNightHud() {
-  const snapshot = dayNight.snapshot(currentIsland);
-  dayNightHud.set(snapshot);
-  dayNightHud.show(mode !== 'home' && mode !== 'loading' && (snapshot.phase !== 'day' || snapshot.remaining < 12));
-}
-function stopActivityForNight() {
-  if (experience) endExperience(false);
-  else if (isRideMode(mode)) exitRideToWalk();
-  else if (isExtremeMode(mode)) exitExtremeToWalk();
-}
-function enterNight() {
-  stopActivityForNight();
-  atmosphere.setNight?.(true);
-  syncActivityGate(false);
-  visitor.setMovementLocked?.(false);
-  dayNightHud.show(true);
-  settingsUI.showToast('夜幕降临 · 活动暂停，请回酒店睡觉', 3600);
-}
-function finishHotelSleep() {
-  atmosphere.setNight?.(false);
-  atmosphere.setTime('day');
-  syncActivityGate(true);
-  G.energy = ENERGY_MAX;
-  G.energyWalkSeconds = 0;
-  gameState.save();
-  visitor.setMovementLocked?.(false);
-  refreshEnergyHud();
-  refreshEnergyShopSign();
-  dayNightHud.show(true);
-  settingsUI.showToast('天亮了 · 体力已补满，所有活动恢复', 2600);
-}
-function startHotelSleep() {
-  if (dayNight.phase !== 'night') {
-    settingsUI.showToast('现在还是白天，夜间再回酒店休息', 1800);
-    return false;
-  }
-  if (!dayNight.startSleep(currentIsland)) return false;
-  resetInput();
-  visitor.setMovementLocked?.(true);
-  dayNightHud.show(true);
-  settingsUI.showToast('已入住酒店 · 请休息 30 秒', 1800);
-  return true;
-}
-function updateDayNight(dt) {
-  if (mode === 'tunnel' || mode === 'opening') return;
-  const events = dayNight.update(dt, currentIsland);
-  for (const event of events) {
-    if (event === 'night') enterNight();
-    if (event === 'day') finishHotelSleep();
-  }
-  if (dayNight.phase === 'sleeping') visitor.setMovementLocked?.(true);
-  syncDayNightHud();
 }
 
 function setCoralVisible(v) {
@@ -844,7 +782,7 @@ function chargeRide(key) {
 }
 
 function startRide(kind) {
-  if (mode !== 'walk' || nightActivityDisabled || currentIsland !== 'coral' || !isRideMode(kind)) return;
+  if (mode !== 'walk' || currentIsland !== 'coral' || !isRideMode(kind)) return;
   if (!G.ticket) {
     settingsUI.showToast('请先在入口购买门票', 1800);
     return;
@@ -873,7 +811,7 @@ function exitRideToWalk() {
 }
 
 function startExtreme(key) {
-  if (mode !== 'walk' || nightActivityDisabled) return;
+  if (mode !== 'walk') return;
   const cfg = SPORT_BY_KEY[key];
   if (!cfg) return;
   const islandId = cfg.islandId;
@@ -891,7 +829,7 @@ function startExtreme(key) {
   extremeHud.hideCard();
   const hint = touchJoy.reset ? {
     zipline: '峡谷滑翔：左右穿环、上下调高，终点前下拉刹停',
-    highline: '左右轻推摇杆，对抗横风保持平衡',
+    highline: '轻推摇杆修正重心，宽容地对抗横风保持平衡',
     skyglider: '上下升降 · 左右横滚 · 按住冲刺穿环',
     maglev: '左右走线 · 上推加速 · 下拉制动散热',
   }[key] : EXTREME_HINTS[key];
@@ -912,7 +850,7 @@ function startExtreme(key) {
 
 const EXTREME_HINTS = {
   zipline: 'A/D 左右穿越靶环 · W/S 调整高度 · 终点前按住 S 刹停',
-  highline: 'A/D 向反侧倾斜稳住重心 · 顶住山谷横风走到终点',
+  highline: '轻推 A/D 修正重心 · 更宽容地顶住山谷横风走到终点',
   skyglider: 'A/D 左右横滚 · W/S 升降 · 按住 Shift/空格 冲刺穿环',
   maglev: 'A/D 走线躲弯心 · W/Shift 推进 · S 制动给引擎散热',
 };
@@ -1001,7 +939,7 @@ function returnToIsland() {
 
 function startExperience(project) {
   const factory = worldManager.getIsland(currentIsland)?.data.experiences?.[project.key];
-  if (!factory || project.islandId !== currentIsland || mode !== 'walk' || nightActivityDisabled) return;
+  if (!factory || project.islandId !== currentIsland || mode !== 'walk') return;
   saveEnergyProgress(true);
   resetInput();
   energyHud.show(false);
@@ -1052,7 +990,7 @@ let travelLock = false;
 async function travelToIsland(targetId) {
   if (zoneNav.loading) return;
   if (travelLock || !ISLAND_BY_ID[targetId] || targetId === currentIsland) return;
-  if (mode !== 'walk' || nightActivityDisabled || dayNight.phase === 'sleeping') return;
+  if (mode !== 'walk') return;
   const route = getTunnelRoute(currentIsland, targetId);
   saveEnergyProgress(true);
   travelLock = true;
@@ -1120,9 +1058,7 @@ async function travelToIsland(targetId) {
         }
       }
       ensureIslandVisible(targetId);
-      dayNight.enterIsland(targetId);
-      syncActivityGate(dayNight.phase === 'day');
-      atmosphere.setNight?.(dayNight.phase !== 'day');
+      syncActivityGate();
       applyIslandEnv(targetId);
       visitor.setDynamicColliders?.([]);
       // 抵达后同样播放「全景俯视环绕一周 → 切入出生点」开场
@@ -1205,8 +1141,7 @@ function markIslandVisited(id) {
 /** 首次从首页进入珊瑚湾：接入场景与区域状态，播放开场推近镜头 */
 function enterCoralInitial() {
   currentIsland = 'coral';
-  dayNight.enterIsland(currentIsland);
-  syncActivityGate(dayNight.phase === 'day');
+  syncActivityGate();
   showOnlyIsland('coral');
   ensureIslandVisible('coral');
   applyIslandEnv('coral');
@@ -1226,8 +1161,7 @@ function enterCoralInitial() {
 /** 从首页进入某座主题岛：先播放全景开场，再落到岛上出生点开始步行 */
 function enterNewIsland(id) {
   currentIsland = id;
-  dayNight.enterIsland(currentIsland);
-  syncActivityGate(dayNight.phase === 'day');
+  syncActivityGate();
   showOnlyIsland(id);
   ensureIslandVisible(id);
   applyIslandEnv(id);
@@ -1278,14 +1212,7 @@ async function enterIslandFromHome(id) {
 
 function onMarkerAction(key, action) {
   if (mode !== 'walk') return;
-  if (key === 'hotel') {
-    startHotelSleep();
-    return;
-  }
-  if (nightActivityDisabled && key !== 'energy-shop') {
-    settingsUI.showToast('夜间活动已暂停 · 请先回酒店睡觉', 1800);
-    return;
-  }
+  if (key === 'hotel') return;
   if (key === 'ticket') {
     buyTicket();
   } else if (key === 'energy-shop') {
@@ -1423,7 +1350,7 @@ const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown
 
 window.addEventListener('keydown', (e) => {
   if (mode === 'home' || mode === 'loading') return;
-  if (e.repeat && ['KeyR', 'KeyT', 'KeyP', 'KeyE', 'Enter'].includes(e.code)) return;
+  if (e.repeat && ['KeyR', 'KeyP', 'KeyE', 'Enter'].includes(e.code)) return;
   if (zoneNav?.loading) { e.preventDefault(); return; }
   if (e.code === 'KeyP') {
     if (starMap.isOpen()) return;
@@ -1435,12 +1362,6 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') settingsUI.close();
     return;
   }
-  if (e.code === 'KeyT' && mode !== 'opening') {
-    const name = atmosphere.cycleTime();
-    settingsUI.syncTime();
-    settingsUI.showToast(`时段：${atmosphere.getTimeLabel()}`);
-    return;
-  }
   if (mode === 'opening') {
     // Enter / 空格只跳过镜头，不能再激活刚隐藏的选岛按钮。
     e.preventDefault();
@@ -1450,7 +1371,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM' && mode === 'walk' && !e.repeat) {
     e.preventDefault();
     if (starMap.isOpen()) starMap.close();
-    else if (!nightActivityDisabled) starMap.open();
+    else starMap.open();
     return;
   }
   if (e.code === 'Escape') {
@@ -1741,7 +1662,9 @@ function updateExtremeHud(key, sim, ride) {
   if (key === 'zipline') {
     extremeHud.update({ score, time, extra: Math.round(prog), m1: sim.speed / 34, m1Text: `${Math.round(sim.speed * 3.6)}km/h`, m2: Math.min(1, sim.combo / 6), m2Text: `x${sim.combo}` });
   } else if (key === 'highline') {
-    extremeHud.update({ score, time, extra: prog.toFixed(1), m1: 1 - Math.abs(sim.tilt) / 0.36, m1Text: `${Math.round((1 - Math.abs(sim.tilt) / 0.36) * 100)}%`, m2: (sim.wind + 1) / 2, m2Text: `${sim.wind > 0 ? '→' : '←'} ${Math.abs(sim.wind).toFixed(2)}` });
+    const limit = ride.world.MAX_TILT || 0.48;
+    const balance = Math.max(0, 1 - Math.abs(sim.tilt) / limit);
+    extremeHud.update({ score, time, extra: prog.toFixed(1), m1: balance, m1Text: `${Math.round(balance * 100)}%`, m2: (sim.wind + 1) / 2, m2Text: `${sim.wind > 0 ? '→' : '←'} ${Math.abs(sim.wind).toFixed(2)}` });
   } else if (key === 'skyglider') {
     extremeHud.update({ score, time, extra: Math.round(prog), m1: sim.energy, m1Text: `${Math.round(sim.energy * 100)}%`, m2: Math.min(1, sim.combo / 6), m2Text: `x${sim.combo}` });
   } else if (key === 'maglev') {
@@ -1783,8 +1706,6 @@ function frame(dt) {
     atmosphere.update(dt, elapsed);
     return;
   }
-
-  updateDayNight(dt);
 
   if (mode !== 'tunnel') {
     if (currentIsland === 'coral') {
@@ -1929,7 +1850,7 @@ function frame(dt) {
       interact.update(elapsed, dt, visitor.visitor.pos);
       interact.inter.update(visitor.visitor.pos);
       // 未购票走到入口闸口前：自动售票放行（避免卡在围栏前；点数不足仍被挡）
-      if (!G.ticket && mode === 'walk' && !nightActivityDisabled) {
+      if (!G.ticket && mode === 'walk') {
         const wp = visitor.visitor.pos;
         const c = Math.cos(LAYOUT.entrance.rot), sn = Math.sin(LAYOUT.entrance.rot);
         const dx = wp.x - LAYOUT.entrance.x, dz = wp.z - LAYOUT.entrance.z;
@@ -2181,13 +2102,11 @@ function applyQuality() {
 
 window.__park = {
   scene, camera, renderer, world, race, atmosphere, post, ambient, settingsUI, adaptive, THREE,
-  dayNight, dayNightHud,
   visitor, jetRide, wheelRide, coasterRide, carouselRide, pendulumRide, shipRide, interact, speedFx,
   starMap, worldManager, extremeHud, tunnelRide,
   extremeRides, ISLANDS,
   travelToIsland, startExtreme, exitExtremeToWalk,
   getCurrentIsland: () => currentIsland,
-  startHotelSleep, syncDayNightHud,
   islandHome, enterIsland: enterIslandFromHome, loadIsland, isIslandLoaded,
   enterWalk, exitRideToWalk, startRide, buyTicket, openingShot, refreshMarkerRecords, refreshRideSubtitles, refreshGuideBoard, checkParkCompletion, completionSnapshot, festival,
   game: { G, collectibles, completeRide, getState: () => gameState, pointsHud, energyHud, RIDE_COSTS, TICKET_PRICE, ENERGY_MAX, FOOD_COST },

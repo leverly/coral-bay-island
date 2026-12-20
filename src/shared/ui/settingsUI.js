@@ -55,17 +55,10 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
 
   const root = document.createElement('div');
   root.className = 'ticket-ui';
-  const timeLabels = ['晴空', '金色时刻', '黄昏'];
   root.innerHTML = `
     <div class="ticket-ui__dim"></div>
     <div class="ticket-ui__card" role="dialog" aria-label="设置">
       <div class="ticket-ui__head"><b>珊瑚湾 · 设置</b><span>Coral Bay Pass</span></div>
-      <div class="ticket-ui__row">
-        <label>时段</label>
-        <div class="ticket-ui__seg" data-time>
-          ${timeLabels.map((t, i) => `<button data-i="${i}">${t}</button>`).join('')}
-        </div>
-      </div>
       <div class="ticket-ui__row">
         <label>画质</label>
         <div class="ticket-ui__seg" data-quality>
@@ -95,7 +88,7 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
         </div>
       </div>
       <div class="ticket-ui__foot">
-        <div class="ticket-ui__keys">P 打开/关闭设置 · T 切换时段<br>Esc 释放鼠标 · R 结束骑乘</div>
+        <div class="ticket-ui__keys">P 打开/关闭设置<br>Esc 释放鼠标 · R 结束骑乘</div>
         <button class="ticket-ui__close" data-close>继续游玩</button>
       </div>
     </div>
@@ -113,7 +106,6 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
     toastTimer = setTimeout(() => toast.classList.remove('is-show'), ms);
   }
 
-  const timeBtns = [...root.querySelectorAll('[data-time] button')];
   const musicBtns = [...root.querySelectorAll('[data-music] button')];
   const qualBtns = [...root.querySelectorAll('[data-quality] button')];
   const vol = root.querySelector('[data-volume]');
@@ -121,25 +113,15 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
   const sens = root.querySelector('[data-sens]');
   const sensOut = root.querySelector('[data-sens-out]');
 
-  function syncTime() {
-    const idx = atmosphere ? atmosphere.getTimeIndex() : 1;
-    timeBtns.forEach((b, i) => b.classList.toggle('is-on', i === idx));
-  }
+  function syncTime() {}
   function open() {
     root.classList.add('is-open');
-    syncTime();
     showHint(false);
   }
   function close() { root.classList.remove('is-open'); }
   function toggle() { if (root.classList.contains('is-open')) close(); else open(); }
   function isOpen() { return root.classList.contains('is-open'); }
 
-  timeBtns.forEach((b) => b.addEventListener('click', () => {
-    const names = ['day', 'golden', 'dusk'];
-    atmosphere?.setTime(names[+b.dataset.i]);
-    syncTime();
-    showToast(`时段：${timeLabels[+b.dataset.i]}`);
-  }));
   musicBtns.forEach((b) => b.addEventListener('click', () => {
     musicBtns.forEach((x) => x.classList.toggle('is-on', x === b));
     const on = b.dataset.m === 'on';
@@ -182,7 +164,7 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
   // 角落小提示（教一次按键，几秒后淡出）
   const hint = document.createElement('div');
   hint.className = 'ticket-ui__hint';
-  hint.textContent = 'T 切换时段 · P 设置';
+  hint.textContent = 'P 设置';
   document.body.appendChild(hint);
   function showHint(v = true) { hint.classList.toggle('is-show', !!v); }
   setTimeout(() => showHint(true), 12000);

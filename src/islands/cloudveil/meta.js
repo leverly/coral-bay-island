@@ -121,7 +121,7 @@ export const META = {
           "icon": "🌉",
           "type": "sport",
           "cost": 45,
-          "desc": "64 m 高空走钢丝：A/D 稳住重心，抵抗山谷横风"
+          "desc": "64 m 高空走钢丝：轻推 A/D 修正重心，更宽容地抵抗山谷横风"
         }
       ]
     },

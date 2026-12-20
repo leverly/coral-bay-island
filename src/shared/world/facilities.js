@@ -136,7 +136,7 @@ function serviceMarker(service, heightAt) {
     ring: service.ring,
     icon: service.type === 'hotel' ? '🛏️' : '🍙',
     title: service.type === 'hotel' ? '海岛酒店' : '能量补给站',
-    sub: service.type === 'hotel' ? '夜间按 E 入住睡觉' : '20 点 · 按 E 补充体力',
+    sub: service.type === 'hotel' ? '雨林休憩屋 · 仅供观景' : '20 点 · 按 E 补充体力',
   };
 }
 

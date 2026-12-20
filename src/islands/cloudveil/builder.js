@@ -1466,7 +1466,7 @@ export function buildCloudveil() {
     },
     {
       key: 'highline', name: '云峡走钢丝', icon: '🌉', type: 'sport', cost: 45,
-      desc: '64 m 高空走钢丝：A/D 稳住重心，抵抗山谷横风',
+      desc: '64 m 高空走钢丝：轻推 A/D 修正重心，更宽容地抵抗山谷横风',
       x: 7.4, z: -3.4, radius: 2.6, bg: '#b8862f', fg: '#2a1a05', ring: '#ffe08a',
     },
   ];
