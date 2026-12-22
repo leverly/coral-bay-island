@@ -11,12 +11,12 @@ export const FACILITY_SPOTS = {
     energy: { x: 5.4, z: 8.85 },
   },
   emerald: {
-    hotel: { x: 10.5, z: 9.5 },
-    energy: { x: 7.6, z: 11.9 },
+    hotel: { x: 28, z: 9 },
+    energy: { x: 27, z: 15 },
   },
   cloudveil: {
-    hotel: { x: -7.6, z: 15.5 },
-    energy: { x: 2.6, z: 12.2 },
+    hotel: { x: -10, z: 51 },
+    energy: { x: 8, z: 50 },
   },
   dream: {
     hotel: { x: 7.6, z: 4.0 },

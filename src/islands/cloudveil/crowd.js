@@ -25,7 +25,10 @@ function makePerson(index, rng) {
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 10, 8), skin);
   head.position.y = 1.1;
   group.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.151, 10, 6, 0, TAU, 0, Math.PI * 0.52), mat(index % 3 ? '#30251f' : '#6a402b'));
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.151, 10, 6, 0, TAU, 0, Math.PI * 0.52),
+    mat(index % 3 ? '#30251f' : '#6a402b'),
+  );
   hair.position.y = 1.12;
   group.add(hair);
   const legs = [];
@@ -53,16 +56,22 @@ function makePerson(index, rng) {
   umbrella.position.x = index % 3 === 0 ? 0.18 : -0.22;
   group.add(umbrella);
   group.scale.setScalar(0.92 + rng() * 0.18);
-  group.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  group.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
   return { group, legs, arms, index, phase: rng() * TAU, speed: 0.32 + rng() * 0.18 };
 }
 
 function sampleRoute(route, u, out = new THREE.Vector3()) {
-  const n = route.length;
-  const scaled = ((u % 1) + 1) % 1 * n;
+  const n = route.length - 1;
+  const scaled = Math.min(n - 0.00001, (1 - Math.abs(2 * u - 1)) * n);
   const i = Math.floor(scaled) % n;
   const k = scaled - Math.floor(scaled);
-  const a = route[i], b = route[(i + 1) % n];
+  const a = route[i],
+    b = route[i + 1];
   out.set(a[0] + (b[0] - a[0]) * k, 0, a[1] + (b[1] - a[1]) * k);
   return out;
 }
@@ -71,36 +80,59 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
   const group = new THREE.Group();
   group.name = 'cloudveil-tourists';
   const rng = createRng(8817);
-  const routes = paths.filter(p => p.length >= 3);
+  const routes = paths.filter((p) => p.length >= 3);
   const people = [];
   const player = { x: 1e6, z: 1e6, active: false };
   const scratch = new THREE.Vector3();
-  const count = Math.max(24, routes.length * 4);
+  const count = 36;
 
   for (let i = 0; i < count; i++) {
-    const route = routes[i % routes.length] || [[16, 8], [12, 9], [16, 8]];
+    const route = routes[i % routes.length] || [
+      [16, 8],
+      [12, 9],
+      [16, 8],
+    ];
     const person = makePerson(i, rng);
     person.route = route;
     person.u = (i / count + rng() * 0.23) % 1;
-    person.height = 0;
+    person.distance = route.reduce(
+      (len, [x, z], j) => (j ? len + Math.hypot(x - route[j - 1][0], z - route[j - 1][1]) : 0),
+      0,
+    );
     person.lastGreeting = -Infinity;
     sampleRoute(route, person.u, scratch);
     person.x = scratch.x;
     person.z = scratch.z;
-    person.group.position.set(person.x, islandHeightAt('cloudveil', person.x, person.z), person.z);
+    person.group.position.set(person.x, islandHeightAt(person.x, person.z) + 0.075, person.z);
     person.group.rotation.y = Math.atan2(route[1][0] - route[0][0], route[1][1] - route[0][1]);
-    group.add(person.group);
+    person.parts = [];
+    person.group.traverse((obj) => {
+      if (obj.isMesh) person.parts.push(obj);
+    });
     people.push(person);
   }
 
+  // 每种身体部件一次实例绘制，碰撞和招手动画仍使用各自的局部骨架。
+  const batches = people[0].parts.map(({ geometry }, i) => {
+    const mesh = new THREE.InstancedMesh(geometry, mat('#ffffff'), count);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    people.forEach((p, j) => mesh.setColorAt(j, p.parts[i].material.color));
+    group.add(mesh);
+    return mesh;
+  });
   function update(t, dt = 1 / 60) {
     for (const p of people) {
-      p.u = (p.u + dt * p.speed / Math.max(8, p.route.length * 1.5)) % 1;
-      const before = scratch.clone();
+      p.u = (p.u + (dt * p.speed) / p.distance) % 1;
+      const x0 = p.x,
+        z0 = p.z;
       sampleRoute(p.route, p.u, scratch);
-      p.x = scratch.x; p.z = scratch.z;
-      const dx = scratch.x - before.x, dz = scratch.z - before.z;
-      p.group.position.set(p.x, islandHeightAt('cloudveil', p.x, p.z), p.z);
+      p.x = scratch.x;
+      p.z = scratch.z;
+      const dx = scratch.x - x0,
+        dz = scratch.z - z0;
+      p.group.position.set(p.x, islandHeightAt(p.x, p.z) + 0.075, p.z);
       if (Math.hypot(dx, dz) > 1e-5) p.group.rotation.y = Math.atan2(dx, dz);
       const stride = Math.sin(t * (5.2 + p.speed * 2) + p.phase);
       p.legs[0].rotation.x = stride * 0.32;
@@ -114,14 +146,22 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
       } else {
         p.arms[1].rotation.z = 0.18;
       }
+      p.group.updateMatrixWorld(true);
+      p.parts.forEach((part, i) => batches[i].setMatrixAt(p.index, part.matrixWorld));
     }
+    batches.forEach((m) => {
+      m.instanceMatrix.needsUpdate = true;
+    });
   }
+  update(0, 0);
 
   group.userData.people = people;
   group.userData.count = people.length;
   group.userData.playerActive = false;
   group.userData.setPlayer = (x, _y, z, active = true) => {
-    player.x = x; player.z = z; player.active = active;
+    player.x = x;
+    player.z = z;
+    player.active = active;
     group.userData.playerActive = active;
   };
   group.userData.setColliders = () => {};

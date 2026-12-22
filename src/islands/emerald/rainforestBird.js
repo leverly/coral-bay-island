@@ -83,6 +83,27 @@ function buildBird() {
   return { body, head, wings };
 }
 
+// 瀑前回旋的鸟群复用观鸟屋的分层羽翼模型。每只沿椭圆切线转身，滑翔和振翅交替。
+export function waterfallFlock(parent) {
+  const prototype = buildBird().body;
+  const birds = Array.from({length: 4}, (_, i) => {
+    const body = prototype.clone();
+    body.scale.setScalar(1.32 - i * .087);
+    parent.add(body);
+    return { body, wings: body.children.slice(1) };
+  });
+  return t => {
+    birds.forEach(({body,wings}, i) => {
+      const a = t * .69 - i * .38;
+      const r = 8.5 - i*.43;
+      body.position.set(-2 + Math.sin(a)*r, 23.3 + 2.2*Math.sin(a*2) + i*.72, -42.5 - 4.6*Math.cos(a));
+      body.rotation.set(.28, Math.atan2(-4.6*Math.sin(a),r*Math.cos(a)), .24*Math.cos(a*2), 'YZX');
+      const beat = Math.sin(t*20+i) * (.43 + .4*Math.cos(a*3));
+      for (const wing of wings) wing.rotation.x = -wing.scale.z * (beat+.12);
+    });
+  };
+}
+
 function buildWhistle() {
   const pipe = new THREE.Group();
   const brass = M('#dcab57', { metalness: .55, roughness: .3 });

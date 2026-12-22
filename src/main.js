@@ -42,7 +42,9 @@ import { createSkygliderRide } from './islands/dream/sport.js';
 import { createMaglevRide } from './islands/neon/sport.js';
 import { createTunnelRide } from './tunnel/ride.js';
 import { createExtremeHud } from './extreme/hud.js';
+import { SPAWN as emeraldSpawn, FALL, riverX, waterLevel } from './islands/emerald/terrain.js';
 import { buildEmerald } from './islands/emerald/builder.js';
+import { SPAWN as cloudveilSpawn } from './islands/cloudveil/terrain.js';
 import { buildCloudveil } from './islands/cloudveil/builder.js';
 import { buildDream } from './islands/dream/builder.js';
 import { buildNeon } from './islands/neon/builder.js';
@@ -519,8 +521,8 @@ const EXTREME_MODES = new Set(['zipline', 'highline', 'skyglider', 'maglev']);
 const isExtremeMode = (m) => EXTREME_MODES.has(m);
 const ISLAND_SPAWNS = {
   coral: null,
-  emerald: { x: 19.5, z: 15.0, yaw: 0.844 },
-  cloudveil: { x: 16.8, z: 9.7, yaw: 1.0 },
+  emerald: emeraldSpawn,
+  cloudveil: cloudveilSpawn,
   dream: { x: 15.2, z: 11.4, yaw: 1.25 },
   neon: { x: 18.4, z: 6.0, yaw: 1.256 },
 };
@@ -1888,6 +1890,16 @@ function frame(dt) {
   _fxCamPos.copy(camera.position);
   speedFx.update(dt, elapsed, camera, mode === 'jetski' && jetRide.state.phase === 'riding');
 
+  // 瀑布声随听者与落水点的距离衰减，漂流时叠加各段急滩的水声。
+  let rushing = 0;
+  if (currentIsland === 'emerald' && (mode === 'walk' || mode === 'experience')) {
+    const x = camera.position.x - ISLAND_ORIGIN.emerald.x;
+    const z = camera.position.z - ISLAND_ORIGIN.emerald.z;
+    const distance = Math.hypot(x - FALL.x, z - FALL.z, camera.position.y - waterLevel(FALL.z));
+    const bank = Math.hypot(x - riverX(z), camera.position.y - waterLevel(z));
+    rushing = Math.max(1 - THREE.MathUtils.smoothstep(distance, 5, 41),
+      (1 - THREE.MathUtils.smoothstep(bank, 1, 11)) * (.34 + waterLevel(z - .5) - waterLevel(z + .5)));
+  }
   // 音效环境层 + 镜头体感
   let speedBlur = 0;
   if (mode === 'jetski' && jetRide.state.phase === 'riding') {
@@ -1929,12 +1941,12 @@ function frame(dt) {
     const player = visitor.visitor;
     const surface = currentIsland === 'coral' ? surfaceAt(player.pos.x, player.pos.z) : player.surface;
     ambient.update(dt, elapsed, { mode, island: currentIsland, speed: sp, running: player.running,
-      surface, footfall: player.footfall, landed: player.landed });
+      rushing, surface, footfall: player.footfall, landed: player.landed });
   } else if (mode === 'wheel' || mode === 'carousel') {
     applyShake(dt, 0.04, 0);
     ambient.update(dt, elapsed, { mode, speed: 0.2 });
   } else {
-    ambient.update(dt, elapsed, { mode });
+    ambient.update(dt, elapsed, { mode, rushing, gliding: experience?.project.key === 'emerald_paraglide' });
   }
 
   post.render(dt, elapsed, atmosphere, reducedMotion.matches ? 0 : speedBlur);

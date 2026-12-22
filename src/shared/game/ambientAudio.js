@@ -217,13 +217,14 @@ export function createCarpetFx() {
     // 海浪：始终存在；骑乘时略降（风噪为主）
     const fast = mode === 'jetski' || mode === 'coaster' || mode === 'zipline' || mode === 'skyglider' || mode === 'maglev';
     const park = state.island === 'coral';
-    smooth(waveGain.gain, fast ? 0.085 : park ? 0.22 : 0.13, 0.4);
-    smooth(waveFilter.frequency, 520 + Math.sin(elapsed * 0.23) * 140, 0.5);
+    const rushing = state.rushing || 0;
+    smooth(waveGain.gain, fast ? 0.085 : park ? 0.22 : 0.13 + .23 * rushing, 0.4);
+    smooth(waveFilter.frequency, 520 + 1820 * rushing + Math.sin(elapsed * 0.23) * 140, 0.5);
 
     // 风：步行奔跑/骑乘速度
     const sp = Math.min(1, state.speed || 0);
     const windTarget = mode === 'walk' ? (state.running ? 0.08 : 0.022)
-      : fast ? 0.075 + sp * 0.19 : mode === 'highline' ? 0.12 : 0.02;
+      : fast ? 0.075 + sp * 0.19 : state.gliding || mode === 'highline' ? 0.12 : 0.02;
     smooth(windGain.gain, enabled ? windTarget : 0, 0.25);
     smooth(windFilter.frequency, 700 + sp * 1400 + (state.boost ? 500 : 0), 0.2);
 

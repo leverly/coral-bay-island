@@ -42,8 +42,9 @@ export function createIslandIntro() {
     // 1) 采样陆地网格：质心 / 最大半径 / 平均高度 / 最高峰
     let sx = 0, sz = 0, sumH = 0, n = 0, maxH = -Infinity;
     const landPts = [];
-    for (let x = -SAMPLE_RANGE; x <= SAMPLE_RANGE; x += SAMPLE_STEP) {
-      for (let z = -SAMPLE_RANGE; z <= SAMPLE_RANGE; z += SAMPLE_STEP) {
+    const range = id === 'emerald' ? 130 : id === 'cloudveil' ? 114 : SAMPLE_RANGE;
+    for (let x = -range; x <= range; x += SAMPLE_STEP) {
+      for (let z = -range; z <= range; z += SAMPLE_STEP) {
         const hh = heightAt(x, z);
         if (hh > 0.08) {
           landPts.push(x, z);
@@ -63,10 +64,12 @@ export function createIslandIntro() {
       }
       maxR = Math.sqrt(mr2) || 42;
     }
-    const lookY = Math.max(2, avgH * 0.45 + Math.max(0, maxH) * 0.28);
+    const rainforest = id === 'emerald';
+    const wide = rainforest || id === 'cloudveil';
+    const lookY = wide ? 6 : Math.max(2, avgH * 0.45 + Math.max(0, maxH) * 0.28);
     const orbitCenter = new THREE.Vector3(o.x + cx, lookY, o.z + cz);
-    const orbitR = maxR * 1.14 + 5;
-    const orbitH = Math.max(maxR * 1.12 + 10, 28);
+    const orbitR = wide ? maxR * 1.59 : maxR * 1.14 + 5;
+    const orbitH = wide ? maxR * 1.05 : Math.max(maxR * 1.12 + 10, 28);
 
     // 2) 出生点第一人称眼位与朝向（世界坐标）
     const spawnPitch = spawn.pitch || 0;
@@ -77,7 +80,7 @@ export function createIslandIntro() {
     const finalLook = eye.clone().addScaledVector(fwd, 12);
 
     // 3) 环绕起始/结束方位角：对齐出生点相对于岛屿中心的方向（所有出生点均在岸边面向岛内）
-    const phi0 = Math.atan2(eye.z - orbitCenter.z, eye.x - orbitCenter.x);
+    const phi0 = rainforest ? 1.28 : Math.atan2(eye.z - orbitCenter.z, eye.x - orbitCenter.x);
     const orbitPosAt = (theta, out = new THREE.Vector3()) => {
       // 环绕中段略微拉高拉远，收尾回到起止半径/高度
       const bulge = Math.sin(clamp(theta / (Math.PI * 2), 0, 1) * Math.PI);
@@ -101,14 +104,18 @@ export function createIslandIntro() {
     };
     const farB = behind(8 + maxR * 0.14);
     const nearB = behind(3.2);
+    if (rainforest) {
+      farB.x = o.x + 2; farB.z = o.z - 18;
+      nearB.x = eye.x + .6; nearB.z = eye.z + 2;
+    }
     const p1 = new THREE.Vector3(
       farB.x,
-      Math.max(eye.y + 11, farB.ground + 12, orbitH * 0.42),
+      rainforest ? 51 : Math.max(eye.y + 11, farB.ground + 12, orbitH * 0.42),
       farB.z
     );
     const p2 = new THREE.Vector3(
       nearB.x,
-      Math.max(eye.y + 1.15, nearB.ground + 2.2),
+      wide ? eye.y + 7 : Math.max(eye.y + 1.15, nearB.ground + 2.2),
       nearB.z
     );
     const diveCurve = new THREE.CatmullRomCurve3(

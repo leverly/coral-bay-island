@@ -64,15 +64,15 @@ function paintTerrain(id, SIZE, TEX) {
         r += 34; gg2 += 16; b += 6;
       }
       // 山顶裸岩（海拔 + 噪声扰动边界）
-      const rockStart = id === 'emerald' ? 9 : id === 'dream' ? 8 : 8.5;
+      const rockStart = id === 'emerald' ? 28 : id === 'cloudveil' ? 19 : id === 'dream' ? 8 : 8.5;
       const rockK = Math.min(1, Math.max(0, (h - rockStart + (n2 - 0.5) * 2.4) / 5.5));
       const rk = th.rock;
       r = r + (rk[0] + (n3 - 0.5) * 24 - r) * rockK;
       gg2 = gg2 + (rk[1] + (n3 - 0.5) * 24 - gg2) * rockK;
       b = b + (rk[2] + (n3 - 0.5) * 24 - b) * rockK;
-      // 雪线（翡翠/星梦/云阙高山）
+      // 雪线（星梦与云阙的最高峰）
       if (id !== 'neon' && id !== 'emerald') {
-        const snowStart = id === 'dream' ? 10.8 : 18.0;
+        const snowStart = id === 'dream' ? 10.8 : 34.0;
         const snowy = Math.min(1, Math.max(0, (h - snowStart + (n2 - 0.5) * 1.6) / 3.2));
         r += (238 - r) * snowy; gg2 += (240 - gg2) * snowy; b += (246 - b) * snowy;
       }
@@ -264,7 +264,7 @@ export function createThemeWater(id, {
         float foam=clamp(crest*0.34+shoreBreak*0.84,0.0,1.0)*foamNoise;
         col=mix(col,uFoam,foam*0.78);
         float fog=1.0-exp(-pow(dCam*uFogDensity,2.0));
-        float rim=smoothstep(0.78,1.0,max(abs(xz.x),abs(xz.y))/uHalfSize);
+        float rim=smoothstep(0.78,1.0,${id === 'emerald' || id === 'cloudveil' ? 'dist' : 'max(abs(xz.x),abs(xz.y))'}/uHalfSize);
         col=mix(col,uHorizon*0.92,max(fog,rim));
         gl_FragColor=vec4(col,1.0);
         #include <tonemapping_fragment>

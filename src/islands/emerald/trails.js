@@ -1,0 +1,125 @@
+import * as THREE from 'three';
+import { buildRibbon } from '../../shared/core/pathBuilder.js';
+import { applySurface } from '../../shared/core/realMaterials.js';
+import { M, bakeStatic, cylBetween, groundPathTexture } from '../../shared/island-kit/kit.js';
+import { BRIDGES, height } from './terrain.js';
+
+import { sampled } from './trailProfile.js';
+
+const V = THREE.Vector3;
+function suspensionBridge(root, bridge, walkDecks, colliders) {
+  const { x, y, z, span, sag } = bridge;
+  const group = new THREE.Group();
+  group.name = 'emerald-river-bridge';
+  group.position.set(x, y, z);
+  const wood = applySurface(new THREE.MeshStandardMaterial({ color: '#996339' }), 'wood');
+  const rope = applySurface(new THREE.MeshStandardMaterial({ color: '#a47c47' }), 'bark', {
+      repeat: [23, 1],
+      strength: 0.61,
+    }),
+    dark = M('#473426'),
+    iron = M('#32383a', { metalness: 0.6 });
+  const dip = (dx) => sag * (((dx * 2) / span) ** 2 - 1);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(span, 0.11, 2.16, 48), dark);
+  const pos = deck.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) + dip(pos.getX(i)));
+  deck.geometry.computeVertexNormals();
+  deck.position.y = -0.16;
+  group.add(deck);
+  walkDecks.push({ group, mesh: deck, material: 'wood', heightAt: (wx) => y + dip(wx - x) });
+  const box = (w, h, d, m, x, y, z) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+  const n = Math.round(span / 0.29);
+  for (let i = 0; i < n; i++) {
+    const dx = span * ((i + 0.5) / n - 0.5);
+    box(span / n - 0.012, 0.13, 2.25 + 0.05 * Math.sin(i * 4), wood, dx, dip(dx) - 0.065, 0).rotation.z = Math.atan(
+      (8 * sag * dx) / (span * span),
+    );
+  }
+  for (const side of [-1, 1]) {
+    colliders.push({ t: 'r', x, z: z + side * 1.035, hx: span / 2, hz: 0.055, rot: 0 });
+    for (const end of [-1, 1]) {
+      const dx = end * (span * 0.5 - 0.28);
+      box(0.29, 6.1, 0.3, wood, dx, 0.95, side * 1.04);
+      for (const h of [0.29, 1.1, 3.58, 3.92]) box(0.34, 0.114, 0.34, iron, dx, h, side * 1.04);
+      box(0.3, 0.38, 0.3, M('#ffcf73', { emissive: '#ff9b38', emissiveIntensity: 1.2 }), dx, 4.19, side * 1.04);
+      box(0.44, 0.075, 0.44, dark, dx, 4.4, side * 1.04);
+    }
+    const top = (dx) => 3.83 + dip(dx) * (1 + 2.45 / sag);
+    for (const [level, radius] of [
+      [top, 0.067],
+      [(d) => dip(d) + 1.03, 0.048],
+      [(d) => dip(d) + 0.5, 0.024],
+      [(d) => dip(d) - 0.23, 0.075],
+    ]) {
+      const pts = Array.from({ length: 25 }, (_, i) => {
+        const dx = (i / 24 - 0.5) * span;
+        return new V(dx, level(dx), side * 1.035);
+      });
+      group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, radius, 7), rope));
+    }
+    for (let i = 1; i < 32; i++) {
+      const dx = span * (i / 32 - 0.5);
+      const p = new V(dx, dip(dx) - 0.24, side * 1.035);
+      group.add(cylBetween(p, p.clone().setY(top(dx)), 0.02, 0.025, rope, 5));
+      if (i % 4 === 0) box(0.105, 1.32, 0.103, dark, dx, dip(dx) + 0.42, side * 1.035);
+    }
+  }
+  bakeStatic(group, { except: [deck] });
+  root.add(group);
+}
+
+export function buildTrails(root, walkDecks, colliders) {
+  const paths = new THREE.Group();
+  paths.name = 'emerald-paths';
+  const earth = new THREE.MeshStandardMaterial({
+    map: groundPathTexture('emeraldTrail', {
+      base: '#b08a5f',
+      dark: '#795638',
+      light: '#dcba89',
+      stone: 14,
+    }),
+    roughness: 0.96,
+  });
+  const edge = M('#745331');
+  for (const points of sampled)
+    paths.add(
+      buildRibbon(points, {
+        halfWidth: 0.96,
+        lift: 0.075,
+        yAt: height,
+        material: earth,
+        edgeMaterial: edge,
+        edgeWidth: 0.1,
+        edgeHeight: 0.06,
+        uScale: 0.25,
+      }),
+    );
+  bakeStatic(paths);
+  root.add(paths);
+  for (const b of BRIDGES) suspensionBridge(root, b, walkDecks, colliders);
+
+  // 对道路采样建网格索引，林木散布不必逐一遍历整座岛的道路。
+  const cells = new Map();
+  const cell = (n) => Math.floor(n / 5);
+  const key = (i, j) => i * 128 + j;
+  for (const pts of sampled)
+    for (const p of pts) {
+      const k = key(cell(p[0]), cell(p[1]));
+      if (!cells.has(k)) cells.set(k, []);
+      cells.get(k).push(p);
+    }
+  return (x, z, gap = 1.5) => {
+    if (BRIDGES.some((b) => Math.abs(x - b.x) < b.span * 0.5 + gap && Math.abs(z - b.z) < gap + 0.8)) return true;
+    for (let i = cell(x - gap); i <= cell(x + gap); i++) {
+      for (let j = cell(z - gap); j <= cell(z + gap); j++) {
+        if (cells.get(key(i, j))?.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < gap * gap)) return true;
+      }
+    }
+    return false;
+  };
+}

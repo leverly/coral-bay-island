@@ -1,5 +1,5 @@
 /* ================================================================== */
-/*  翡翠原屿 EMERALD WILDS —— 岛屿注册元数据（区域 / 项目 / 极限运动 / 价位）  */
+/*  翡翠峡谷雨林 EMERALD CANYON —— 岛屿注册元数据（区域 / 项目 / 极限运动 / 价位）  */
 /* ================================================================== */
 
 export const META = {
@@ -7,8 +7,8 @@ export const META = {
   "name": "翡翠峡谷雨林",
   "en": "EMERALD CANYON RAINFOREST",
   "theme": "自然风光",
-  "tagline": "两岸峡壁、热带雨林与奔涌河流交织的原始秘境",
-  "description": "一座被热带雨林覆盖的峡谷岛：穿过板根巨树和瀑布湿地，沿河流漂过急弯，再从峡壁上空滑翔穿越云雾。",
+  "tagline": "穿越峡谷吊桥，从飞瀑之巅绳降到翡翠深潭",
+  "description": "从北峡吊桥入林，沿西岸坐筏冲下三段急滩，向北攀上飞瀑崖顶，或从东岭乘滑翔伞追逐海风。",
   "color": "#2fae6f",
   "accent": "#ffd166",
   "deep": "#123c2c",
@@ -20,8 +20,8 @@ export const META = {
   "highlights": [
     "峡谷上空飞行",
     "峡谷激流漂流",
-    "板根巨树雨林",
-    "瀑布河流湿地"
+    "飞瀑绳降",
+    "林海滑翔伞"
   ],
   "sport": {
     "key": "zipline",
@@ -44,7 +44,7 @@ export const META = {
           "icon": "💧",
           "type": "experience",
           "reward": 20,
-          "desc": "在瀑布下的天然冷泉泡脚听水声"
+          "desc": "俯身轻触冷泉，看涟漪荡开"
         }
       ]
     },
@@ -53,7 +53,7 @@ export const META = {
       "name": "古树观景台",
       "short": "古树",
       "icon": "🌳",
-      "hint": "千年巨树与树冠吊桥",
+      "hint": "东岸古树和西岸观鸟屋",
       "projects": [
         {
           "key": "emerald_canopy",
@@ -90,9 +90,9 @@ export const META = {
           "type": "experience",
           "reward": 30,
           "desc": "坐筏冲过峡谷河流的急弯、落差与白沫浪头",
-          "x": -8, "z": 24, "radius": 3.2,
-          "controls": "horizontalAct",
-          "landmark": "南峡谷河口"
+          "x": -11, "z": -32, "radius": 3.2,
+          "controls": "steerSpeedAct",
+          "landmark": "西岸上游码头"
         }
       ]
     },
@@ -105,7 +105,7 @@ export const META = {
       "projects": [
         {
           "key": "emerald_crater",
-          "name": "峡壁玄武岩台地",
+          "name": "峡谷玄武岩台地",
           "icon": "🪨",
           "type": "experience",
           "reward": 25,
@@ -118,9 +118,30 @@ export const META = {
           "type": "experience",
           "reward": 25,
           "desc": "左右转动阀门，让压力表指针停在绿区，唤醒间歇泉",
-          "x": 1, "z": 15, "radius": 4.0,
+          "x": 33, "z": 24, "radius": 4.0,
           "controls": "horizontal",
-          "landmark": "火山南麓"
+          "landmark": "东岭南麓"
+        }
+      ]
+    },
+    {
+      "id": "heights",
+      "name": "雨林之巅",
+      "short": "崖顶",
+      "icon": "⛰️",
+      "hint": "北崖瀑降与东岭滑翔",
+      "projects": [
+        {
+          "key": "emerald_rappel", "name": "飞瀑绳降", "icon": "🧗",
+          "type": "experience", "reward": 35,
+          "desc": "从北崖放绳，控制下降速度，蹬离瀑壁落入水雾",
+          "x": 5, "z": -60, "radius": 3.2, "controls": "verticalAct", "landmark": "北崖瀑顶"
+        },
+        {
+          "key": "emerald_paraglide", "name": "林海滑翔伞", "icon": "🪂",
+          "type": "experience", "reward": 35,
+          "desc": "从东岭展开伞翼，左右压弯，沿海岸乘风降落",
+          "x": 55, "z": -21, "radius": 3.2, "controls": "horizontalAct", "landmark": "东岭风口"
         }
       ]
     },

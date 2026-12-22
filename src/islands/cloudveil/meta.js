@@ -7,8 +7,8 @@ export const META = {
   "name": "云阙古洲",
   "en": "CLOUDVEIL HERITAGE",
   "theme": "人文古迹",
-  "tagline": "灯笼古街、茶山梯田与云海高阁的东方古洲",
-  "description": "青瓦飞檐藏在云雾里：在古街点亮河灯，去茶山品一盏新茶，登云阙阁撞钟，再走上横跨天峡的钢索。",
+  "tagline": "一河两市，三桥通山。摇橹穿灯影，登阁听云钟",
+  "description": "沿灯河摇橹穿过三座石拱桥，在西园叠石印花，到东岭试箭，或登上北山的观星台。",
   "color": "#d9824b",
   "accent": "#e9c46a",
   "deep": "#3a2a2a",
@@ -18,10 +18,10 @@ export const META = {
     "y": 0.23
   },
   "highlights": [
-    "云峡走钢丝",
-    "灯笼古街",
-    "茶山梯田",
-    "云阙阁钟声"
+    "灯河摇橹",
+    "南滩放纸鸢",
+    "校场射艺",
+    "云峡走钢丝"
   ],
   "sport": {
     "key": "highline",
@@ -53,11 +53,11 @@ export const META = {
           "type": "experience",
           "reward": 20,
           "desc": "转动陶轮，提坯收口，切下一只小梅瓶",
-          "x": -14,
-          "z": 12.2,
-          "radius": 2.1,
+          "x": -24,
+          "z": 38,
+          "radius": 2.75,
           "controls": "verticalAct",
-          "landmark": "古街西段"
+          "landmark": "南市陶坊"
         },
         {
           "key": "cloudveil_shadow",
@@ -66,11 +66,11 @@ export const META = {
           "type": "experience",
           "reward": 25,
           "desc": "在水岸灯幕前操纵影偶，演一折月下舞扇",
-          "x": -24.6,
-          "z": 12.2,
-          "radius": 2.2,
+          "x": -28,
+          "z": 14.4,
+          "radius": 2.75,
           "controls": "horizontalAct",
-          "landmark": "古街尽头西岸"
+          "landmark": "北市戏台"
         }
       ]
     },
@@ -96,7 +96,7 @@ export const META = {
       "name": "云阙阁",
       "short": "云阙阁",
       "icon": "🏯",
-      "hint": "九层古阁与晨钟暮鼓",
+      "hint": "七层古阁与晨钟暮鼓",
       "projects": [
         {
           "key": "cloudveil_bell",
@@ -113,7 +113,7 @@ export const META = {
       "name": "天峡高线",
       "short": "天峡",
       "icon": "🌉",
-      "hint": "两山之间的万丈钢索",
+      "hint": "双峰之间的六十四米高线",
       "projects": [
         {
           "key": "highline",
@@ -138,7 +138,12 @@ export const META = {
           "icon": "🌿",
           "type": "experience",
           "reward": 25,
-          "desc": "沿曲桥寻找三处花窗借景，完成一段园林漫游"
+          "desc": "走过荷池石桥，在三扇花窗前停步取景",
+          "x": -46,
+          "z": 7,
+          "radius": 2.75,
+          "controls": "act",
+          "landmark": "西园水院"
         },
         {
           "key": "cloudveil_stone",
@@ -146,7 +151,12 @@ export const META = {
           "icon": "🪨",
           "type": "experience",
           "reward": 25,
-          "desc": "调整园石与花窗的视线，叠出一幅山水框景"
+          "desc": "转动湖石，找到月洞门里的双峰剪影",
+          "x": -62,
+          "z": -4,
+          "radius": 2.75,
+          "controls": "horizontalAct",
+          "landmark": "西园月洞门"
         }
       ]
     },
@@ -163,7 +173,12 @@ export const META = {
           "icon": "🖌️",
           "type": "experience",
           "reward": 25,
-          "desc": "推动木版完成一张园林窗花印样"
+          "desc": "往返推刷，揭纸钤印，带走一幅青山古塔",
+          "x": -52,
+          "z": 14.2,
+          "radius": 2.75,
+          "controls": "verticalAct",
+          "landmark": "北市西段"
         },
         {
           "key": "cloudveil_kunqu",
@@ -171,7 +186,100 @@ export const META = {
           "icon": "🎶",
           "type": "experience",
           "reward": 30,
-          "desc": "在水榭跟随水袖节拍完成一折昆曲身段"
+          "desc": "跟随左右亮起的宫灯，让水袖随曲起舞",
+          "x": 18,
+          "z": 14.4,
+          "radius": 2.75,
+          "controls": "horizontal",
+          "landmark": "北市东段"
+        }
+      ]
+    },
+    {
+      "id": "skiff",
+      "name": "灯河西埠",
+      "short": "灯河",
+      "icon": "🛶",
+      "hint": "摇乌篷船过三座拱桥，沿途拾取四盏莲灯",
+      "projects": [
+        {
+          "key": "cloudveil_skiff",
+          "name": "灯河摇橹",
+          "icon": "🛶",
+          "type": "experience",
+          "reward": 35,
+          "desc": "摇乌篷船过三座拱桥，沿途拾取四盏莲灯",
+          "x": -51,
+          "z": 33.5,
+          "radius": 2.75,
+          "controls": "steerSpeedAct",
+          "landmark": "南岸西埠"
+        }
+      ]
+    },
+    {
+      "id": "kite",
+      "name": "南滩风场",
+      "short": "南滩",
+      "icon": "🪁",
+      "hint": "收放丝线，操纵燕子风筝飞过三道风圈",
+      "projects": [
+        {
+          "key": "cloudveil_kite",
+          "name": "南滩放纸鸢",
+          "icon": "🪁",
+          "type": "experience",
+          "reward": 30,
+          "desc": "收放丝线，操纵燕子风筝飞过三道风圈",
+          "x": 18,
+          "z": 60,
+          "radius": 2.75,
+          "controls": "kite",
+          "landmark": "南滩草场"
+        }
+      ]
+    },
+    {
+      "id": "archery",
+      "name": "东岭校场",
+      "short": "东岭",
+      "icon": "🏹",
+      "hint": "拉开长弓，对准亮起的三面箭靶依次放箭",
+      "projects": [
+        {
+          "key": "cloudveil_archery",
+          "name": "校场射艺",
+          "icon": "🏹",
+          "type": "experience",
+          "reward": 35,
+          "desc": "拉开长弓，对准亮起的三面箭靶依次放箭",
+          "x": 42,
+          "z": -44,
+          "radius": 2.75,
+          "controls": "horizontalAct",
+          "landmark": "东岭北坡"
+        }
+      ]
+    },
+    {
+      "id": "stars",
+      "name": "西峰观星台",
+      "short": "西峰",
+      "icon": "✨",
+      "hint": "在金针掠过星位时依次锁定三重铜环，点亮北斗",
+      "projects": [
+        {
+          "key": "cloudveil_stars",
+          "name": "浑仪观星",
+          "icon": "✨",
+          "type": "experience",
+          "reward": 30,
+          "desc": "在金针掠过星位时依次锁定三重铜环，点亮北斗",
+          "x": -39,
+          "z": -45,
+          "radius": 2.75,
+          "controls": "act",
+          "landmark": "西峰观星台"
         }
       ]
     }

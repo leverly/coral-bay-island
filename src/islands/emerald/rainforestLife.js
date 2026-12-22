@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { M } from '../../shared/island-kit/kit.js';
+import { riverX, riverWidth, waterLevel } from './terrain.js';
+import { M, bakeStatic } from '../../shared/island-kit/kit.js';
+import { waterfallFlock } from './rainforestBird.js';
 
-const TAU = Math.PI * 2;
 const matCache = new Map();
 const geoCache = new Map();
 
@@ -56,44 +57,11 @@ const RAIN_FOREST_SPECIES = [
 
 export { RAIN_FOREST_SPECIES };
 
-function leaf(parent, color, x, y, z, sx, sy, rot = 0) {
-  const l = part(parent, geo('leaf', () => new THREE.PlaneGeometry(1, 2)), mat(color, { side: THREE.DoubleSide }), x, y, z);
-  l.scale.set(sx, sy, sx * .25); l.rotation.set(-.4, rot, .15); return l;
-}
-function plantCluster(parent, p, index, rng) {
-  const g = new THREE.Group(); g.position.set(p.x, p.y, p.z); g.rotation.y = rng() * TAU;
-  const green = ['#176b43', '#24864a', '#4aa455', '#70b653'][index % 4];
-  const dark = ['#5c4b2f', '#6b5635', '#825b35'][index % 3];
-  const kind = index % 7;
-  if (kind === 0 || kind === 1) {
-    part(g, geo('palm-trunk', () => new THREE.CylinderGeometry(.06, .14, 2.8, 7)), mat(dark), 0, 1.35, 0);
-    for (let i = 0; i < 6; i++) leaf(g, green, 0, 2.65, 0, .55 + rng() * .35, 1.7 + rng() * .8, i * TAU / 6);
-  } else if (kind === 2) {
-    part(g, geo('banana-stem', () => new THREE.CylinderGeometry(.12, .2, 1.5, 7)), mat('#756038'), 0, .75, 0);
-    for (let i = 0; i < 5; i++) leaf(g, ['#257b43', '#3d9b4d', '#69b552'][i % 3], 0, 1.25, 0, .75 + rng() * .4, 2.2, i * TAU / 5);
-  } else if (kind === 3) {
-    for (let i = 0; i < 7; i++) leaf(g, green, 0, .15, 0, .3 + rng() * .2, 1 + rng() * .6, i * TAU / 7);
-  } else if (kind === 4) {
-    part(g, geo('bromeliad', () => new THREE.ConeGeometry(.35, .5, 8)), mat('#bd5149'), 0, .3, 0);
-    for (let i = 0; i < 8; i++) leaf(g, green, 0, .2, 0, .22, .8 + rng() * .4, i * TAU / 8);
-  } else if (kind === 5) {
-    for (let i = 0; i < 5; i++) {
-      const vine = part(g, geo('vine', () => new THREE.TorusGeometry(.32, .018, 5, 16, Math.PI * 1.7)), mat('#4b8a43'), (rng() - .5) * .6, 1 + i * .25, (rng() - .5) * .6);
-      vine.rotation.set(.2 * i, rng() * TAU, .4);
-    }
-  } else {
-    for (let i = 0; i < 6; i++) leaf(g, ['#d54743', '#e87845', '#efbd4f'][i % 3], 0, .45 + i * .12, 0, .16, .55, i * TAU / 6);
-  }
-  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  parent.add(g);
-  return g;
-}
-
 function makeAnimal(species, parent, position, rng) {
   const g = new THREE.Group();
   g.position.copy(position);
   g.userData.species = species.id;
-  g.userData.phase = rng() * TAU;
+  g.userData.phase = rng() * Math.PI * 2;
   g.userData.base = position.clone();
   const fur = mat(species.color);
   const dark = mat('#17191a');
@@ -131,6 +99,7 @@ function makeAnimal(species, parent, position, rng) {
   } else {
     sphere(.18, .1, .32, 0, 0, 0); part(g, geo('fish-tail', () => new THREE.ConeGeometry(.15, .22, 4)), fur, -.27, 0, 0).rotation.z = -Math.PI / 2;
   }
+  bakeStatic(g);
   parent.add(g);
   return g;
 }
@@ -144,37 +113,39 @@ const anchors = {
   sky: [[-28, 8], [-18, -8], [15, -15], [25, 5], [0, -30]],
 };
 
-function placeFor(species, i, terrainHeight, riverY, rng) {
+function placeFor(species, i, terrainHeight, rng) {
   const list = anchors[species.habitat] || anchors.understory;
   const [x0, z0] = list[i % list.length];
-  const x = x0 + (rng() - .5) * 2.8, z = z0 + (rng() - .5) * 2.8;
-  const ground = terrainHeight?.(x, z) ?? 1;
+  let x = x0 + (rng() - .5) * 2.8;
+  const z = z0 + (rng() - .5) * 2.8;
+  const fish = species.archetype === 'fish';
+  if (fish || species.habitat === 'riverbank') x = riverX(z) + (i % 2 ? 1 : -1) * (riverWidth(z) + (fish ? -1.1 : .7));
+  const ground = terrainHeight(x, z);
   let y = ground + .04;
-  if (species.habitat === 'riverbank') y = (riverY?.(x, z) ?? ground) + .25;
+  if (fish) y = waterLevel(z) + .02;
   if (species.habitat === 'canopy') y = ground + 5.5 + (i % 3) * 1.4;
   if (species.habitat === 'sky') y = ground + 9 + (i % 4) * 1.7;
   if (species.habitat === 'cliff') y = ground + 2 + (i % 3) * .7;
   return new THREE.Vector3(x, y, z);
 }
 
-export function createRainforestLife({ spots = [], rng = Math.random, terrainHeight = () => 1, riverY = terrainHeight } = {}) {
+export function createRainforestLife({ rng = Math.random, terrainHeight = () => 1 } = {}) {
   const group = new THREE.Group();
   group.name = 'emerald-rainforest-life';
   const actors = [];
-  const plantSpots = spots.length ? spots : Array.from({ length: 80 }, (_, i) => ({ x: Math.sin(i) * 35, y: terrainHeight(Math.sin(i) * 35, Math.cos(i) * 35) + .02, z: Math.cos(i) * 35 }));
-  // 乔木/灌木主层已由 builder 的 InstancedMesh 提供；这里补 42 个高辨识度热带物种簇，避免单体节点爆炸。
-  plantSpots.slice(0, 42).forEach((p, i) => plantCluster(group, p, i, rng));
-  RAIN_FOREST_SPECIES.forEach((species, i) => actors.push(makeAnimal(species, group, placeFor(species, i, terrainHeight, riverY, rng), rng)));
+  const flock = waterfallFlock(group);
+  RAIN_FOREST_SPECIES.forEach((species, i) => actors.push(makeAnimal(species, group, placeFor(species, i, terrainHeight, rng), rng)));
   // 额外的鱼群、蜻蜓和蓝闪蝶让河岸在远景也有动态层次。
   for (let i = 0; i < 8; i++) {
     const spec = RAIN_FOREST_SPECIES[i % RAIN_FOREST_SPECIES.length];
-    const p = placeFor({ ...spec, habitat: i % 2 ? 'riverbank' : 'understory', scale: .55 }, i + 30, terrainHeight, riverY, rng);
+    const p = placeFor({ ...spec, archetype: i % 2 ? 'insect' : 'fish', habitat: 'riverbank', scale: .55 }, i + 30, terrainHeight, rng);
     actors.push(makeAnimal({ ...spec, id: `${spec.id}-ambient-${i}`, archetype: i % 2 ? 'insect' : 'fish', scale: .55, color: i % 2 ? '#56d1d4' : '#e6a34b' }, group, p, rng));
   }
   return {
     group,
     species: RAIN_FOREST_SPECIES,
     update(t) {
+      flock(t);
       actors.forEach((actor, i) => {
         const base = actor.userData.base;
         const phase = actor.userData.phase || i;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { islandHeightAt, islandRadiusAt } from '../world/fields.js';
+import { islandHeightAt, islandRadiusAt, islandDef } from '../world/fields.js';
 import { ISLAND_ORIGIN } from '../world/origins.js';
 import { collides, moveWithCollision, findFreeSpot } from '../core/collision.js';
 
@@ -119,17 +119,17 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
     const [lx, lz] = localXY(x, z);
     const base = islandHeightAt(activeIsland, lx, lz);
     const deck = deckAt(lx, lz);
-    return deck ? deck.height : base;
+    return deck ? (deck.heightAt?.(lx, lz) ?? deck.height) : base;
   }
 
   // 新岛碰撞表（输入为岛屿局部坐标，存储时换算到世界坐标）
   const worldObstacles = {};
   function setWorldObstacles(id, list, walkDecks = []) {
     // 从静态合并前的矩形甲板读取局部尺寸，避免碰撞和可见模型各自维护一套坐标。
-    decks[id] = walkDecks.map(({ group, mesh, material }) => {
+    decks[id] = walkDecks.map(({ group, mesh, material, heightAt }) => {
       const { width, height, depth } = mesh.geometry.parameters;
       const { x, y, z } = group.position;
-      return { x, z, hx: width / 2, hz: depth / 2, c: Math.cos(group.rotation.y),
+      return { x, z, heightAt, hx: width / 2, hz: depth / 2, c: Math.cos(group.rotation.y),
         s: Math.sin(group.rotation.y), height: y + mesh.position.y + height / 2, material };
     });
     const o = ORIGIN[id] || ORIGIN.coral;
@@ -152,10 +152,11 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
       if (h < -0.1) return false;
     } else {
       const [lx, lz] = localXY(x, z);
-      // 主题岛按各自高度场判断外缘，支持翡翠峡谷扩建后的 70m 级外围雨林。
+      // 先判断桥面，再判断桥下的不可通行水域。
       const edge = islandRadiusAt(activeIsland, Math.atan2(lz, lx));
       if (Math.hypot(lx, lz) > edge + 1.5) return false;
       if (deckAt(lx, lz)) return true;
+      if (islandDef(activeIsland)?.walkable?.(lx, lz) === false) return false;
       const h = islandHeightAt(activeIsland, lx, lz);
       if (h < -0.1) return false;
     }

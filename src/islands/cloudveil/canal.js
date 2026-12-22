@@ -1,0 +1,377 @@
+import * as THREE from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { getSharedNoise } from '../../shared/core/noiseTexture.js';
+import { bakeStatic, M, cylBetween } from '../../shared/island-kit/kit.js';
+import { CANAL as C, BRIDGES, bridgeHeight } from './terrain.js';
+
+// 镜像相机单独使用此层，主相机仍使用默认层。
+export const MIRROR_LAYER = 19;
+const V = THREE.Vector3;
+const { damp, clamp, smoothstep } = THREE.MathUtils;
+const southBerth = 22;
+const northBerth = 49;
+const berthOffset = 4.36;
+
+// 低分辨率倒影只画岸边建筑和桥，避免重复绘制山林。离开河岸时仅保留远处水色。
+function waterSurface({ root, updatables }, quay) {
+  const surface = new Reflector(new THREE.PlaneGeometry(2 * C.end, 2 * C.half + 0.32), {
+    textureWidth: 512,
+    textureHeight: 320,
+    multisample: 0,
+    clipBias: 0.001,
+  });
+  surface.position.set(0, C.water, C.z);
+  surface.rotation.x = -Math.PI / 2;
+  const mat = surface.material;
+  const layer = MIRROR_LAYER;
+  const fill = new THREE.HemisphereLight(0xffeccd, 0x886850, 1.8);
+  fill.layers.set(layer);
+  root.add(fill);
+  for (const group of [quay, root.getObjectByName('cloudveil-shops'), root.getObjectByName('cloudveil-lanterns')])
+    group.traverse((o) => o.layers.enable(layer));
+  mat.uniforms.waves = { value: getSharedNoise() };
+  mat.uniforms.t = { value: 0 };
+  mat.uniforms.strength = { value: 0 };
+  mat.vertexShader = mat.vertexShader
+    .replace('void main()', 'varying vec2 p; void main()')
+    .replace('vUv = textureMatrix', 'p=position.xy; vUv = textureMatrix');
+  mat.fragmentShader = `
+    uniform sampler2D tDiffuse,waves;
+    uniform float t,strength;
+    varying vec2 p;
+    varying vec4 vUv;
+    #include <logdepthbuf_pars_fragment>
+    void main(){
+      #include <logdepthbuf_fragment>
+      vec2 uv = p*vec2(.082,.17);
+      vec2 noise=texture2D(waves,uv + vec2(t*.022,t*.036)).gb
+        + .6*texture2D(waves,uv*1.9-vec2(t*.048,.0)).bg-.8;
+      vec2 q=clamp(vUv.xy/max(vUv.w,.001)+vec2(.012,.044)*noise,.002,.998);
+      vec3 refl=texture2D(tDiffuse,q).rgb;
+      float edge=smoothstep(3.9,5.6,abs(p.y));
+      vec3 pond=mix(vec3(.035,.27,.24),vec3(.013,.115,.13),edge)+noise.x*.061;
+      vec3 glint=vec3(.91,.76,.43)*smoothstep(.36,.59,noise.y)*.24;
+      gl_FragColor=vec4(mix(pond,refl*vec3(.87,.94,.93),strength*.56)+glint,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`;
+  const mirror = surface.onBeforeRender;
+  surface.onBeforeRender = function (renderer, scene, camera, ...rest) {
+    if (scene.overrideMaterial || !camera.isPerspectiveCamera) return;
+    const d = Math.hypot(camera.position.z - surface.matrixWorld.elements[14], camera.position.y);
+    mat.uniforms.strength.value = 1 - smoothstep(d, 22, 42);
+    if (d >= 42) return;
+    surface.getReflectionCamera(camera).layers.set(layer);
+    mirror.call(surface, renderer, scene, camera, ...rest);
+  };
+  updatables.push((t) => {
+    mat.uniforms.t.value = t;
+  });
+  root.add(surface);
+}
+
+function bridge({ m, block, root, colliders, walkDecks, rect, paperLantern }, quay, x) {
+  const w = x === 0 ? 4 : 3;
+  const frame = new THREE.Group();
+  frame.position.set(x, 0, C.z);
+  const y = (z) => bridgeHeight(z + C.z);
+  // 石券与顶板的曲线分别采样，拱腹留足乌篷船高度。
+  const shape = new THREE.Shape();
+  shape.moveTo(-9, -0.12);
+  shape.lineTo(-5.22, -0.12);
+  for (let i = 0; i <= 40; i++) {
+    const a = (i / 40) * Math.PI;
+    shape.lineTo(-5.22 * Math.cos(a), 0.3 + 3.63 * Math.sin(a));
+  }
+  shape.lineTo(5.22, -0.12);
+  shape.lineTo(9, -0.12);
+  for (let i = 18; i >= -18; i--) shape.lineTo(i / 2, y(i / 2) - 0.13);
+  shape.closePath();
+  const arch = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
+  const uv = arch.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.29, uv.getY(i) * 0.41);
+  const body = new THREE.Mesh(arch, m.masonry);
+  body.rotation.y = -Math.PI / 2;
+  body.position.x = w / 2;
+  frame.add(body);
+  for (let i = 0; i < 40; i++) {
+    const z = (i + 0.5) * 0.45 - 9,
+      tilt = Math.atan((4.76 * z) / 81);
+    block(frame, m.stone, 0, y(z) - 0.097, z, w + 0.34, 0.19, 0.45 / Math.cos(tilt) - 0.007).rotation.x = tilt;
+  }
+  for (const s of [-1, 1]) {
+    const a = (s * w) / 2;
+    colliders.push(rect(x + a, C.z, 0.1, 8.5));
+    for (let i = -6; i <= 6; i++) {
+      const z = 1.5 * i;
+      block(frame, m.stone, a, y(z) + 0.41, z, 0.2, 0.97, 0.21);
+      block(frame, m.bronze, a, y(z) + 0.92, z, 0.22, 0.08, 0.23);
+      if (Math.abs(i) === 6) {
+        block(frame, m.red, a, y(z) + 1.53, z, 0.14, 1.45, 0.14);
+        block(frame, m.tile, a, y(z) + 2.32, z, 0.48, 0.14, 0.48);
+        paperLantern(frame, m, m.scarlet, a, y(z) + 1.78, z, 0.25, 0.18);
+      }
+      if (i === 6) continue;
+      for (const h of [0.24, 0.72]) {
+        const rail = block(
+          frame,
+          h > 0.6 ? m.red : m.stone,
+          a,
+          y(z + 0.75) + h,
+          z + 0.75,
+          0.12,
+          0.113,
+          1.5 / Math.cos(Math.atan((4.76 * (z + 0.75)) / 81)),
+        );
+        rail.rotation.x = Math.atan((4.76 * (z + 0.75)) / 81);
+      }
+    }
+    for (let i = 0; i < 32; i++) {
+      const t = (Math.PI * (i + 0.5)) / 32;
+      block(
+        frame,
+        m.stone,
+        a,
+        0.3 + 3.77 * Math.sin(t),
+        -5.35 * Math.cos(t),
+        0.14,
+        0.27,
+        0.096 * Math.hypot(5.35 * Math.sin(t), 3.77 * Math.cos(t)),
+      ).rotation.x = -Math.atan2(3.77 * Math.cos(t), 5.35 * Math.sin(t));
+    }
+  }
+  quay.add(frame);
+  // 与拱面同一高度函数，行人不会走进桥腹。
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(w, 0.1, 18));
+  walkDecks.push({ group: frame, mesh: deck, material: 'stone', heightAt: (_, z) => bridgeHeight(z) });
+}
+
+function boat({ m, part, block, paperLantern }) {
+  const hull = new THREE.Group();
+  const planks = M('#9c5b32');
+  for (let i = -10; i <= 10; i++) {
+    const u = i / 10;
+    const half = 0.88 - 0.68 * u ** 4;
+    const y = 0.14 + 0.24 * u ** 4;
+    block(hull, planks, 2.32 * u, y, 0, 0.235, 0.23, half * 2);
+    block(hull, m.dark, 2.32 * u, 0.154, 0, 0.234, 0.306, half * 1.82);
+    for (const s of [-1, 1]) {
+      block(
+        hull,
+        m.dark,
+        2.32 * u,
+        y + 0.14,
+        s * half,
+        0.244 * Math.hypot(1, 1.18 * u ** 3),
+        0.32,
+        0.094,
+      ).rotation.y = s * Math.atan(1.16 * u ** 3);
+      block(
+        hull,
+        m.bronze,
+        2.32 * u,
+        y + 0.32,
+        s * half,
+        0.244 * Math.hypot(1, 1.18 * u ** 3),
+        0.034,
+        0.106,
+      ).rotation.y = s * Math.atan(1.16 * u ** 3);
+    }
+  }
+  for (const s of [-1, 1]) block(hull, m.dark, 2.41 * s, 0.47, 0, 0.141, 0.47, 0.52);
+  const canopy = M('#243639', { side: THREE.DoubleSide });
+  const roof = part(
+    hull,
+    new THREE.CylinderGeometry(0.87, 0.87, 2.14, 22, 1, true, 0, Math.PI),
+    canopy,
+    -0.44,
+    0.89,
+    0,
+  );
+  // 半圆篷的轴向沿船身，篷顶朝上。
+  roof.rotation.z = Math.PI / 2;
+  for (let i = 0; i < 5; i++) {
+    const x = -1.52 + i * 0.54;
+    const hoop = part(hull, new THREE.TorusGeometry(0.875, 0.034, 6, 24, Math.PI), m.timber, x, 0.89, 0);
+    hoop.rotation.y = Math.PI / 2;
+    for (const s of [-1, 1]) block(hull, m.timber, x, 0.63, 0.862 * s, 0.066, 0.66, 0.066);
+  }
+  for (const s of [-1, 1]) {
+    block(hull, m.dark, 1.57, 0.626, 0.57 * s, 0.07, 0.72, 0.07);
+    paperLantern(hull, m, m.scarlet, 1.57, 0.925, 0.57 * s, 0.127, 0.11);
+  }
+  bakeStatic(hull);
+  return hull;
+}
+
+export function buildCanal(ctx) {
+  const { root, m, block, part, updatables, experiences, walkDecks } = ctx;
+  const quay = new THREE.Group();
+  for (const s of [-1, 1]) {
+    for (let i = -16; i < 16; i++) {
+      const x = i * 4 + 2,
+        z = C.z + s * 5.71;
+      block(quay, m.masonry, x, 1.07, z, 4, 2.19, 0.59);
+      block(quay, m.stone, x, 2.182, z, 3.99, 0.142, 0.73);
+      if (BRIDGES.some((a) => Math.abs(x - a) < 3) || Math.abs(x + 51) < 4) continue;
+      block(quay, m.dark, x, 2.48, z, 0.16, 0.81, 0.16);
+      block(quay, m.bronze, x, 2.914, z, 0.21, 0.094, 0.21);
+    }
+    block(quay, m.masonry, 64 * s, 1.05, C.z, 0.55, 2.25, 11.6);
+  }
+  for (const x of BRIDGES) bridge(ctx, quay, x);
+  bakeStatic(quay);
+  root.add(quay);
+  waterSurface(ctx, quay);
+  const stairs = new THREE.Group();
+  stairs.position.set(-51, 0, 31.05);
+  for (let i = 0; i < 7; i++) block(stairs, m.timber, 0, 2.08 - 0.145 * i, 1.29 - 0.43 * i, 4.9, 0.22, 0.435);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.22, 3));
+  walkDecks.push({
+    group: stairs,
+    mesh: deck,
+    material: 'wood',
+    heightAt: (_, z) => 2.19 - 0.145 * clamp(Math.round((32.34 - z) / 0.43), 0, 6),
+  });
+  bakeStatic(stairs);
+  root.add(stairs);
+  const skiff = boat(ctx);
+  skiff.name = 'cloudveil-skiff';
+  const scull = new THREE.Group();
+  scull.add(cylBetween(new V(0, 0, 0), new V(0.23, -1.25, 0.58), 0.04, 0.038, m.timber));
+  block(scull, m.dark, 0.226, -1.24, 0.58, 0.15, 0.65, 0.065).rotation.x = -0.43;
+  scull.position.set(1, 1.09, 0.67);
+  skiff.add(scull);
+  root.add(skiff);
+  for (const [x, z] of [
+    [-59, 23],
+    [northBerth, C.z - berthOffset],
+    [southBerth, C.z + berthOffset],
+  ]) {
+    const parked = boat(ctx);
+    parked.name = 'cloudveil-moored';
+    parked.position.set(x, C.water, z);
+    root.add(parked);
+  }
+  // 两舷的弧形白浪随船速展开，停靠时隐藏。
+  const wakes = [];
+  for (const s of [-1, 1]) {
+    const line = new THREE.CatmullRomCurve3(
+      [
+        [1.9, 0.024, 0.59],
+        [1.22, 0.03, 0.96],
+        [-0.2, 0.025, 1.25],
+        [-2.81, 0.022, 1.57],
+      ].map(([x, y, z]) => new V(x, y, z * s)),
+    );
+    const wake = new THREE.Mesh(
+      new THREE.TubeGeometry(line, 22, 0.036, 4),
+      new THREE.MeshBasicMaterial({ color: '#dcffea', transparent: true, opacity: 0.56, depthWrite: false }),
+    );
+    skiff.add(wake);
+    wakes.push(wake);
+  }
+  const lamps = [
+    [-30, -1.26],
+    [-12, 1.36],
+    [13, -1.26],
+    [32, 1.38],
+  ].map(([x, offset]) => {
+    const g = new THREE.Group();
+    g.position.set(x, C.water, C.z + offset);
+    root.add(g);
+    for (let i = 0; i < 9; i++) {
+      const a = (i * Math.PI * 2) / 9;
+      const petal = part(
+        g,
+        new THREE.SphereGeometry(0.122, 8, 5),
+        m.cream,
+        Math.cos(a) * 0.16,
+        0.124,
+        Math.sin(a) * 0.16,
+      );
+      petal.scale.set(0.71, 1.46, 0.71);
+      petal.rotation.z = -0.79 * Math.cos(a);
+      petal.rotation.x = 0.79 * Math.sin(a);
+    }
+    part(
+      g,
+      new THREE.SphereGeometry(0.12, 12, 6),
+      M('#ffd872', { emissive: '#ff981e', emissiveIntensity: 2 }),
+      0,
+      0.22,
+      0,
+    );
+    bakeStatic(g);
+    return g;
+  });
+  updatables.push((t) =>
+    lamps.forEach((g, i) => {
+      g.position.y = C.water + 0.037 * Math.cos(t * 2 + i);
+      g.rotation.y = t * 0.33 + i;
+    }),
+  );
+  function reset() {
+    skiff.position.set(-51, C.water, 28.33);
+    skiff.rotation.set(0, 0, 0);
+    scull.rotation.x = 0;
+    lamps.forEach((g) => {
+      g.visible = true;
+    });
+    wakes.forEach((w) => {
+      w.visible = false;
+    });
+  }
+  reset();
+  experiences.cloudveil_skiff = () => {
+    let started = false,
+      x = -51,
+      lane = 2.33,
+      v = 0,
+      speed = 0,
+      next = 0,
+      score = 0,
+      finish = 0;
+    return {
+      hint: '从桥洞下穿过，靠近水面的金色莲灯',
+      update({ dt, t, action, up, down, left, right, eye, target, cue, hint }) {
+        if (action && !started) {
+          started = true;
+          cue('water');
+        }
+        if (started) {
+          speed = damp(speed, 5.4 + Number(up) * 2.1 - Number(down) * 2.4, 2.9, dt);
+          x = Math.min(57, x + dt * speed);
+          v = damp(v, (Number(right) - Number(left)) * 2.6, 5, dt);
+          // 靠近泊位时平滑收窄航道。右舷的长橹需要比左舷更多的摆动空间。
+          const leftLimit = 2 + 0.33 * smoothstep(Math.abs(x - northBerth), 5, 10);
+          const rightLimit = 1 + 1.33 * smoothstep(Math.abs(x - southBerth), 5, 12);
+          lane = clamp(lane + v * dt, -leftLimit, rightLimit);
+          if (next < lamps.length && x + 1.75 >= lamps[next].position.x) {
+            const hit = Math.abs(C.z + lane - lamps[next].position.z) < 1;
+            if (hit) {
+              lamps[next].visible = false;
+              score++;
+              cue('chime');
+            }
+            next++;
+            hint((hit ? '收得莲灯' : '错过莲灯') + ' · 已拾取 ' + score + '/4');
+          }
+          scull.rotation.x = 0.44 * Math.sin(t * 4.5);
+          wakes.forEach((w, j) => {
+            w.visible = speed > 0.27;
+            w.material.opacity = 0.37 + 0.14 * Math.cos(t * 6 + j);
+            w.scale.z = 1 + 0.037 * Math.sin(8 * t + j);
+          });
+        }
+        skiff.position.set(x, C.water + 0.026 * Math.sin(t * 3), C.z + lane);
+        skiff.rotation.set(0.014 * Math.sin(t * 2) - v * 0.016, -0.05 * v, 0);
+        eye.set(0.42, 1.19, 0).applyQuaternion(skiff.quaternion).add(skiff.position);
+        target.set(x + 7, C.water + 1.03, C.z + lane * 0.67 + v * 0.21);
+        if (x === 57) finish += dt;
+        return finish > 1;
+      },
+      stop: reset,
+    };
+  };
+}

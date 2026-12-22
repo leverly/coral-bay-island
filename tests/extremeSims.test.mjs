@@ -39,7 +39,7 @@ import { RAIN_FOREST_SPECIES } from '../src/islands/emerald/rainforestLife.js';
     assert.deepEqual(islandProgress(isl.id, saved), { done: sample.length, total });
   }
   const totalProjects = ISLANDS.reduce((sum, isl) => sum + islandProgress(isl.id, G0).total, 0);
-  assert.equal(totalProjects, 35);
+  assert.equal(totalProjects, 41);
   assert.equal(islandProgress('coral', G0).total, 6);
 }
 
@@ -71,7 +71,7 @@ import { RAIN_FOREST_SPECIES } from '../src/islands/emerald/rainforestLife.js';
     assert.ok(islandRadialT(id, 0, 0) < 0.1);
   }
   // 主题地貌差异：翡翠有扩建海岸与峡谷河床、云阙有山、星梦有湖、霓虹是环礁
-  assert.ok(islandRadiusAt('emerald', 0) > 45, '翡翠峡谷雨林应明显扩建海岸线');
+  assert.ok(islandRadiusAt('emerald', 0) > 100, '翡翠峡谷雨林应明显扩建海岸线');
   assert.ok(islandHeightAt('emerald', -18, 0) > islandHeightAt('emerald', 0, 0) + 6, '峡谷西侧应有抬升岩壁');
   assert.ok(islandHeightAt('emerald', 0, 20) < islandHeightAt('emerald', -18, 20) - 3, '主河谷应低于两侧台地');
   let emMax = -99, clMax = -99;

@@ -1,50 +1,85 @@
-/* ================================================================== */
-/*  云阙古洲 CLOUDVEIL HERITAGE —— 纯函数地形（海岸半径 + 高度场）        */
-/*  东西两山夹天峡 + 茶山梯田 + 中央云阙台                               */
-/* ================================================================== */
+import { grade } from './routes.js';
+import { smoothstep as smooth } from '../../shared/core/rng.js';
 
-const smooth = (a, b, x) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
+// 地方坐标以米计，北为 -Z。水街贯穿东西，三条石桥通向西园、山门和茶山。
+export const CANAL = { z: 26, half: 5.6, end: 64, water: 0.72, quay: 2.2 };
+export const BRIDGES = [-38, 0, 38];
+export const SPAWN = { x: -12, z: 34.7, yaw: -0.74, pitch: 0.106 };
+export const SITES = {
+  spawn: SPAWN,
+  station: { x: 1, z: 62, yaw: 0.25 },
+  gate: { x: 0, z: 11 },
+  pond: { x: -13, z: 10 },
+  tea: { x: 50, z: -2 },
+  pagoda: { x: 0, z: -49 },
+  highlineStart: [-33.5, -17],
+  highlineEnd: [33.5, -23],
+  garden: { x: -46, z: 1 },
+  stoneGarden: { x: -62, z: -7 },
+  print: { x: -52, z: 11.4 },
+  kunqu: { x: 18, z: 11.4 },
 };
-const bump = (x, z, cx, cz, r) => {
-  const d2 = (x - cx) ** 2 + (z - cz) ** 2;
-  return Math.exp(-d2 / (r * r));
-};
+export function radius(a) {
+  return 93 + 6 * Math.sin(3 * a + 0.7) + 5 * Math.cos(5 * a - 0.4) + 3 * Math.sin(8 * a + 1.1);
+}
 
-export function radius(th) {
-  // 扩建后的云阙古洲：外缘留出环岛园路、码头与水院游览缓冲带。
-  return 47 + 4.8 * Math.sin(3 * th + 1.4) + 2.8 * Math.cos(4 * th - 0.2) + 1.5 * Math.sin(5 * th + 0.3);
+const hill = (x, z, a, b, w, d) => Math.exp(-(((x - a) / w) ** 2 + ((z - b) / d) ** 2));
+const flat = (h, x, z, a, b, w, d, y) => h + (y - h) * smooth(1.66, 0.85, ((x - a) / w) ** 2 + ((z - b) / d) ** 2);
+export function bridgeHeight(z) {
+  const f = (z - CANAL.z) / 9;
+  return CANAL.quay + 0.08 + 2.38 * Math.max(0, 1 - f * f);
+}
+export function walkable(x, z) {
+  if (Math.abs(x) < CANAL.end + 0.32 && Math.abs(z - CANAL.z) < CANAL.half + 0.34) return false;
+  if (Math.hypot(x - SITES.garden.x, z - SITES.garden.z) < 5.14) return false;
+  return true;
 }
 
 export function height(x, z) {
-  const r = Math.hypot(x, z);
-  const edge = radius(Math.atan2(z, x));
-  const t = r / edge;
-  const base = 1.5 * smooth(1.0, 0.74, t);
-  const beach = -0.55 * smooth(0.94, 1.28, t);
-  const sea = -4.0 * smooth(1.12, 2.0, t);
-  // 东西两山 + 中间天峡（沿 x≈0 的南北向凹槽）
-  const westMount = 12.5 * bump(x, z, -11.5, -2.0, 7.2);
-  const eastMount = 13.5 * bump(x, z, 10.5, -3.0, 7.8);
-  // 天峡：在两座山之间压出一条深谷
-  const canyonLine = Math.exp(-((x + 0.6) * (x + 0.6)) / 9.5);
-  const canyonBand = canyonLine * smooth(8, 0, Math.abs(z + 2.5));
-  const valley = -4.2 * canyonBand;
-  // 北侧云阙台（古阁所在）
-  const terrace = 6.8 * bump(x, z, 0, -19, 7.5);
-  // 扩建后的留园水院：中央低缓园台与一湾浅水，周边仍保持可漫步高地。
-  const gardenTerrace = 2.2 * bump(x, z, -13, -8, 14.5);
-  const gardenLake = -1.35 * bump(x, z, -11, -8, 5.8);
-  const westernGarden = 1.4 * bump(x, z, -26, 2, 9.0);
-  // 茶山梯田：东南阶地，用台阶函数做出层层梯田
-  const teaZone = bump(x, z, 14, 12, 8.5);
-  const terraces = teaZone * (2.2 + Math.sin((x + z) * 0.55) * 0.7);
-  const ripple = 0.12 * Math.sin(x * 0.35) * Math.cos(z * 0.31) * smooth(0.95, 0.6, t);
-  return base + westMount + eastMount + valley + terrace + gardenTerrace + gardenLake + westernGarden + terraces + beach + sea + ripple;
+  const edge = radius(Math.atan2(z, x)) - Math.hypot(x, z);
+  const sea = -5 * smooth(1, -16, edge);
+  if (edge <= 0) return sea;
+  const fold =
+    Math.sin(0.25 * x + Math.cos(z * 0.19)) * Math.cos(0.28 * z - 0.11 * x) + 0.33 * Math.sin(0.49 * x + 0.31 * z);
+  const west = 14.4 * hill(x, z, -34, -19, 19, 20) + 11 * hill(x, z, -41, -48, 19, 17);
+  const east = 15.5 * hill(x, z, 34, -24, 21, 19) + 8 * hill(x, z, 44, -46, 21, 17);
+  const ridge =
+    16 * hill(x, z, 0, -52, 27, 25) +
+    21 * hill(x, z, 18, -67, 11, 14) +
+    24 * hill(x, z, -18, -62, 10, 15) +
+    14 * hill(x, z, -62, -34, 9, 16) +
+    15 * hill(x, z, 65, -32, 11, 15);
+  const north = smooth(10, -13, z);
+  let h =
+    CANAL.quay +
+    north * (west + east + ridge + 0.85 * fold) +
+    6.4 * hill(x, z, 51, -2, 16, 15) * smooth(13, 2, z) +
+    smooth(42, 56, z) * (4.3 * hill(x, z, -40, 57, 17, 13) + 2.6 * hill(x, z, 38, 65, 24, 19) + 0.36 * fold);
+  h = flat(h, x, z, -33.5, -17, 5, 5, 15.5);
+  h = flat(h, x, z, 33.5, -23, 5, 5, 15.5);
+  h = flat(h, x, z, 0, -49, 9, 10, 18);
+  h = flat(h, x, z, 42, -50, 11, 12, 12);
+  h = flat(h, x, z, -39, -49, 8, 8, 14);
+  h = flat(h, x, z, 18, 60, 9, 8, 3.5);
+  h = flat(h, x, z, -45, 0, 16, 11, 2.2);
+  h = flat(h, x, z, -62, -7, 9, 8, 2.6);
+  h = flat(h, x, z, 50, -2, 5, 5, 9.5);
+  // 茶垄沿南坡下降，土层低于石坎。
+  const d = Math.hypot(x - 50, z + 2);
+  h += (9.5 - 0.48 * Math.max(0, d - 2.3) - h) * smooth(9, 6.2, d) * smooth(0.8, 1.9, z + 2);
+  h = grade(x, z, h);
+  const quay = Math.max(Math.abs(x) - CANAL.end, Math.abs(z - CANAL.z) - CANAL.half);
+  h += (0.08 - h) * smooth(0.26, -0.1, quay);
+  return sea + h * smooth(0, 11, edge);
 }
 
 export const THEME = {
-  coastGLSL: `float coastEdge(vec2 p){ float th=atan(p.y,p.x); return 47.0 + 4.8*sin(3.0*th+1.4) + 2.8*cos(4.0*th-0.2) + 1.5*sin(5.0*th+0.3); }`,
-  palette: { sand: [226, 206, 168], grassA: [58, 120, 76], grassB: [32, 84, 58], rock: [128, 112, 96], deep: [28, 84, 96] },
+  coastGLSL: `float coastEdge(vec2 p){float a=atan(p.y,p.x); return 93.0+6.0*sin(3.0*a+.7)+5.0*cos(5.0*a-.4)+3.0*sin(8.0*a+1.1);}`,
+  palette: {
+    sand: [227, 211, 176],
+    grassA: [127, 151, 70],
+    grassB: [52, 98, 63],
+    rock: [133, 127, 107],
+    deep: [27, 83, 92],
+  },
 };

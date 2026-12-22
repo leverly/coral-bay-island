@@ -381,7 +381,7 @@ function forest(island, { part, ground, stamp }, random) {
   const { id } = island;
   if (id === 'neon') return;
   const parkland = id === 'coral', jungle = id === 'emerald';
-  const reach = parkland ? 1710 : 997, clusters = jungle ? 440 : 345;
+  const reach = parkland ? 1710 : jungle ? 2510 : id === 'cloudveil' ? 2130 : 997, clusters = jungle ? 440 : 345;
   const vegetation = id === 'dream' ? [0x49596a, 0x776688, 0xb88998] : [0x28522b, 0x477030, 0x608333];
   for (let i = 0; i < clusters; i++) {
     const cx = random.range(-reach, reach), cz = random.range(-reach, reach);

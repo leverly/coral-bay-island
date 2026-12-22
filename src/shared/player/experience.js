@@ -68,6 +68,8 @@ const commands = {
   vertical: ['W / S', '摇杆上下'],
   horizontalAct: ['A / D + E', '摇杆左右 + 互动'],
   verticalAct: ['W / S + E', '摇杆上下 + 互动'],
+  kite: ['A/D 转向 · W/S 收放 · E 起飞', '摇杆左右转向、上下收放 · 互动起飞'],
+  steerSpeedAct: ['A/D 转向 · W/S 调速 · E 下水', '摇杆转向和调速 · 互动下水'],
 };
 
 export function controlLabel(project, touch) {

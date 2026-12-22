@@ -3,6 +3,7 @@ import { clamp, lerp, makeResult, consumeEvents, commonUpdate } from '../../extr
 /* ------------------------------------------------------------------ */
 /*  1) 峡谷上空飞行 ZIPLINE（兼容 key）：峡谷滑翔 + 靶环 + 末段刹停       */
 /* ------------------------------------------------------------------ */
+export const ZIP_LANE_SCALE = .82;
 export function createZiplineWorld() {
   const KEY = 'zipline';
   const LENGTH = 152;
@@ -53,7 +54,7 @@ export function createZiplineWorld() {
     for (const r of run.rings) {
       if (r.taken || prevS >= r.s || run.s < r.s) continue;
       r.taken = true;
-      const d = Math.abs(run.lane - r.lane);
+      const d = Math.hypot(run.lane - r.lane, run.height / ZIP_LANE_SCALE);
       if (d <= r.r) {
         run.ringsHit++;
         run.combo++;

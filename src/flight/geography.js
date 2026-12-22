@@ -13,12 +13,12 @@ export const SEGMENTS = 176;
 const profiles = { coral, emerald, cloudveil, dream, neon };
 function isle(id, name, rise) {
   const { x, z } = ISLAND_ORIGIN[id];
-  const step = id === 'coral' ? 29 : 18;
+  const step = id === 'coral' ? 29 : id === 'emerald' ? 36 : id === 'cloudveil' ? 31 : 18;
   return { id, name, x: x * 28, z: z * 28, rise, step, half: step * SEGMENTS / 2 };
 }
 export const ISLES = [
-  isle('coral', '珊瑚湾', 16), isle('emerald', '翡翠原屿', 23),
-  isle('cloudveil', '云阙古洲', 21), isle('dream', '星梦浮岛', 20), isle('neon', '霓虹环礁', 16),
+  isle('coral', '珊瑚湾', 16), isle('emerald', '翡翠峡谷雨林', 13),
+  isle('cloudveil', '云阙古洲', 10), isle('dream', '星梦浮岛', 20), isle('neon', '霓虹环礁', 16),
 ];
 
 // Signed soundings, shared by the render mesh, reef texture and flight physics. No scene required.
@@ -60,7 +60,7 @@ export function groundHeight(x, z) {
 const site = ({ x, z }) => ({ x: x * SCALE, z: z * SCALE });
 export const WHEEL = { ...site(LAYOUT.wheel), y: 267, r: LAYOUT.wheel.radius * SCALE };
 export const BEACON = { ...site(LAYOUT.lighthouse), top: 152 };
-export const PAGODA = { x: 0, z: -19 * SCALE, y: 180, top: 486 };
+export const PAGODA = { x: 0, z: -49 * SCALE, y: 180, top: 486 };
 export const KEEP = { x: -10 * SCALE, z: -4 * SCALE, y: 510, top: 771, r: 151 };
 export const RING = { radius: 531, y: 103, width: 56 };
 export const TOWERS = Array.from({ length: 16 }, (_, i) => {

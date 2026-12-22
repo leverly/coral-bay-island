@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { highlinePoint } from './sport.js';
 import { createHighlineWorld } from './extreme.js';
-import { islandHeightAt } from '../../shared/world/fields.js';
+import { SITES as P, height as h } from './terrain.js';
+import { routes, nearStreet } from './routes.js';
+import { buildCanal } from './canal.js';
+import { buildCourts } from './courts.js';
+import { buildOutings } from './outings.js';
+import { dressTown } from './town.js';
 import {
   createThemeTerrain, createThemeWater, createThemeSky, glowMat, makeLabelTexture,
 } from '../../shared/island-kit/index.js';
@@ -18,19 +23,18 @@ import {
 } from '../../shared/island-kit/nature.js';
 import {
   lanternExperience, teaExperience, bellExperience,
-  gardenViewExperience, stoneGardenExperience, printExperience, kunquExperience,
 } from './experiences.js';
 import { createCloudveilCrowd } from './crowd.js';
 import { META } from './meta.js';
 import { potteryWheel, shadowPlay } from './crafts.js';
-import { buildRibbon, samplePath } from '../../shared/core/pathBuilder.js';
+import { buildRibbon } from '../../shared/core/pathBuilder.js';
 
 /* ================================================================== */
 /*  云阙古洲 CLOUDVEIL HERITAGE —— 人文古迹主题                          */
 /*  灯笼古街 / 茶山梯田 / 云阙阁 / 天峡高线                              */
 /* ================================================================== */
 
-const h = (x, z) => islandHeightAt('cloudveil', x, z);
+
 
 // 同一批木料、青瓦和錾石在阁、牌坊与沿街店面复用；不改动全局 M 缓存。
 function heritageMaterials() {
@@ -360,9 +364,9 @@ export function buildCloudveil() {
   const dockPosts = [];
 
   // ---------------- 地形 / 海 / 天 ----------------
-  root.add(createThemeTerrain('cloudveil'));
+  root.add(createThemeTerrain('cloudveil', { size: 224, seg: 336, texSize: 1024 }));
   const water = createThemeWater('cloudveil', {
-    deep: '#1e4d68', shallow: '#3d93a4', lagoon: '#8fd6c8', foam: '#fff6ea', size: 540,
+    deep: '#1e4d68', shallow: '#3d93a4', lagoon: '#8fd6c8', foam: '#fff6ea', size: 710,
     sunColor: '#ffd9b0', skyTop: '#3d5fa8', skyMid: '#c9a6b4', horizon: '#ffd9b0',
   });
   root.add(water.mesh);
@@ -375,32 +379,37 @@ export function buildCloudveil() {
   updatables.push((t) => sky.update(t));
 
   // 山腰云海（绕山与天峡崖壁的云团）
-  const cloudA = createCloudBank({ count: 5, spread: 34, y: 11.5, size: 2.3, center: [0, -4], drift: 0.22, seed: 23, opacity: 0.24, color: '#fff2e4' });
-  const cloudB = createCloudBank({ count: 4, spread: 26, y: 27, size: 2.8, center: [0, -12], drift: 0.28, seed: 41, opacity: 0.2, color: '#ffe9d8' });
+  const cloudA = createCloudBank({ count: 5, spread: 29, y: 20.5, size: 2.3, center: [0, -62], drift: 0.22, seed: 23, opacity: 0.12, color: '#fff2e4' });
+  const cloudB = createCloudBank({ count: 4, spread: 26, y: 27, size: 2.8, center: [0, -56], drift: 0.28, seed: 41, opacity: 0.12, color: '#ffe9d8' });
   root.add(cloudA.group, cloudB.group);
   updatables.push((t, dt) => { cloudA.update(t, dt); cloudB.update(t, dt); });
 
   // ---------------- 关键点 ----------------
-  const P = {
-    spawn: { x: 16.8, z: 9.7, yaw: 1.0 },
-    station: { x: 21, z: 9.6, yaw: Math.PI * 0.62 },
-    gate: { x: 16.4, z: 7.6 },
-    pond: { x: 7.2, z: 9.0 },
-    tea: { x: 14, z: 12 },
-    pagoda: { x: 0, z: -17 },
-    highlineStart: [-8.2, -1.6],
-    highlineEnd: [7.4, -3.4],
-    garden: { x: -13.2, z: -8.2 },
-    stoneGarden: { x: -22.8, z: -6.2 },
-    print: { x: -29.0, z: 5.4 },
-    kunqu: { x: 8.8, z: -18.2 },
-  };
+  const colliders = [];
+  const projects = META.zones.flatMap(zone => zone.projects);
+  const halls = [
+    [-59,12,'兰舟酒家'],[-34,11.6,'丝行'],[-20,11,'花笺铺'],[-6.7,11.3,'听雨楼'],
+    [6.7,11.3,'云阙茶肆'],[12.4,11.5,'伞庄'],[24.5,11.7,'桂花糖铺'],[30.6,11.2,'云锦坊'],
+    [44,11.5,'竹器铺'],[52,11.8,'东渡客栈'],[58,11.2,'山茶行'],
+    [-57,40,'船行'],[-46,40,'鱼市'],[-31.5,40.3,'青瓷店'],[-16.8,40.2,'灯笼坊'],
+    [-10.5,40.1,'云阙客栈'],[9,40,'南市酒家'],[15,40.1,'糖画铺'],[27,40,'纸鸢坊'],
+    [45.5,40.2,'彩绸庄'],[56,40.2,'茶仓'],
+  ].map(([x,z,name],i)=>({ x,z,name,w:4.4+(i%3)*.28,d:3.7,h:2.76,rot:z<26?Math.PI:0,
+    storeys:i%3===1?1:2, wares:['tea','lamps','jars'][i%3] }));
+  const rect=(x,z,hx,hz,rot=0)=>({t:'r',x,z,hx,hz,rot});
+  const circle=(x,z,r)=>({t:'c',x,z,r});
+  colliders.push(...halls.map(a=>rect(a.x,a.z,a.w/2+.14,a.d/2+.18,a.rot)),
+    circle(P.pond.x,P.pond.z,2.22),circle(P.tea.x,P.tea.z,2.08),
+    circle(P.tea.x-3.38,P.tea.z+1.64,1.54),circle(P.tea.x,P.tea.z+4,2.35),
+    circle(P.pagoda.x,P.pagoda.z,5.86),rect(P.pagoda.x,P.pagoda.z+5.86,1.31,1.32),
+    circle(...P.highlineStart,1.88),circle(...P.highlineEnd,1.88),
+    circle(-1.8,P.gate.z,.34),circle(1.8,P.gate.z,.34));
   // 入口在路心；铺面沿朝向退到路外，模型、植被留白和实体共用这组落位。
   const crafts = META.zones.flatMap(zone => zone.projects)
     .filter(p => p.key === 'cloudveil_pottery' || p.key === 'cloudveil_shadow')
     .map(project => {
       const pottery = project.key === 'cloudveil_pottery';
-      const rot = pottery ? Math.PI : Math.PI / 2;
+      const rot = pottery ? Math.PI : 0;
       const x = project.x - Math.sin(rot) * 2.55, z = project.z - Math.cos(rot) * 2.55;
       const post = { t: 'r', x: project.x + 2.25, z: project.z - 1.88, hx: .14, hz: .71, rot: 0 };
       return { project, pottery, post, footprint: { t: 'r', x, z, hx: 2.6, hz: 1.2, rot } };
@@ -409,48 +418,16 @@ export function buildCloudveil() {
     ...crafts.flatMap(({ footprint, post }) => [
       { x: footprint.x, z: footprint.z, r: 4.5 }, { x: post.x, z: post.z, r: 1.85 },
     ]),
-    { x: 16.4, z: 7.6, r: 6.0 }, { x: 7.2, z: 9.0, r: 4.2 }, { x: 14, z: 12, r: 6.2 },
-    { x: 0, z: -17, r: 6.4 }, { x: 2, z: 12, r: 5.0 }, { x: 6.5, z: 13, r: 4.6 },
-    { x: -7.6, z: 15.5, r: 4.0 }, { x: -2.5, z: 12.6, r: 4.0 }, { x: 21, z: 9.6, r: 4.2 },
-    { x: 18.4, z: 8.3, r: 3.0 }, { x: -8.2, z: -1.6, r: 3.6 }, { x: 7.4, z: -3.4, r: 3.6 },
-    { x: P.garden.x, z: P.garden.z, r: 5.2 }, { x: P.stoneGarden.x, z: P.stoneGarden.z, r: 4.4 },
-    { x: P.print.x, z: P.print.z, r: 3.6 }, { x: P.kunqu.x, z: P.kunqu.z, r: 4.0 },
-    { x: -13.2, z: -8.2, r: 8.0 }, { x: -18.7, z: -7.8, r: 4.0 },
+    ...halls.map(a=>({...a,r:4.3})),
+    ...projects.filter(a=>a.x!=null).map(a=>({...a,r:4.2})),
+    ...Object.values(P).filter(a=>a.x!=null).map(a=>({...a,r:5.5})),
+    {x:0,z:-49,r:11},{x:-46,z:1,r:8},{x:50,z:-2,r:8},{x:42,z:-50,r:10},
+    {x:-39,z:-49,r:7},{x:-10,z:51,r:5},{x:8,z:50,r:4},
+    ...[P.highlineStart,P.highlineEnd].map(([x,z])=>({x,z,r:4})),
   ];
-  // 园林主轴 + 环湖游线 + 分区支路；所有景点共用这份路线数据。
-  const streets = [
-    [[22, 10], [19.5, 8.8], [17.4, 8.0], [15.4, 7.0], [13.2, 7.2], [11.2, 8.2], [9.4, 8.8], [7.2, 9.2], [5.0, 10.2], [2.4, 11.0], [0, 9.3], [-3, 9.5], [-6.4, 11.3], [-9.6, 11.6],
-      ...crafts.map(({ project: { x, z } }) => [x, z]).sort((a, b) => b[0] - a[0])],
-    // 入园迎宾轴，贯穿古街、水院与北阁
-    [[16.6, 13.4], [14.2, 11.7], [11.2, 9.8], [7.6, 7.5], [3.2, 4.2], [-1.5, 0.2], [-6.1, -4.0], [-10.2, -6.7], [-13.2, -8.2]],
-    // 留园水院环湖步道，西侧接假山园，东侧接北阁登高路
-    [[-18.7, -7.8], [-16.3, -10.2], [-13.2, -12.1], [-9.5, -12.4], [-6.7, -10.4], [-7.5, -6.8], [-10.8, -4.8], [-14.8, -5.1], [-18.7, -7.8]],
-    [[-13.2, -8.2], [-16.7, -7.0], [-20.1, -6.0], [-22.8, -6.2], [-25.7, -7.7]],
-    // 西侧苏作工坊支路
-    [[-9.6, 11.6], [-14.5, 10.6], [-19.3, 9.2], [-24.2, 7.2], [-29.0, 5.4]],
-    // 北阁与水榭之间的曲桥游线
-    [[-1.5, 0.2], [0.1, -4.4], [2.8, -9.0], [5.9, -13.2], [8.8, -18.2], [0, -17]],
-    [[5.0, 10.2], [3.6, 8.0], [2.6, 5.6], [1.4, 2.4], [0.4, -2.0], [0, -7], [0, -12.4]],
-    [[13.2, 7.2], [14.6, 9.0], [15.6, 11.0], [16.6, 13.4]],
-    [[11.2, 8.2], [9.6, 6.4], [7.0, 4.4], [4.2, 2.4], [1.8, -0.6], [0.4, -1.4]],
-    [[0, 9.3], [-3.6, 7.65], [-6.4, 5.0], [-8.0, 2.4], [-9.6, -0.8], [-8.2, -1.6]],
-    [[0.4, -2.0], [-4, -3.6], [-7.6, -3.2], [-9.6, -0.8]],
-    [[7.4, -3.4], [4.4, -4.4], [0.4, -4.6], [-4, -3.6]],
-  ];
-  const streetSamples = streets.map(line => samplePath(line, 8));
-  const nearStreet = (x, z, gap = 1.4) => {
-    for (const pts of streetSamples) {
-      for (let i = 0; i < pts.length - 1; i++) {
-        const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
-        const dx = bx - ax, dz = bz - az;
-        const l2 = dx * dx + dz * dz || 1;
-        const tt = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-        if (Math.hypot(x - (ax + dx * tt), z - (az + dz * tt)) < gap) return true;
-      }
-    }
-    return false;
-  };
-
+  const reserved = (x,z,gap) => nearStreet(x,z,gap) ||
+    (Math.abs(x)<66 && z>8 && z<43) || (Math.abs(x)<4 && z<10 && z>-44) ||
+    (Math.abs(x-18)<11 && z>54 && z<68);
   // ---------------- 小径：青石板 + 石缘 ----------------
   {
     const paveTex = pavingTexture('cloudveilPave', { base: [206, 190, 158], joint: '#6c6048', moss: 0.7 });
@@ -460,47 +437,48 @@ export function buildCloudveil() {
     const yAt = (x, z) => Math.max(h(x, z), 0.2);
     const pg = new THREE.Group();
     pg.name = 'cloudveil-paths';
-    for (const raw of streets) {
-      const pts = samplePath(raw, 20);
-      pg.add(buildRibbon(pts, { halfWidth: 1.0, lift: 0.075, yAt, material: paveMat, edgeMaterial: edgeMat, edgeWidth: 0.2, edgeHeight: 0.17, uScale: 0.3 }));
+    for (const pts of routes) {
+      pg.add(buildRibbon(pts, { halfWidth: 1.0, lift: 0.075, yAt, material: paveMat, edgeMaterial: edgeMat, edgeWidth: 0.12, edgeHeight: 0.085, uScale: 0.3 }));
     }
+    bakeStatic(pg);
     root.add(pg);
   }
 
   // ---------------- 园路游客 ----------------
   const crowd = createCloudveilCrowd({
-    paths: streets.filter((line) => line.length >= 4).map((line) => line.map(([x, z]) => [x, z])),
+    paths: routes.filter(line=>line.length>60),
   });
   root.add(crowd);
   updatables.push((t, dt) => crowd.userData.update(t, dt));
 
   // ---------------- 植被 ----------------
   // 山岭松柏（高海拔）
-  const pineSpots = scatterSpots('cloudveil', rng, {
-    count: 150, minH: 5.0, maxH: 16, minR: 7, maxR: 0.95, avoid: avoidSpots, minGap: 1.8,
-    reject: (x, z) => nearStreet(x, z, 2.0) || Math.hypot(x - 14, z - 12) < 6.5,
+  const pineSpots = scatterSpots('cloudveil', rng, { spread: 105,
+    count: 360, minH: 5.0, maxH: 32, minR: 7, maxR: 0.95, avoid: avoidSpots, minGap: 1.8,
+    reject: (x, z) => reserved(x, z, 2.2),
   });
   root.add(createConifers('cloudveil', rng, pineSpots, {
     palette: ['#2c5c44', '#356d4c', '#27503c', '#437a54', '#1f4636'], trunkColor: '#5f4634', scale: 1.0,
   }));
   // 阔叶树（低坡与村落周边）
-  const treeSpots = scatterSpots('cloudveil', rng, {
-    count: 90, minH: 1.2, maxH: 6.5, minR: 5, maxR: 0.92, avoid: avoidSpots, minGap: 2.2,
-    reject: (x, z) => nearStreet(x, z, 2.4) || Math.hypot(x - 14, z - 12) < 6.5,
+  const treeSpots = scatterSpots('cloudveil', rng, { spread: 105,
+    count: 235, minH: 1.2, maxH: 6.5, minR: 5, maxR: 0.92, avoid: avoidSpots, minGap: 2.2,
+    reject: (x, z) => reserved(x, z, 2.65),
   });
   root.add(createBroadleafForest('cloudveil', rng, treeSpots, {
     palette: ['#3d7a48', '#4d8e54', '#346b40', '#5aa060'], trunkColor: '#59422e', scale: 0.92, radius: 1.55, height: 3.2, variants: 2,
   }));
   // 古街与茶山周边竹丛
-  const bambooSpots = scatterSpots('cloudveil', rng, {
+  const bambooSpots = scatterSpots('cloudveil', rng, { spread: 105,
     count: 46, minH: 1.0, maxH: 8, minR: 8, maxR: 0.94, avoid: avoidSpots, minGap: 0.7,
-    reject: (x, z) => nearStreet(x, z, 1.8),
+    reject: (x, z) => reserved(x, z, 1.8),
   });
   root.add(createBambooGrove('cloudveil', rng, bambooSpots, { color: '#84b062', leaf: '#5f9e50', height: 5.6 }));
+  for(const p of [...pineSpots,...treeSpots,...bambooSpots]) colliders.push(circle(p.x,p.z,.22));
   // 草丛与野花
-  const grassSpots = scatterSpots('cloudveil', rng, {
-    count: 900, minH: 1.0, maxH: 10, minR: 4, maxR: 0.95, avoid: avoidSpots, minGap: 0.32,
-    reject: (x, z) => nearStreet(x, z, 1.0),
+  const grassSpots = scatterSpots('cloudveil', rng, { spread: 105,
+    count: 2200, minH: 1.0, maxH: 10, minR: 4, maxR: 0.95, avoid: avoidSpots, minGap: 0.32,
+    reject: (x, z) => reserved(x, z, 1.0),
   });
   const grassIM = createGrassTufts('cloudveil', rng, grassSpots, {
     palette: ['#5c9450', '#70a75e', '#4c8045', '#82b56c'], height: 0.5, width: 0.07, scale: 1.05,
@@ -509,18 +487,18 @@ export function buildCloudveil() {
     root.add(grassIM);
     updatables.push((t) => { if (grassIM.userData.windU) grassIM.userData.windU.value = t; });
   }
-  const flowerSpots = scatterSpots('cloudveil', rng, {
-    count: 160, minH: 0.9, maxH: 6.5, minR: 6, maxR: 0.93, avoid: avoidSpots, minGap: 0.4,
-    reject: (x, z) => nearStreet(x, z, 1.5),
+  const flowerSpots = scatterSpots('cloudveil', rng, { spread: 105,
+    count: 540, minH: 0.9, maxH: 6.5, minR: 6, maxR: 0.93, avoid: avoidSpots, minGap: 0.4,
+    reject: (x, z) => reserved(x, z, 1.5),
   });
   root.add(createFlowerField('cloudveil', rng, flowerSpots, {
     palette: ['#ffd166', '#ff8fb1', '#ffffff', '#ffb347', '#e58ad8'],
     height: 0.4, flowerSize: 0.08,
   }));
   // 岩石
-  const rockSpots = scatterSpots('cloudveil', rng, {
-    count: 60, minH: 2.0, maxH: 16, minR: 8, maxR: 0.95, avoid: avoidSpots, minGap: 1.6,
-    reject: (x, z) => nearStreet(x, z, 1.8),
+  const rockSpots = scatterSpots('cloudveil', rng, { spread: 105,
+    count: 136, minH: 2.0, maxH: 34, minR: 8, maxR: 0.95, avoid: avoidSpots, minGap: 1.6,
+    reject: (x, z) => reserved(x, z, 1.8),
   });
   root.add(createRockScatter(rng, rockSpots, { color: '#8a8f84', color2: '#6f7469', size: 1.0 }));
 
@@ -530,7 +508,7 @@ export function buildCloudveil() {
   const lanternMats = [];
   const riverLanterns = [];
   const kois = [];
-  const pondY = h(P.pond.x, P.pond.z) + 1.5;
+  const pondY = h(P.pond.x, P.pond.z) + .43;
   const materials = heritageMaterials();
   {
     const { tile: tileMat, dark: woodDark, masonry: stoneBase, white, ochre } = materials;
@@ -548,13 +526,7 @@ export function buildCloudveil() {
     materials.cream = silkMat('#edc48a', '#ff9e41');
     lanternMats.push(materials.scarlet, materials.cream);
 
-    const hallDefs = [
-      { x: 2.6, z: 12.2, w: 4.2, d: 3.2, h: 2.68, storeys: 2, wall: white, rot: 0.16, name: '古街茶肆', wares: 'tea' },
-      { x: 7.4, z: 13.6, w: 3.8, d: 3.1, h: 2.61, storeys: 1, wall: ochre, rot: -0.1, name: '灯笼坊', wares: 'lamps' },
-      { x: -7.6, z: 15.5, w: 4.4, d: 3.3, h: 2.78, storeys: 2, wall: white, rot: -0.2, name: '云阙客栈', wares: 'tea' },
-      { x: -2.4, z: 13.2, w: 4.2, d: 3.2, h: 2.65, storeys: 1, wall: ochre, rot: 0.34, name: '南渡码头', wares: 'jars' },
-      { x: 18.2, z: 11.6, w: 2.9, d: 2.45, h: 2.58, storeys: 1, wall: white, rot: -0.15, name: '云阙酒家', wares: 'jars' },
-    ];
+    const hallDefs = halls.map((a,i)=>({...a,wall:i%3 ? white : ochre}));
     const shops = new THREE.Group();
     shops.name = 'cloudveil-shops';
     for (const hd of hallDefs) shops.add(chineseHall(hd, materials));
@@ -663,7 +635,7 @@ export function buildCloudveil() {
       const fx = P.gate.x, fz = P.gate.z, fy = h(fx, fz);
       const g = new THREE.Group();
       g.position.set(fx, fy, fz);
-      g.rotation.y = -0.5;
+      g.rotation.y = 0;
       const redP = materials.red;
       const stoneP = materials.stone;
       for (const s of [-1, 1]) {
@@ -730,7 +702,7 @@ export function buildCloudveil() {
     {
       const strands = new THREE.Group();
       strands.name = 'cloudveil-lanterns';
-      const line = [[15.4, 7.0], [13.2, 7.2], [11.2, 8.2], [9.4, 8.8], [7.2, 9.6], [5.0, 10.6], [2.4, 11.6], [0, 9.3], [-3, 9.5], [-6.4, 11.3], [-9.6, 11.6]];
+      const line = [[0,15],[0,10],[0,5],[0,0],[0,-5],[0,-10]];
       const anchors = [];
       for (let i = 0; i < line.length; i++) {
         const [x, z] = line[i];
@@ -739,7 +711,8 @@ export function buildCloudveil() {
           const nz = i < line.length - 1 ? x - line[i + 1][0] : line[i - 1][0] - x;
           const len = Math.hypot(nx, nz) || 1;
           const ox = x + (nx / len) * 1.9 * side, oz = z + (nz / len) * 1.9 * side;
-          if (ox < 1 && nearStreet(ox, oz, 1.1)) continue;
+          if (nearStreet(ox, oz, 1.1) || Math.abs(oz-P.gate.z)<2) continue;
+          colliders.push(circle(ox,oz,.10));
           const gy = h(ox, oz);
           const toPond = Math.hypot(ox - px, oz - pz);
           if (toPond < 2.25) continue;
@@ -1138,111 +1111,14 @@ export function buildCloudveil() {
   }
 
   // ==================================================================
-  //  4) 留园水院 / 狮子林假山 / 苏作工坊 / 昆曲水榭
-  // ==================================================================
-  {
-    const m = materials;
-    // 留园水院：浅水、曲桥、漏窗廊和借景框，作为扩建区的中心节点。
-    const gx = P.garden.x, gz = P.garden.z, gy = h(gx, gz);
-    const court = new THREE.Group();
-    court.name = 'cloudveil-liuyuan-water-court';
-    court.position.set(gx, gy + 0.12, gz);
-    const waterMat = uniqueMat('#2d7780', { roughness: 0.2, metalness: 0.12, transparent: true, opacity: 0.78, emissive: '#123d45', emissiveIntensity: 0.32 });
-    const water = new THREE.Mesh(new THREE.CircleGeometry(4.7, 48), waterMat);
-    water.rotation.x = -Math.PI / 2; water.position.y = 0.08; court.add(water);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(4.72, 0.16, 8, 48), m.stone);
-    rim.rotation.x = Math.PI / 2; rim.position.y = 0.16; court.add(rim);
-    // 曲桥留出一条完整可行走的石板面。
-    const bridgeGroup = new THREE.Group();
-    bridgeGroup.position.set(0, 0.32, -0.05);
-    bridgeGroup.rotation.y = Math.PI / 2;
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.22, 7.8), m.stone);
-    bridge.castShadow = true; bridge.receiveShadow = true; bridgeGroup.add(bridge);
-    for (let i = -4; i <= 4; i++) {
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.08, 0.56), m.masonry);
-      slab.position.z = i * 0.78; slab.position.y = 0.16 + Math.max(0, 1 - Math.abs(i) / 4) * 0.12;
-      bridgeGroup.add(slab);
-    }
-    court.add(bridgeGroup);
-    walkDecks.push({ group: court, mesh: bridge, material: 'stone' });
-    // 三面花窗漏景廊，入口一侧留出桥口。
-    for (const [lx, lz, rot] of [[-4.45, -1.9, 0], [4.45, -1.9, 0], [0, 4.55, Math.PI / 2]]) {
-      const gallery = new THREE.Group(); gallery.position.set(lx, 0, lz); gallery.rotation.y = rot;
-      block(gallery, m.white, 0, 1.05, 0, 0.36, 2.1, 5.1);
-      block(gallery, m.tile, 0, 2.25, 0, 0.72, 0.18, 5.42);
-      for (const zc of [-1.65, 0, 1.65]) {
-        const window = new THREE.Mesh(new THREE.CircleGeometry(0.38, 16), m.paper);
-        window.position.set(0, 1.18, zc); window.rotation.y = Math.PI / 2; gallery.add(window);
-        for (const s of [-1, 1]) block(gallery, m.dark, 0, 1.18 + s * 0.43, zc, 0.08, 0.055, 0.74);
-      }
-      court.add(gallery);
-    }
-    for (const [lx, lz] of [[-3.9, -3.9], [3.9, -3.9], [-3.9, 3.9], [3.9, 3.9]]) {
-      part(court, new THREE.CylinderGeometry(0.09, 0.12, 2.32, 8), m.red, lx, 1.16, lz);
-      part(court, new THREE.SphereGeometry(0.16, 8, 6), m.bronze, lx, 2.36, lz);
-    }
-    bakeStatic(court, { except: [water] });
-    root.add(court);
-    experiences.cloudveil_garden = gardenViewExperience(court);
+  //  4) 水街与山上校场、观星台、南滩纸鸢场
+  const ctx = { root, m:materials, experiences, walkDecks, colliders, updatables,
+    block, part, paperLantern, lattice, projects, circle, rect };
+  buildCanal(ctx);
+  buildCourts(ctx);
+  buildOutings(ctx);
+  dressTown(ctx);
 
-    // 狮子林假山园：太湖石群、月洞门和矮墙形成可穿行的框景节点。
-    const sx = P.stoneGarden.x, sz = P.stoneGarden.z, sy = h(sx, sz);
-    const rockGarden = new THREE.Group(); rockGarden.name = 'cloudveil-lion-grove'; rockGarden.position.set(sx, sy + 0.08, sz);
-    const rockMat = M('#777d78', { roughness: 0.94, flatShading: true });
-    for (let i = 0; i < 11; i++) {
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42 + (i % 3) * 0.2, 1), rockMat);
-      const a = i * 1.7, rr = 1.0 + (i % 4) * 0.62;
-      rock.position.set(Math.cos(a) * rr, 0.34 + (i % 3) * 0.28, Math.sin(a) * rr);
-      rock.scale.set(0.78, 1.25 + (i % 2) * 0.3, 0.66); rock.rotation.y = a; rock.castShadow = true; rockGarden.add(rock);
-    }
-    const moonDoor = new THREE.Group(); moonDoor.position.set(0, 0, -2.15);
-    const doorWall = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.55, 0.28), m.white); doorWall.position.y = 1.28; moonDoor.add(doorWall);
-    const hole = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.12, 10, 32), m.stone); hole.position.set(0, 1.2, 0.2); hole.rotation.x = Math.PI / 2; moonDoor.add(hole);
-    const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.26, 2.5, 4.9), m.white); sideWall.position.set(-2.15, 1.25, 0.8); moonDoor.add(sideWall);
-    const sideWall2 = new THREE.Mesh(new THREE.BoxGeometry(0.26, 2.5, 4.9), m.white); sideWall2.position.set(2.15, 1.25, 0.8); moonDoor.add(sideWall2);
-    rockGarden.add(moonDoor);
-    const lowWall = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.55, 0.26), m.masonry); lowWall.position.set(0, 0.28, 2.55); rockGarden.add(lowWall);
-    bakeStatic(rockGarden);
-    root.add(rockGarden);
-    experiences.cloudveil_stone = stoneGardenExperience(rockGarden);
-
-    // 苏作工坊：粉墙黛瓦的木版印花屋，西侧工艺支路终点。
-    const printG = new THREE.Group(); printG.name = 'cloudveil-suzuo-workshop'; printG.position.set(P.print.x, h(P.print.x, P.print.z) + 0.12, P.print.z);
-    block(printG, m.masonry, 0, 1.18, 0, 5.1, 2.36, 3.2);
-    block(printG, m.white, 0, 1.05, 1.67, 4.74, 2.14, 0.12);
-    for (const side of [-1, 1]) {
-      block(printG, m.dark, side * 1.58, 1.16, 1.78, 0.11, 2.32, 0.16);
-      lattice(printG, m, side * 0.72, 1.2, 1.76, 1.22, 1.28, m.paper, true);
-    }
-    block(printG, m.dark, 0, 0.96, 1.78, 1.12, 1.92, 0.12);
-    block(printG, m.red, 0, 2.42, 0, 5.45, 0.16, 3.48);
-    const printRoof = part(printG, hipRoofGeometry(6.0, 4.0, 0.95, { ridgeRatio: 0.48, curve: 1.5, upturn: 0.22, segV: 4, tilePitch: 0.24 }), m.tile, 0, 2.62, 0);
-    addRoofDetails(printRoof, 6.0, 4.0, 0.95, m.tile, { ridgeRatio: 0.48, upturn: 0.22 });
-    block(printG, m.timber, 0, 0.48, 0.56, 1.95, 0.08, 0.98);
-    for (const x of [-0.72, 0, 0.72]) part(printG, turned([[0.08, 0], [0.14, 0.15], [0.07, 0.31], [0, 0.31]], 12), x, 0.58, 0.56);
-    bakeStatic(printG);
-    root.add(printG);
-    experiences.cloudveil_print = printExperience(printG);
-
-    // 水榭昆曲台：临北阁水线的小亭、帷幕与观众席。
-    const kunG = new THREE.Group(); kunG.name = 'cloudveil-kunqu-pavilion'; kunG.position.set(P.kunqu.x, h(P.kunqu.x, P.kunqu.z) + 0.12, P.kunqu.z);
-    block(kunG, m.stone, 0, -0.04, 0, 5.6, 0.16, 3.4);
-    for (const [x, z] of [[-2.35, -1.25], [2.35, -1.25], [-2.35, 1.25], [2.35, 1.25]]) part(kunG, new THREE.CylinderGeometry(0.1, 0.13, 2.8, 8), m.red, x, 1.4, z);
-    block(kunG, m.dark, 0, 2.62, 0, 5.1, 0.18, 3.05);
-    const kunRoof = part(kunG, hipRoofGeometry(6.1, 4.0, 1.0, { ridgeRatio: 0.48, curve: 1.5, upturn: 0.27, segV: 4, tilePitch: 0.24 }), m.tile, 0, 2.78, 0);
-    addRoofDetails(kunRoof, 6.1, 4.0, 1.0, m.tile, { ridgeRatio: 0.48, upturn: 0.27 });
-    block(kunG, m.red, 0, 1.23, 1.52, 4.6, 2.0, 0.08);
-    block(kunG, m.bronze, 0, 1.28, 1.61, 3.3, 0.08, 0.05);
-    for (let i = 0; i < 5; i++) {
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.11, 0.38), m.timber);
-      bench.position.set(0, 0.44, -2.1 + i * 0.5); kunG.add(bench);
-    }
-    bakeStatic(kunG);
-    root.add(kunG);
-    experiences.cloudveil_kunqu = kunquExperience(kunG);
-  }
-
-  // ==================================================================
   //  5) 天峡高线（东西两山之间，64m 钢索）
   // ==================================================================
   const highline = { start: [P.highlineStart[0], P.highlineStart[1]], end: [P.highlineEnd[0], P.highlineEnd[1]] };
@@ -1351,12 +1227,12 @@ export function buildCloudveil() {
   }
 
   // ---------------- 码头 / 隧道站 ----------------
-  const dock = { x: 22, z: 10 };
+
   {
     const dg = new THREE.Group();
-    const baseY = Math.max(h(22, 11), 0.3);
-    dg.position.set(22, baseY, 11.2);
-    dg.rotation.y = 0.2;
+    const baseY = h(1,68.9);
+    dg.position.set(1, baseY, 68.9);
+    dg.rotation.y = 0;
     const deckTex = plankTexture('cvDock', { base: '#9a7044', dark: '#57391c', light: '#c79860', planks: 10 });
     deckTex.wrapS = deckTex.wrapT = THREE.RepeatWrapping;
     const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.88 });
@@ -1397,7 +1273,7 @@ export function buildCloudveil() {
     const dlMat = uniqueMat('#ffcf7a', { emissive: '#ffb040', emissiveIntensity: 1.6, roughness: 0.4 });
     for (const s of [-1.0, 1.0]) {
       const lan = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), dlMat);
-      lan.position.set(22 + s * 1.0, baseY + 2.9, 11.2 + 3.2);
+      lan.position.set(1 + s, baseY + 2.9, 68.9 + 3.2);
       root.add(lan);
     }
   }
@@ -1425,95 +1301,24 @@ export function buildCloudveil() {
     }
   });
 
-  const projects = [
-    ...crafts.map(({ project, pottery }) => ({
-      ...project, bg: pottery ? '#984c33' : '#822e30', fg: '#fff3d6', ring: '#ffd166',
-    })),
-    {
-      key: 'cloudveil_lantern', name: '点亮河灯', icon: '🏮', type: 'experience', reward: 20,
-      desc: '在古街河畔放一盏许愿灯',
-      x: P.pond.x, z: P.pond.z, radius: 3.4, bg: '#c94a35', fg: '#fff3d6', ring: '#ffd166',
-    },
-    {
-      key: 'cloudveil_tea', name: '云雾品茶', icon: '🍵', type: 'experience', reward: 20,
-      desc: '在茶亭品尝新采山茶',
-      x: P.tea.x, z: P.tea.z - 2.25, radius: 2.85, bg: '#4f7a4a', fg: '#f4ffea', ring: '#cfe8a0',
-    },
-    {
-      key: 'cloudveil_bell', name: '撞响云阙钟', icon: '🔔', type: 'experience', reward: 25,
-      desc: '登阁撞钟，钟声传遍全岛',
-      x: P.pagoda.x, z: P.pagoda.z + 7.84, radius: 2.6, bg: '#8a6a2f', fg: '#fff3d6', ring: '#ffe08a',
-    },
-    {
-      key: 'cloudveil_garden', name: '游园寻景', icon: '🌿', type: 'experience', reward: 25,
-      desc: '沿曲桥寻找三处花窗借景，完成一段园林漫游',
-      x: P.garden.x, z: P.garden.z + 4.9, radius: 3.2, bg: '#4e7c5b', fg: '#f4ffea', ring: '#d7e9aa',
-    },
-    {
-      key: 'cloudveil_stone', name: '太湖石叠景', icon: '🪨', type: 'experience', reward: 25,
-      desc: '调整园石与花窗的视线，叠出一幅山水框景',
-      x: P.stoneGarden.x, z: P.stoneGarden.z + 2.7, radius: 2.8, bg: '#6f766e', fg: '#f2f5e8', ring: '#d6e0b5',
-    },
-    {
-      key: 'cloudveil_print', name: '苏作木版印花', icon: '🖌️', type: 'experience', reward: 25,
-      desc: '推动木版完成一张园林窗花印样',
-      x: P.print.x, z: P.print.z + 2.2, radius: 2.9, bg: '#9a5c3f', fg: '#fff0dc', ring: '#e5b56f',
-    },
-    {
-      key: 'cloudveil_kunqu', name: '水榭听昆曲', icon: '🎶', type: 'experience', reward: 30,
-      desc: '在水榭跟随水袖节拍完成一折昆曲身段',
-      x: P.kunqu.x, z: P.kunqu.z + 2.6, radius: 2.9, bg: '#7a3f5c', fg: '#fff0f4', ring: '#f2b9c8',
-    },
-    {
-      key: 'highline', name: '云峡走钢丝', icon: '🌉', type: 'sport', cost: 45,
-      desc: '64 m 高空走钢丝：轻推 A/D 修正重心，更宽容地抵抗山谷横风',
-      x: 7.4, z: -3.4, radius: 2.6, bg: '#b8862f', fg: '#2a1a05', ring: '#ffe08a',
-    },
-  ];
-
+  const entrances = {
+    cloudveil_lantern: [P.pond.x, P.pond.z+3, '#a63928'],
+    cloudveil_tea: [P.tea.x,P.tea.z-3,'#44794a'],
+    cloudveil_bell: [P.pagoda.x, P.pagoda.z+8, '#815d29'],
+    highline: [P.highlineStart[0], P.highlineStart[1]+3, '#985a2e'],
+  };
+  const points = projects.map(project=>{
+    const [x,z,bg] = entrances[project.key] || [project.x,project.z,project.z<0?'#345d65':'#8c382c'];
+    return { ...project,x,z,bg,radius:project.radius??2.85,fg:'#fff3d6',ring:'#ffd166' };
+  });
   return {
-    id: 'cloudveil',
-    root,
-    updatables,
-    spawn: { x: P.spawn.x, z: P.spawn.z, yaw: P.spawn.yaw, pitch: 0.02 },
-    station: { x: P.station.x, z: P.station.z, yaw: P.station.yaw },
-    projects, experiences, walkDecks, crowd,
-    obstacles: [
-      [2.6, 12.2, 3.2], [7.4, 13.6, 3.0], [-7.6, 15.5, 3.2], [-2.4, 13.2, 3.0], [18.2, 11.6, 2.3],
-      [7.2, 9.0, 2.7], [14, 12, 2.9], [0, -17, 4.2], [-8.2, -1.6, 2.0], [7.4, -3.4, 2.0],
-      [P.garden.x, P.garden.z, 4.8], [P.stoneGarden.x, P.stoneGarden.z, 3.3], [P.print.x, P.print.z, 3.0], [P.kunqu.x, P.kunqu.z, 3.1],
-    ],
-    colliders: [
-      ...crafts.flatMap(({ footprint, post }) => [footprint, post]),
-      { t: 'r', x: 2.6, z: 12.2, hx: 2.65, hz: 2.1, rot: 0.16 },
-      { t: 'r', x: 7.4, z: 13.6, hx: 2.45, hz: 2.05, rot: -0.1 },
-      { t: 'r', x: -7.6, z: 15.5, hx: 2.75, hz: 2.15, rot: -0.2 },
-      { t: 'r', x: -2.4, z: 13.2, hx: 2.65, hz: 2.1, rot: 0.34 },
-      { t: 'r', x: 18.2, z: 11.6, hx: 1.9, hz: 1.68, rot: -0.15 },
-      // 河灯水池与石栏
-      { t: 'c', x: 7.2, z: 9.0, r: 2.05 },
-      // 留园水院、假山园、苏作工坊与昆曲水榭
-      { t: 'c', x: P.garden.x, z: P.garden.z, r: 4.85 },
-      { t: 'c', x: P.stoneGarden.x, z: P.stoneGarden.z, r: 2.95 },
-      { t: 'r', x: P.print.x, z: P.print.z, hx: 2.75, hz: 1.95, rot: 0 },
-      { t: 'r', x: P.kunqu.x, z: P.kunqu.z, hx: 3.0, hz: 2.0, rot: 0 },
-      // 古街牌坊立柱
-      { t: 'c', x: 16.4 + Math.cos(-0.5) * 1.8, z: 7.6 - Math.sin(-0.5) * 1.8, r: 0.32 },
-      { t: 'c', x: 16.4 - Math.cos(-0.5) * 1.8, z: 7.6 + Math.sin(-0.5) * 1.8, r: 0.32 },
-      // 茶亭
-      { t: 'c', x: 14, z: 12, r: 2.05 },
-      // 云阙阁台基
-      { t: 'c', x: 0, z: -17, r: 5.9 },
-      { t: 'r', x: P.pagoda.x, z: P.pagoda.z + 5.86, hx: 1.31, hz: 1.32, rot: 0 },
-      // 天峡钢索两端塔架
-      { t: 'c', x: -8.2, z: -1.6, r: 1.8 },
-      { t: 'c', x: 7.4, z: -3.4, r: 1.8 },
-      ...dockPosts,
-    ],
+    id: 'cloudveil', root, updatables, spawn: {...P.spawn}, station: {...P.station},
+    projects: points, experiences, walkDecks, crowd, routes,
+    colliders: [...colliders,...crafts.flatMap(({footprint,post})=>[footprint,post]),...dockPosts],
     env: {
       sunColor: '#ffe0b5', sunIntensity: 2.5, sunDir: [0.48, 0.36, 0.45],
       hemiSky: '#d8d2ee', hemiGround: '#6a5a4c', hemiIntensity: 0.82,
-      fogColor: '#e8cfc2', fogDensity: 0.0034, exposure: 0.93,
+      fogColor: '#e8cfc2', fogDensity: 0.00182, exposure: 1.02,
     },
     sport: { kind: 'highline', highline },
     snapshots: () => ({}),

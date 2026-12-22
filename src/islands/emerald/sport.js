@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { createZiplineWorld } from './extreme.js';
+import { ZIP_LANE_SCALE, createZiplineWorld } from './extreme.js';
 import { clamp, up, createExtremeRideBase } from '../../extreme/rideBase.js';
 
 // 峡谷飞行沿共享样条取样；横移和高度都由同一眼位函数驱动。
-export const ZIP_LANE_SCALE = 0.35;
+export { ZIP_LANE_SCALE };
 export const ZIP_EYE_Y = 1.55;
 export function ziplinePoint(curve, u, lane, out = new THREE.Vector3(), tangent = new THREE.Vector3(), side = new THREE.Vector3(), height = 0) {
   curve.getPointAt(u, out);
