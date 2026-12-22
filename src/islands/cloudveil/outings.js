@@ -91,7 +91,7 @@ function archery(ctx) {
     return a;
   });
   function reset() {
-    bow.visible = false;
+    bow.visible = false; windFlag.visible = false;
     arrows.forEach((a) => {
       a.visible = false;
     });
@@ -99,16 +99,23 @@ function archery(ctx) {
       r.material = m.bronze;
     });
   }
+  const windFlag=block(g,paint,0,2.98,-9.84,.48,.115,.065);
   reset();
   experiences.cloudveil_archery = () => {
     let aim = 0,
       step = 0,
       flight = -1,
       end = 0,
-      shot = 0;
+      shot = 0, wind = 0, elapsed = 0;
     bow.visible = true;
     return {
-      hint: '瞄准金环再互动放箭，按住左右瞄两侧，松手回中',
+      hint: '瞄准金环 · 后两箭有侧风，看风向提前修正',
+      get gauge() {
+        const d = windFlag.position.x;
+        const drift = step && step < 3 && Math.abs(d) >= .05
+          ? `风偏 ${d < 0 ? '←' : '→'} ${Math.abs(d).toFixed(1)} m` : '风静';
+        return `命中 ${step}/3   ·   ${drift}`;
+      },
       update({ dt, eye, target, action, left, right, cue, hint }) {
         eye.set(0, 1.66, 0).add(g.position);
         target.set(0, 1.66, -10).add(g.position);
@@ -116,7 +123,17 @@ function archery(ctx) {
           end += dt;
           return end > 1.5;
         }
-        aim = damp(aim, 2.7 * (Number(right) - Number(left)), 5.6, dt);
+        // 风从举弓时开始计算，进场动画或阅读提示的时间不影响校准。
+        if (elapsed || left || right || action) elapsed += dt;
+        const gust = 0.55 * step * Math.sin(elapsed * 2.4 + 0.55);
+        const offset = 3.05*(Number(right)-Number(left));
+        aim = damp(aim, offset, 4.65, dt);
+        if (step && flight<0) {
+          const span=Math.round(gust*10);
+          windFlag.position.x=gust;
+          windFlag.rotation.z=gust*.42;
+          windFlag.visible=Math.abs(span)>0;
+        }
         bow.position.set(-0.079, 1.576, 0);
         bow.rotation.y = -Math.atan(aim / 10);
         rings[step].material = lit;
@@ -124,7 +141,7 @@ function archery(ctx) {
         arrow.visible = true;
         if (action && flight < 0) {
           flight = 0;
-          shot = aim;
+          shot = aim; wind=gust;
           cue('air');
         }
         if (flight < 0) {
@@ -134,17 +151,19 @@ function archery(ctx) {
         } else {
           flight = Math.min(1, flight + dt / 0.46);
           const u = flight;
-          arrow.position.set(shot * (0.0995 + 0.9005 * u), 1.57 + 0.09 * u + 0.77 * u * (1 - u), -0.995 - 8.925 * u);
+          arrow.position.set(shot*(.0995+.9005*u)+wind*u*u,
+            1.57+.09*u+.5*9.81*.46**2*u*(1-u), -.995-8.925*u);
+          arrow.rotation.y = -Math.atan((.9005*shot + 2*wind*u)/8.925);
           arrow.rotation.x = 0.085 * (1 - 2 * u);
           if (u >= 1) {
-            if (Math.abs(shot - targets[step]) < 0.72) {
+            if (Math.abs(shot+wind-targets[step]) < .8-.1*step) {
               rings[step].material = m.cream;
               step++;
               cue('gong');
               hint(['', '命中，松手瞄中靶', '再中，向右瞄准', '三箭皆中'][step]);
             } else {
               cue('clay');
-              hint('金环是当前目标，再试一箭');
+              hint(shot+wind>targets[step]?'偏右 · 等红标左移或向左修正':'偏左 · 等红标右移或向右修正');
             }
             flight = -1;
           }

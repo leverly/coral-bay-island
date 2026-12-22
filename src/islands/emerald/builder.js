@@ -1,3 +1,4 @@
+import { buildHeadwaters } from './headwaters.js';
 import * as THREE from 'three';
 import { createZiplineWorld } from './extreme.js';
 import { META } from './meta.js';
@@ -57,7 +58,6 @@ export function buildEmerald() {
   const geyser = siteProjects.find(p => p.key === 'emerald_geyser');
   const rafting = siteProjects.find(p => p.key === 'emerald_rafting');
   const P = {
-    station: { x: 22.8, z: 19, yaw: Math.PI * .75 },
     camp: { x: 21.6, z: 7.4 },
     craterCore: { x: 10.5, z: -24 },
     lava: { x: 10.5, z: -27.5 },
@@ -1085,7 +1085,7 @@ export function buildEmerald() {
 
   const adventures = buildAdventures({ root, siteProjects, experiences, walkDecks, colliders: landscapeColliders });
 
-  // ---------------- 码头 / 隧道站区域木栈道 ----------------
+  // ---------------- 码头木栈道 ----------------
   {
     const dg = new THREE.Group();
     dg.position.set(20.6, Math.max(h(20.6, 17.2), 0.25), 17.2);
@@ -1175,7 +1175,6 @@ export function buildEmerald() {
     root,
     updatables,
     spawn: { ...SPAWN },
-    station: { x: P.station.x, z: P.station.z, yaw: P.station.yaw },
     projects, experiences, walkDecks,
     colliders: [
       // 雨林驿站主体
@@ -1194,13 +1193,13 @@ export function buildEmerald() {
       { t: 'c', ...P.ziplineEnd, r: 1.7 },
       ...landscapeColliders,
       ...dockPosts,
-      ...fieldColliders,
+      ...buildHeadwaters(root, updatables), ...fieldColliders,
       ...signPosts,
     ],
     env: {
       sunColor: '#fff1cf', sunIntensity: 2.7, sunDir: [-0.44, 0.62, 0.5],
       hemiSky: '#cdeeff', hemiGround: '#395c3a', hemiIntensity: 0.85,
-      fogColor: '#9ac6c4', fogDensity: 0.00165, exposure: 1.01,
+      fogColor: '#9ac6c4', fogDensity: 0.00285, exposure: 1.01,
     },
     sport: {
       kind: 'zipline', zipline,

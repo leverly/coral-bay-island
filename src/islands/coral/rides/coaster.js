@@ -535,7 +535,8 @@ export function createCoaster() {
   const palB = ['#63c7ff', '#ff7aa2', '#9b6bff'];
   trains.push(makeTrain(0.04, palA), makeTrain(0.54, palB));
 
-  const speedU = 0.075; // 圈/秒（约 18 km/h 平均，冲刺段更快，刺激但可控）
+  const speedU = 12 / LEN; // 平轨基准 12 m/s
+  for (const train of trains) train.speed = speedU * LEN;
   const xAxis = new THREE.Vector3();
   const yAxis = new THREE.Vector3();
   const zAxis = new THREE.Vector3();
@@ -582,18 +583,18 @@ export function createCoaster() {
 
   group.userData.update = (t, dt) => {
     for (const tr of trains) {
-      // 速度曲线：坡度 + 弯道，基础巡航 × (1..1.55)
-      const du = 0.012;
-      const pA = curve.getPointAt(wrap(meta.leadU(tr) + du));
-      const pB = curve.getPointAt(wrap(meta.leadU(tr) - du));
-      const slope = (pA.y - pB.y) / (2 * du * LEN); // +上坡 -下坡
-      // 俯冲加速、爬升略减速；游客乘坐时整体更快、波动更大
-      const slopeFactor = 1 + (thrill > 0.5 ? 0.85 : 0.28) * Math.max(-0.85, Math.min(0.85, -slope));
-      const wave = Math.sin(t * 0.7 + (tr === trains[0] ? 0 : 2.1)) * (thrill > 0.5 ? 0.08 : 0.03);
-      const mult = Math.max(0.62, slopeFactor + wave) * (thrill > 0.5 ? 1.55 : 1);
-      tr.u = wrap(tr.u + dt * speedU * mult);
+      // 三节车厢共同受力。峰顶时后车仍在上坡，不让车头越过顶点就瞬间提速。
+      let grade = 0;
+      for (const offset of offsets) {
+        trackFrame(tr.u + offset / LEN);
+        grade += xAxis.y / offsets.length;
+      }
+      const drag = 0.23 + 0.005 * tr.speed ** 2;
+      const drive = THREE.MathUtils.clamp((12 + 4 * thrill - tr.speed) * 1.3, 0, 5.5);
+      tr.speed = THREE.MathUtils.clamp(tr.speed + (drive - drag - 9.81 * grade) * dt, 5, 26);
+      tr.u = wrap(tr.u + dt * tr.speed / LEN);
       tr.curU = tr.u;
-      tr.speedMult = mult;
+      tr.speedMult = tr.speed / (speedU * LEN);
       tr.cars.forEach((c, k) => {
         placeCar(c, tr.u + offsets[k] / LEN);
         // 乘客挥手
@@ -602,7 +603,7 @@ export function createCoaster() {
         });
       });
     }
-    speedNow = speedU * LEN * (thrill > 0.5 ? 1.45 : 1);
+    speedNow = trains[0].speed;
     meta.speedNow = speedNow;
   };
 

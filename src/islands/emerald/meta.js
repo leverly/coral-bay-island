@@ -7,8 +7,9 @@ export const META = {
   "name": "翡翠峡谷雨林",
   "en": "EMERALD CANYON RAINFOREST",
   "theme": "自然风光",
-  "tagline": "穿越峡谷吊桥，从飞瀑之巅绳降到翡翠深潭",
-  "description": "从北峡吊桥入林，沿西岸坐筏冲下三段急滩，向北攀上飞瀑崖顶，或从东岭乘滑翔伞追逐海风。",
+  "voyage": "emerald_rafting",
+  "tagline": "沿峡谷吊桥寻访古水道，从石拱下的瀑顶绳降。",
+  "description": "瀑顶的残拱曾把山泉引到补水码头。船队离去后，筏手用四组浮标标出西岸急流里的安全水路。",
   "color": "#2fae6f",
   "accent": "#ffd166",
   "deep": "#123c2c",
@@ -89,7 +90,7 @@ export const META = {
           "icon": "🛶",
           "type": "experience",
           "reward": 30,
-          "desc": "坐筏冲过峡谷河流的急弯、落差与白沫浪头",
+          "desc": "提前划桨对抗弯道侧流，四组浮标至少穿过三组",
           "x": -11, "z": -32, "radius": 3.2,
           "controls": "steerSpeedAct",
           "landmark": "西岸上游码头"
@@ -134,13 +135,13 @@ export const META = {
         {
           "key": "emerald_rappel", "name": "飞瀑绳降", "icon": "🧗",
           "type": "experience", "reward": 35,
-          "desc": "从北崖放绳，控制下降速度，蹬离瀑壁落入水雾",
-          "x": 5, "z": -60, "radius": 3.2, "controls": "verticalAct", "landmark": "北崖瀑顶"
+          "desc": "中段摆回时蹬壁，入水前减速到 2.5 m/s 以内",
+          "x": 5, "z": -60, "radius": 3.2, "controls": "rappel", "landmark": "北崖瀑顶"
         },
         {
           "key": "emerald_paraglide", "name": "林海滑翔伞", "icon": "🪂",
           "type": "experience", "reward": 35,
-          "desc": "从东岭展开伞翼，左右压弯，沿海岸乘风降落",
+          "desc": "从东岭起飞，修正横风，在南岸双旗之间落地",
           "x": 55, "z": -21, "radius": 3.2, "controls": "horizontalAct", "landmark": "东岭风口"
         }
       ]
@@ -158,7 +159,7 @@ export const META = {
           "icon": "🪂",
           "type": "sport",
           "cost": 55,
-          "desc": "沿峡谷滑翔穿越 11 个靶环：A/D 横移，W/S 调整高度，末段 S 刹停"
+          "desc": "至少穿过 4 个靶环，在落地前制动到 63 km/h 以内"
         }
       ]
     }

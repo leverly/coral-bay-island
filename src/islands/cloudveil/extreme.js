@@ -32,7 +32,9 @@ export function createHighlineWorld() {
     dt = Math.min(dt, 0.05);
     commonUpdate(run, dt);
     const steer = clamp(Number(input.steer) || 0, -1, 1);
-    const wind = windAt(run.t);
+    // 山口两端有岩壁挡风，扁带中央暴露在峡谷横风中。
+    const exposure = Math.sin(Math.PI * run.s / LENGTH);
+    const wind = windAt(run.t) * (0.82 + 0.85 * exposure);
     run.wind = wind;
 
     // 倒立摆：重力把重心倒向倾斜一侧，玩家用 A/D 施加恢复力矩
@@ -42,7 +44,7 @@ export function createHighlineWorld() {
     run.tilt += run.tiltVel * dt;
 
     // 轻微前倾/后仰影响行进速度：玩家压得越稳走得越快
-    const speedTarget = 2.0 - Math.abs(steer) * 0.55 + clamp(-run.tilt * 1.2, -0.8, 0.6);
+    const speedTarget = 2.22 - Math.abs(steer) * 0.55 - Math.abs(run.tilt) * 1.5;
     run.v += (Math.max(0.5, speedTarget) - run.v) * Math.min(1, dt * 3);
     run.s += run.v * dt;
     run.maxS = Math.max(run.maxS, run.s);

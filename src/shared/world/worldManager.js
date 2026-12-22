@@ -1,5 +1,4 @@
 import { createIslandModule } from './islandModule.js';
-import { createTunnelScenery, createStationGate, coralStationSpot, islandStationSpot } from '../../tunnel/scenery.js';
 import { ISLAND_ORIGIN } from './origins.js';
 import { createMarker } from './interactables.js';
 import { createServiceFacilities } from './facilities.js';
@@ -12,49 +11,17 @@ const heightFns = {
   neon: (x, z) => islandHeightAt('neon', x, z),
 };
 
-/* ================================================================== */
-/*  五岛世界的运行时管理：                                                    */
-/*   - 珊瑚湾沿用主场景；四座新岛在启动时一次性全部构建并挂到各自原点        */
-/*   - 非当前岛屿只切换可见性，不再在跳岛时临时构建                          */
-/*   - 每条海底隧道站独立在五岛岸边                                          */
-/* ================================================================== */
-
+// 珊瑚湾沿用主场景，主题岛首次进入时构建，之后复用。
 const nextFrame = () => new Promise((resolve) => {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
   else setTimeout(resolve, 0);
 });
 
-export function createWorldManager(scene, { builders, onTravelRequest, onFacilityAction, onRegisterLights } = {}) {
-  const requestTravel = typeof onTravelRequest === 'function' ? onTravelRequest : () => {};
+export function createWorldManager(scene, { builders, onFacilityAction, onRegisterLights } = {}) {
   const requestFacilityAction = typeof onFacilityAction === 'function' ? onFacilityAction : () => {};
   const islands = {};
-  const stations = {};
-  const tunnelScenery = createTunnelScenery();
-  scene.add(tunnelScenery.group);
-
-  // 珊瑚湾海底隧道站（入口拱门外西侧沙滩）
-  {
-    const s = coralStationSpot(0.05);
-    const gate = createStationGate('coral', s.x, s.y, s.z, '#ffb347');
-    gate.group.rotation.y = -0.4;
-    scene.add(gate.group);
-    stations.coral = { ...gate, x: s.x, y: s.y, z: s.z, marker: createStationMarker('coral', s.x, s.y, s.z, '#ffb347') };
-    scene.add(stations.coral.marker.group);
-  }
-
-  // 四座新岛管理器（启动时由 buildAll 一次性全部构建）
   for (const id of Object.keys(builders)) {
     islands[id] = createIslandModule(id, builders[id]);
-  }
-
-  function createStationMarker(islandId, x, y, z, color) {
-    const m = createMarker({
-      key: `tunnel-${islandId}`, x, z, y, height: 2.9, radius: 4.3, signScale: 1.05,
-      bg: '#0c2540', fg: '#d8f8ff', ring: color, icon: '🚇',
-      title: '海底隧道', sub: '按 E 打开星图 · 跳岛',
-    });
-    m.stationIsland = islandId;
-    return m;
   }
 
   function ensureIsland(id) {
@@ -83,25 +50,6 @@ export function createWorldManager(scene, { builders, onTravelRequest, onFacilit
       }
       onRegisterLights?.(facilities.group);
       scene.add(mod.root);
-      // 海底隧道站
-      const spot = islandStationSpot(id, data);
-      const gate = createStationGate(id, spot.localX, spot.y, spot.localZ, data.env?.accent || '#36d8f0');
-      mod.root.add(gate.group);
-      const marker = createStationMarker(id, spot.localX, spot.y, spot.localZ, '#7ff4ff');
-      marker.localStation = true;
-      marker.onUse = () => requestTravel(id);
-      marker.action = 'tunnel';
-      mod.root.add(marker.group);
-      mod.inter.add(marker);
-      mod.markers.push(marker);
-      stations[id] = { ...gate, x: spot.x, y: spot.y, z: spot.z, localX: spot.localX, localZ: spot.localZ, marker };
-      mod.data._gate = gate;
-      // 隧道站碰撞体并入岛屿障碍列表（局部坐标）
-      const gateCols = [
-        { t: 'c', x: spot.localX, z: spot.localZ, r: 3.35 },
-      ];
-      mod.data.colliders = [...(mod.data.colliders || []), ...gateCols];
-      mod.data._stationLocal = { x: spot.localX, z: spot.localZ, y: spot.y };
     }
     return mod;
   }
@@ -119,23 +67,11 @@ export function createWorldManager(scene, { builders, onTravelRequest, onFacilit
 
   return {
     islands,
-    stations,
-    tunnelScenery,
     ensureIsland,
     buildAll,
     getIsland(id) { return islands[id] || null; },
     isBuilt(id) { return id === 'coral' || !!islands[id]?.built; },
     update(t, dt, activeIsland, playerPos) {
-      // 主题岛的圆牌由各岛统一更新，潜航场景仅在隧道内更新。
-      const station = stations[activeIsland];
-      station?.update?.(t);
-      if (activeIsland === 'coral' && station?.marker) {
-        station.marker.group.visible = !!playerPos;
-        if (playerPos) {
-          station.marker.trackPlayer(playerPos.x, playerPos.z, dt);
-          station.marker.update(t);
-        }
-      }
       if (activeIsland && activeIsland !== 'coral') {
         const mod = islands[activeIsland];
         if (mod?.built) {
@@ -151,7 +87,6 @@ export function createWorldManager(scene, { builders, onTravelRequest, onFacilit
     disposeIsland(id) {
       if (islands[id]?.built) {
         islands[id].dispose();
-        delete stations[id];
       }
     },
   };

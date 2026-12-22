@@ -20,7 +20,7 @@ function build() {
   try {
     const data = buildEmerald();
     const facilities = createServiceFacilities({ islandId: 'emerald', parent: data.root, heightAt: height });
-    data.colliders.push(...facilities.colliders, { t: 'c', ...data.station, r: 3.35 });
+    data.colliders.push(...facilities.colliders);
     return data;
   } finally {
     delete globalThis.document;

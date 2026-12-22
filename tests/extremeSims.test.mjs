@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { EXTREME_WORLDS } from '../src/extreme/sims.js';
 import { ISLANDS, ISLAND_BY_ID, PROJECT_BY_KEY, SPORT_BY_KEY, islandProgress } from '../src/shared/world/registry.js';
-import { TUNNEL_ROUTES, getTunnelRoute, tunnelPose } from '../src/tunnel/routes.js';
 import { islandHeightAt, islandRadiusAt, islandRadialT } from '../src/shared/world/fields.js';
 import { EXTREME_COSTS, projectCost, RIDE_COSTS } from '../src/shared/game/economy.js';
 import { RAIN_FOREST_SPECIES } from '../src/islands/emerald/rainforestLife.js';
@@ -42,19 +41,6 @@ import { RAIN_FOREST_SPECIES } from '../src/islands/emerald/rainforestLife.js';
   assert.equal(totalProjects, Object.keys(PROJECT_BY_KEY).length + 6);
   assert.equal(islandProgress('neon', G0).total, 8);
   assert.equal(islandProgress('coral', G0).total, 6);
-}
-
-// 2) 海底隧道：10 条双向直达航线
-{
-  const keys = Object.keys(TUNNEL_ROUTES);
-  assert.equal(keys.length, 10, '5 座岛两两直达应有 10 条航线');
-  const r = getTunnelRoute('coral', 'neon');
-  assert.ok(r && r.distanceM > 0 && r.depthM > 0);
-  assert.equal(getTunnelRoute('coral', 'coral'), null);
-  assert.equal(getTunnelRoute('coral', 'neon').distanceM, getTunnelRoute('neon', 'coral').distanceM);
-  const p0 = tunnelPose(0), pm = tunnelPose(0.5, 24), p1 = tunnelPose(1);
-  assert.ok(p0.y === 0 && p1.y === 0 && pm.y < -20, '隧道应下潜再上浮');
-  assert.ok(pm.depth > 20);
 }
 
 // 3) 四岛地形场：各岛有独立的陆地/海岸半径
@@ -120,6 +106,9 @@ import { RAIN_FOREST_SPECIES } from '../src/islands/emerald/rainforestLife.js';
   while (r2.phase === 'flying' && g2++ < 5000) w.step(r2, 1 / 60, { steer: 0, brake: 0 });
   assert.equal(r2.result.success, false, '不制动应因落地过快失败');
   assert.equal(r2.result.reason, 'landing-too-fast');
+  const slow = w.createRun();
+  for (let i = 0; i < 2400 && !slow.result; i++) w.step(slow, 1 / 30, { brake: 1 });
+  assert.equal(slow.result.reason, 'missed-rings');
 }
 
 // 5) 云峡走钢丝：反倾稳重心可走到终点；不操作会失衡坠落
@@ -170,6 +159,10 @@ import { RAIN_FOREST_SPECIES } from '../src/islands/emerald/rainforestLife.js';
   while (r2.phase === 'flying' && g2++ < 8000) w.step(r2, 1 / 60, { steer: 1, lift: 1, boost: true });
   assert.equal(r2.phase, 'finished');
   assert.ok(r2.result.ringsHit < 4, '乱飞不应拿到大量环');
+  const idle = w.createRun();
+  for (let i = 0; i < 1800 && !idle.result; i++) w.step(idle, 1 / 30);
+  assert.equal(idle.result.success, false);
+  assert.equal(idle.result.reason, 'missed-rings');
 }
 
 // 7) 磁浮环道：稳健走线完赛两圈；持续冲刺会过热锁
@@ -187,6 +180,11 @@ import { RAIN_FOREST_SPECIES } from '../src/islands/emerald/rainforestLife.js';
   assert.equal(r.result.success, true);
   assert.equal(r.result.laps, 2, '应完成 2 圈');
   assert.ok(r.result.time > 0 && r.result.bestLap > 0);
+  assert.ok(r.result.padsHit >= 3);
+  const idle = w.createRun();
+  for (let i = 0; i < 2700 && !idle.result; i++) w.step(idle, 1 / 30);
+  assert.equal(idle.result.success, false);
+  assert.ok(idle.result.padsHit < 3);
   // 持续冲刺 → 过热
   const r2 = w.createRun();
   let oversaw = false;

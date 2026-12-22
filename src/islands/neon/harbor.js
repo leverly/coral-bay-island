@@ -142,7 +142,7 @@ function freight(dock, fixed, { steel, trim, paint, gold, blue }) {
     cables.scale.y = 3.57 - y - 0.18;
   }
   function reset() {
-    cart.position.x = 0;
+    cart.position.x = head.position.x = cables.rotation.z = 0;
     cargo.position.set(-limit, 1.07, z);
     lock.color.set(amber);
     lift(3.12);
@@ -150,15 +150,25 @@ function freight(dock, fixed, { steel, trim, paint, gold, blue }) {
   reset();
   return () => {
     const hint = '向左移到黄箱上方，灯变绿后互动抓取';
-    let carrying = false, start = null, aligned = false;
+    let carrying = false, start = null, aligned = false, velocity = 0, sway = 0, swing = 0;
     return {
       hint,
       update({ dt, t, left, right, action, eye, target, cue, hint: show }) {
         if (start === null) {
-          const x = cart.position.x = clamp(cart.position.x + (right - left) * dt * 1.48, -limit, limit);
-          if (carrying) cargo.position.x = x;
+          // Accelerating the trolley excites the suspended load. The cable,
+          // lifting head and box must describe the same swing.
+          const prev = velocity;
+          velocity = THREE.MathUtils.damp(prev, (right-left)*(carrying?1.42:1.62), 6, dt);
+          const x = cart.position.x = clamp(cart.position.x + velocity*dt, -limit, limit);
+          if (Math.abs(x) >= limit) velocity=0;
+          swing += (-21*sway - 4.1*swing)*dt - .76*(velocity-prev);
+          sway = clamp(sway + swing*dt,-.36,.36);
+          head.position.x = sway;
+          cables.rotation.z = Math.atan2(sway,.27);
+          cables.scale.y = Math.hypot(.27,sway);
+          if (carrying) cargo.position.x = x+sway;
           const dest = carrying ? limit : -limit;
-          const ready = Math.abs(dest - x) < 0.21;
+          const ready = Math.abs(dest-x-sway)<.16 && Math.abs(velocity+swing)<.39 && Math.abs(sway)<.108;
           if (ready !== aligned) {
             aligned = ready;
             lock.color.set(ready ? green : amber);
@@ -169,6 +179,7 @@ function freight(dock, fixed, { steel, trim, paint, gold, blue }) {
           if (action && ready) {
             start = t;
             cart.position.x = dest;
+            velocity = swing = sway = head.position.x = cables.rotation.z = 0;
             if (carrying) cargo.position.x = dest;
             cue('servo');
             show?.(carrying ? '正在卸货' : '吊具已锁定，正在起吊');
@@ -251,16 +262,18 @@ function sounding(dock, fixed, mat, updatables) {
   reset();
   return () => {
     const hint = '向下潜入礁群，靠近金色信标后互动扫描';
-    let start = null, ready = false, scanned = false, landed = null;
+    let start = null, ready = false, scanned = false, landed = null, rate=0;
     return {
       hint,
       update({ dt, t, down, up, action, eye, target, cue, hint: show }) {
         if (start === null || (scanned && landed === null)) {
-          move(clamp(rov.position.y + (up - down) * dt * 1.1, yBottom, yTop));
+          rate = THREE.MathUtils.damp(rate, (up-down)*1.28 + .12, 3.4, dt);
+          move(clamp(rov.position.y + rate*dt, yBottom, yTop));
+          if (rov.position.y === yBottom || rov.position.y === yTop) rate=0;
         }
         const y = rov.position.y;
         if (start === null) {
-          if (ready !== (y <= yBottom + 0.23)) {
+          if (ready !== (y <= yBottom + .23 && Math.abs(rate)<.36)) {
             ready = !ready;
             show?.(ready ? '已进入声呐范围，互动扫描' : hint);
             if (ready) cue('sonar');

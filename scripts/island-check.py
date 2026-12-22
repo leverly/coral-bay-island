@@ -1,10 +1,13 @@
-"""Run against a local Vite preview: python3 scripts/island-check.py URL /tmp/island-shots [island ...]."""
+"""Run against a local Vite preview: python3 scripts/island-check.py URL /tmp/island-shots [--logic] [island ...]."""
 from pathlib import Path
 import json
 import sys
 from playwright.sync_api import sync_playwright
 
 url, dest, *islands = sys.argv[1:]
+logic = '--logic' in islands
+if logic:
+    islands.remove('--logic')
 out = Path(dest)
 out.mkdir(parents=True, exist_ok=True)
 errors = []
@@ -34,7 +37,7 @@ setup = """trips => {
   const spots = {};
   // Flood-fill the player's walkable surface from spawn, not isolated spots inside walls.
   const q = [[0,0]], visited = new Set([0]);
-  const todo = new Set([...keys,'tunnel-'+id]);
+  const todo = new Set(keys);
   for (let i=0; i<q.length && todo.size; i++) {
     const [ix,iz] = q[i], x = spawn.x + ix*0.35, z = spawn.z + iz*0.35;
     const here = inter.update({x:x-origin.x,z:z-origin.z});
@@ -67,13 +70,22 @@ setup = """trips => {
     if (offset.length()>125) throw Error('camera off island '+offset.toArray());
     // Capture an action frame, not just the static starting pose.
     const moment = {emerald_spring: 42, emerald_canopy: 147, emerald_crater: 65,
-      cloudveil_lantern: 64, cloudveil_tea: 56, cloudveil_bell: 48,
+      cloudveil_lantern: 64, cloudveil_bell: 48,
       neon_tower: 154, dream_crystal: 24, neon_starport: 24};
     if (trips[name]) {
       const prev=G.points;
       press('KeyR'); advance(25);
       if(p.getMode()!=='walk' || G.points!==prev || G.world.projects[name]) throw Error('cancel failed '+name);
       press('KeyE'); advance(28);
+      if (['emerald_rafting','emerald_rappel','emerald_paraglide','cloudveil_tea','cloudveil_skiff',
+           'dream_whale','dream_balloon'].includes(name)) {
+        press('KeyE');
+        for (let i = 0; i < 40 && p.getMode() === 'experience'; i++) advance(30);
+        if (p.getMode() !== 'walk' || G.points !== prev || G.world.projects[name])
+          throw Error('unearned reward or failed return '+name);
+        if (!document.querySelector('.ride-gauge').hidden) throw Error('stale gauge '+name);
+        advance(24); press('KeyE'); advance(28);
+      }
       play(trips[name].start);
     }
     if (moment[name]) { press('KeyE'); advance(moment[name]); }
@@ -106,7 +118,8 @@ finish = """name => {
         yaw=y;pitch=x; advance(24);
       }
     } else if (name==='neon_holo') {
-      for(let i=0;i<60 && p.getMode()==='experience';i++){ press('KeyE'); advance(6); }
+      advance(7);
+      for(let i=0;i<3;i++){ press('KeyE'); advance(72); }
     } else {
       for(let i=0;i<(['neon_starport','dream_crystal'].includes(name)?3:1);i++){press('KeyE');advance(27);}
     }
@@ -144,6 +157,7 @@ finish = """name => {
       const r=p.extremeRides[name];
       for(let i=0;i<90 && !r.state.finishedShown;i++) advance(30);
       if(!r.state.finishedShown || G.world.records[name]?.runs!==round) throw Error('result '+round+' '+name);
+      if (G.world.projects[name]) throw Error('unearned extreme reward '+name);
       document.querySelector(round===1?'[data-retry]':'[data-exit]').click();
     }
   }
@@ -151,6 +165,34 @@ finish = """name => {
   if(p.getMode()!=='walk' || !p.visitor.canStand(p.visitor.visitor.pos.x,p.visitor.visitor.pos.z)) throw Error('unsafe return '+name);
   return G.points;
 }"""
+def check_direct_trip(page, source):
+    # Start with the map open. Visit an unloaded island and then return to the cached one.
+    ids = page.evaluate('__park.ISLANDS.map(i => i.id)')
+    neighbor = ids[(ids.index(source) + 1) % len(ids)]
+    for dest in (neighbor, source):
+        page.click(f'.starmap [data-isle="{dest}"]')
+        page.click('.starmap [data-go]')
+        page.wait_for_function("__park.getMode() !== 'loading'", timeout=60000)
+        assert page.evaluate('__park.getMode()') == 'opening', 'unexpected transit mode '+dest
+        assert page.evaluate('__park.getCurrentIsland()') == dest
+        page.keyboard.press('Enter')
+        page.wait_for_function("__park.getMode() === 'walk'")
+        page.evaluate("""dest => {
+          const p = __park, v = p.visitor, pos = v.visitor.pos;
+          const w = p.game.G.world;
+          if (w.current !== dest || !w.visited[dest]) throw Error('visit missing '+dest);
+          if (!v.canStand(pos.x, pos.z)) throw Error('unsafe arrival '+dest);
+          for (const [id, mod] of Object.entries(p.worldManager.islands)) {
+            if (mod.built && mod.root.visible !== (id === dest)) throw Error('visibility '+id);
+          }
+          if (p.world.sky.mesh.visible !== (dest === 'coral')) throw Error('wrong sky '+dest);
+        }""", dest)
+        page.click('.points-chip__map')
+        page.wait_for_selector('.starmap.is-open')
+        assert '引潮航路 1/5' in page.locator('.starmap__voyage').inner_text(), 'lost progress '+dest
+    print('Direct trip', source, neighbor, source, flush=True)
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(args=['--enable-webgl', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
     for island in islands or ['emerald', 'cloudveil', 'dream', 'neon', 'coral']:
@@ -160,6 +202,8 @@ with sync_playwright() as pw:
         try:
             page.goto(url)
             page.wait_for_function('window.__PARK_READY__', timeout=60000)
+            if logic:
+                page.evaluate('() => { __park.post.render = () => {}; __park.adaptive.enabled = false; }')
             page.click(f'[data-isle={island}]')
             page.wait_for_function("__park.getMode()==='opening'", timeout=60000)
             page.keyboard.press('Enter')
@@ -169,32 +213,39 @@ with sync_playwright() as pw:
               return p.scene.getObjectByName(name)?.material.normalMap?.name === 'sand-nr'
                 && p.world.sky.uniforms.uCloudMix.value === 1;
             }''')
-            page.wait_for_timeout(500)
-            page.screenshot(path=out / f'{island}.jpg')
-            perf = page.evaluate('''async()=>{
-              const p=__park, info=p.renderer.info, ts=[];
-              const tick=()=>new Promise(resolve=>requestAnimationFrame(resolve));
-              for (let i=0;i<9;i++) ts.push(await tick());
-              info.autoReset=false; info.reset(); await tick(); info.autoReset=true;
-              const scanned = new Set();
-              p.scene.traverseVisible(o => {
-                if (o.material?.normalMap?.name?.endsWith('-nr')) scanned.add(o.material.normalMap.name);
-              });
-              return {scanned:[...scanned], frameMs: Math.round((ts[8]-ts[0])/8), calls:info.render.calls,
-                triangles:info.render.triangles, dpr:p.renderer.getPixelRatio()};
-            }''')
+            perf = {}
+            if not logic:
+                page.wait_for_timeout(500)
+                page.screenshot(path=out / f'{island}.jpg')
+                perf = page.evaluate('''async()=>{
+                  const p=__park, info=p.renderer.info, ts=[];
+                  const tick=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+                  for (let i=0;i<9;i++) ts.push(await tick());
+                  info.autoReset=false; info.reset(); await tick(); info.autoReset=true;
+                  const scanned = new Set();
+                  p.scene.traverseVisible(o => {
+                    if (o.material?.normalMap?.name?.endsWith('-nr')) scanned.add(o.material.normalMap.name);
+                  });
+                  return {scanned:[...scanned], frameMs: Math.round((ts[8]-ts[0])/8), calls:info.render.calls,
+                    triangles:info.render.triangles, dpr:p.renderer.getPixelRatio()};
+                }''')
             info = page.evaluate(setup, trips)
             print(island, info, perf, flush=True)
             if info['unreachable']:
                 errors.append(str(info['unreachable']))
-            if island != 'coral':
-                page.keyboard.press('m')
-                page.wait_for_selector('.starmap.is-open')
-                if page.locator('.starmap__place').count() != len(info['keys']):
-                    errors.append('guide does not list all projects on '+island)
-                page.keyboard.press('m')
+            page.keyboard.press('m')
+            page.wait_for_selector('.starmap.is-open')
+            if page.locator('.starmap__place').count() != len(info['keys']):
+                errors.append('guide does not list all projects on '+island)
+            assert '引潮航路 0/5' in page.locator('.starmap__voyage').inner_text()
+            page.keyboard.press('m')
             for name in info['keys']:
                 try:
+                    if logic:
+                        # No unscripted animation ticks between timed inputs.
+                        replay = 'name => [check.enter(name), (' + finish + ')(name)]'
+                        print(name, *page.evaluate(replay, name), flush=True)
+                        continue
                     pose = page.evaluate('name=>check.enter(name)', name)
                     page.wait_for_timeout(200)
                     page.screenshot(path=out / f'{name}.jpg')
@@ -203,6 +254,11 @@ with sync_playwright() as pw:
                     errors.append(str(e))
                     print(name, str(e)[:500], flush=True)
                     page.keyboard.press('r')
+            page.keyboard.press('m')
+            page.wait_for_selector('.starmap.is-open')
+            assert '引潮航路 1/5' in page.locator('.starmap__voyage').inner_text(), 'voyage mark '+island
+            if logic:
+                check_direct_trip(page, island)
         except Exception as e:
             errors.append(str(e))
         finally:

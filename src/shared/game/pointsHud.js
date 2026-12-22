@@ -23,9 +23,13 @@ const CSS = `
 @keyframes points-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(5px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
 @media(max-width:820px){.points-chip{top:10px;right:10px;padding:7px 12px 7px 10px}.points-chip b{font-size:16px}}
 .points-chip__map{display:none}
+body.mode-walk:not(.starmap-open) .points-chip.is-show .points-chip__map{
+  display:grid;place-items:center;pointer-events:auto;cursor:pointer;
+  width:36px;height:30px;margin:-6px -10px -6px 0;border:0;border-left:1px solid #ffda844d;
+  color:inherit;background:none;touch-action:manipulation}
+body.mode-walk .points-chip.is-show .points-chip__map:hover{color:#fff}
 @media(pointer:coarse){
-  body.mode-walk:not(.starmap-open) .points-chip.is-show .points-chip__map{display:grid;place-items:center;pointer-events:auto;
-    width:44px;height:44px;margin:-6px -10px -6px 0;border:0;border-left:1px solid #ffda844d;color:inherit;background:none;touch-action:manipulation}
+  body.mode-walk:not(.starmap-open) .points-chip.is-show .points-chip__map{width:44px;height:44px}
 }
 `;
 
@@ -43,7 +47,7 @@ export function createPointsHud(onMap) {
     <b data-points>0</b>
     <span>点</span>
     <span class="points-chip__ticket" title="已购票">🎫</span>
-    <button type="button" class="points-chip__map" aria-label="打开星图和本岛导览">
+    <button type="button" class="points-chip__map" aria-label="打开星图和本岛导览" title="星图与切换海岛（M）">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
         <circle cx="12" cy="12" r="10"/><path d="M16.6 7.4 14 14l-6.6 2.6L10 10Z"/><path d="m10 10 4 4"/>
       </svg>

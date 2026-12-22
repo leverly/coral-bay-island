@@ -229,9 +229,17 @@ export function makeBalloon(root, updatables, launch, castle) {
     let velocity = 0,
       auto = 0,
       orbit = null,
+      heatInput = 0, scans = 0, nextBand = 0, countdown = 4,
       nextSound = 0;
     return {
-      hint: '上推或互动升空，到达巡航高度后自动绕城一周',
+      hint: '加热升空 · 绕城时依次进入高、低、高三层风带',
+      get result() {
+        return { success: scans===3, message:'风带 '+scans+'/3'+(scans<3?' · 三层都要进入，留意升降惯性':' · 绕城观测完成') };
+      },
+      get gauge() {
+        const goal = nextBand===1 ? '↓ 21 m 以下' : '↑ 24 m 以上';
+        return '升高 '+lift.toFixed(1)+' m   ·   '+(orbit===null?'巡航起点 19 m':nextBand===3?'返航':goal+'   ·   '+countdown.toFixed(1)+' s');
+      },
       update({ dt, t, up, down, action, eye, target, cue, hint }) {
         if (action) auto = auto > 0 || lift > 19 ? -1 : 1;
         if (up || down) auto = 0;
@@ -240,20 +248,32 @@ export function makeBalloon(root, updatables, launch, castle) {
           cue(drive > 0 ? 'fire' : 'air');
           nextSound = t + 2.4;
         }
-        velocity = damp(velocity, drive * 3.5, 2.2, dt);
+        heatInput = damp(heatInput,drive,drive>0?2.15:2.9,dt);
+        velocity = damp(velocity, heatInput*3.85, 2.3, dt);
         lift = clamp(lift + velocity * dt, orbit === null ? 0 : 19, 26);
         if (lift >= 19 && orbit === null) {
           orbit = t;
           cue('bell');
-          hint('绕城巡航 · 上下调节观景高度');
+          hint('第一层 · 升到 24 米以上，三层都要命中');
         }
-        if (orbit !== null) turn = Math.PI * 2 * smoothstep(t - orbit, 0, 19);
+        if (orbit !== null) {
+          const elapsed=t-orbit;
+          countdown=Math.max(0,4+nextBand*6-elapsed);
+          turn = Math.PI * 2 * smoothstep(elapsed, 0, 19);
+          if (nextBand<3 && elapsed>=4+nextBand*6) {
+            const hit = nextBand===1 ? lift<=21 : lift>=24;
+            if (hit) scans++;
+            cue(hit?'chime':'air');
+            nextBand++;
+            hint((hit?'命中':'错过')+' · '+scans+'/3'+['',' · 降至 21 米以下',' · 升至 24 米以上',' · 返航'][nextBand]);
+          }
+        }
         pose();
         if (lift === 0 || lift === 26) {
           velocity = 0;
           if (auto * drive > 0) auto = 0;
         }
-        heat = Math.max(0, velocity / 3.5);
+        heat = Math.max(0, heatInput);
 
         eye.set(0, -4.68, -0.69).applyQuaternion(balloon.quaternion).add(balloon.position);
         target.copy(castle);

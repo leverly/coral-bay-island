@@ -1,3 +1,4 @@
+import { buildBay } from './world/bay.js';
 import { createTerrain } from './terrain.js';
 import { createSky } from './world/sky.js';
 import { createWater } from './world/water.js';
@@ -29,6 +30,7 @@ export function buildWorld(scene) {
 
   const water = createWater();
   add(water.mesh);
+  add(buildBay(updatables));
 
   return {
     coralObjects,

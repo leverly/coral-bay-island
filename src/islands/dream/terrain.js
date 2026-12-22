@@ -3,7 +3,6 @@ import { smoothstep } from '../../shared/core/rng.js';
 export const SPAWN = { x: -8, z: 33, yaw: -0.18, pitch: 0.32 };
 export const CASTLE = { x: 0, z: -9, r: 10.8, y: 15 };
 export const LAKE = { x: 0, z: 0, r: 25, y: 2.38 };
-export const STATION = { x: 0, z: 67, yaw: Math.PI };
 export const TREE = { x: 39, z: -17 };
 
 export function radius(a) {

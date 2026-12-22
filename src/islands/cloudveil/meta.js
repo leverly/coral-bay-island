@@ -7,8 +7,9 @@ export const META = {
   "name": "云阙古洲",
   "en": "CLOUDVEIL HERITAGE",
   "theme": "人文古迹",
-  "tagline": "一河两市，三桥通山。摇橹穿灯影，登阁听云钟",
-  "description": "沿灯河摇橹穿过三座石拱桥，在西园叠石印花，到东岭试箭，或登上北山的观星台。",
+  "voyage": "cloudveil_skiff",
+  "tagline": "摇橹穿过暮色里的三座桥，拾莲灯，登阁听钟。",
+  "description": "灯河东口的两座望楼曾为船队报潮。每逢暮钟响起，两市人家就把写着归期的莲灯放进水里。",
   "color": "#d9824b",
   "accent": "#e9c46a",
   "deep": "#3a2a2a",
@@ -83,11 +84,12 @@ export const META = {
       "projects": [
         {
           "key": "cloudveil_tea",
+          "controls": "tea", "x": 50, "z": -5, "landmark": "东岭茶亭",
           "name": "云雾品茶",
           "icon": "🍵",
           "type": "experience",
           "reward": 20,
-          "desc": "在茶亭品尝新采山茶"
+          "desc": "观察水位，提前收壶，斟到七分满"
         }
       ]
     },
@@ -121,7 +123,7 @@ export const META = {
           "icon": "🌉",
           "type": "sport",
           "cost": 45,
-          "desc": "64 m 高空走钢丝：轻推 A/D 修正重心，更宽容地抵抗山谷横风"
+          "desc": "走过 64 米高空扁带，峡谷中央注意横风，轻推修正重心"
         }
       ]
     },
@@ -200,7 +202,7 @@ export const META = {
       "name": "灯河西埠",
       "short": "灯河",
       "icon": "🛶",
-      "hint": "摇乌篷船过三座拱桥，沿途拾取四盏莲灯",
+      "hint": "摇橹穿过三座拱桥，沿途至少拾取三盏莲灯",
       "projects": [
         {
           "key": "cloudveil_skiff",
@@ -208,7 +210,7 @@ export const META = {
           "icon": "🛶",
           "type": "experience",
           "reward": 35,
-          "desc": "摇乌篷船过三座拱桥，沿途拾取四盏莲灯",
+          "desc": "摇橹穿过三座拱桥，沿途至少拾取三盏莲灯",
           "x": -51,
           "z": 33.5,
           "radius": 2.75,

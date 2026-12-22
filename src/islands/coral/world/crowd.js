@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { visitorModel, HIP, SHOULDER } from '../../../shared/island-kit/visitorModel.js';
 import { TAU } from '../../../config.js';
 import { heightAt, radialT } from '../terrain.js';
 import { LAYOUT } from '../layout.js';
@@ -97,96 +97,7 @@ export function createCrowd({ zone = null } = {}) {
 
   const people = [];
 
-  // 顶点色工具
-  const _col = new THREE.Color();
-  function tint(geo, color) {
-    _col.set(color);
-    const n = geo.attributes.position.count;
-    const arr = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { arr[i * 3] = _col.r; arr[i * 3 + 1] = _col.g; arr[i * 3 + 2] = _col.b; }
-    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-    return geo;
-  }
-
-  /* ---------------- 共享几何：身体（顶点色）+ 手臂 ---------------- */
-  // 圆润的分段身体：圆肩躯干、圆润脑袋、头发/帽檐、背包或草帽，比单圆柱更接近卡通人物
-  const torsoGeo = new THREE.CapsuleGeometry(0.17, 0.28, 4, 10);      // 圆肩躯干（中心 y≈0）
-  const hipGeo = new THREE.SphereGeometry(0.17, 10, 8);               // 腰胯
-  const legGeo = new THREE.CapsuleGeometry(0.068, 0.2, 3, 7);         // 大腿+小腿
-  const footGeo = new THREE.SphereGeometry(0.075, 8, 6);              // 鞋
-  const headGeo = new THREE.SphereGeometry(0.16, 14, 11);             // 脑袋
-  const hairGeo = new THREE.SphereGeometry(0.168, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.58); // 头发盖
-  const eyeGeo = new THREE.SphereGeometry(0.024, 6, 5);
-  const noseGeo = new THREE.SphereGeometry(0.026, 6, 5);
-  const hatBrimGeo = new THREE.CylinderGeometry(0.27, 0.3, 0.035, 14); // 草帽宽檐
-  const hatCrownGeo = new THREE.CylinderGeometry(0.13, 0.165, 0.13, 12); // 帽冠
-  const capGeo = new THREE.SphereGeometry(0.172, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5); // 棒球帽
-  const visorGeo = new THREE.CylinderGeometry(0.13, 0.15, 0.03, 10, 1, false, 0, Math.PI); // 帽檐
-  const armGeo = new THREE.CapsuleGeometry(0.055, 0.2, 3, 8);
-  const handGeo = new THREE.SphereGeometry(0.052, 8, 6);
-  const bagGeo = new THREE.BoxGeometry(0.19, 0.22, 0.09);             // 小背包
-
-  // 10 个外观变体（衣服颜色 × 肤色 × 下装 × 帽子/发型），每个变体一套烘焙好顶点色的身体几何
-  const VARIANT_COUNT = 10;
-  const hairColors = ['#3a2a20', '#5b3b24', '#1f1a17', '#7a4b2a', '#d9a441', '#2e2a2a'];
-  function buildBodyGeo(v) {
-    const shirt = shirtColors[v % shirtColors.length];
-    const skin = skinColors[v % skinColors.length];
-    const pants = pantsColors[v % pantsColors.length];
-    const hatCol = hatColors[v % hatColors.length];
-    const hairCol = hairColors[v % hairColors.length];
-    const style = v % 5; // 0 草帽 1 棒球帽 2 长发 3 短发 4 草帽+背包
-    const parts = [];
-    // 腰胯 + 圆肩躯干（双腿拆成独立实例，行走时随步态摆动）
-    parts.push(tint(hipGeo.clone().scale(1, 0.68, 0.9).translate(0, 0.46, 0), shirt));
-    parts.push(tint(torsoGeo.clone().translate(0, 0.62, 0), shirt));
-    // 脖子 + 头
-    const neck = new THREE.CylinderGeometry(0.06, 0.07, 0.07, 8);
-    parts.push(tint(neck.translate(0, 0.85, 0), skin));
-    parts.push(tint(headGeo.clone().translate(0, 0.99, 0), skin));
-    for (const sx of [-0.055, 0.055]) parts.push(tint(eyeGeo.clone().translate(sx, 1.0, 0.142), '#2b2f3a'));
-    parts.push(tint(noseGeo.clone().translate(0, 0.972, 0.162), skin));
-    // 发型 / 帽子
-    if (style === 0 || style === 4) {
-      // 草帽
-      parts.push(tint(hatBrimGeo.clone().translate(0, 1.11, 0), hatCol));
-      parts.push(tint(hatCrownGeo.clone().translate(0, 1.17, 0), hatCol));
-    } else if (style === 1) {
-      // 棒球帽
-      parts.push(tint(capGeo.clone().translate(0, 1.02, 0), hatCol));
-      parts.push(tint(visorGeo.clone().rotateX(-0.12).translate(0, 1.08, 0.13), hatCol));
-      parts.push(tint(hairGeo.clone().scale(0.96, 0.5, 0.97).rotateX(Math.PI * 0.82).translate(0, 1.0, -0.01), hairCol));
-    } else if (style === 2) {
-      // 长发（盖住后脑）
-      parts.push(tint(hairGeo.clone().translate(0, 1.0, 0), hairCol));
-      const back = new THREE.CapsuleGeometry(0.13, 0.14, 3, 8);
-      parts.push(tint(back.translate(0, 0.92, -0.07), hairCol));
-    } else {
-      // 短发
-      parts.push(tint(hairGeo.clone().scale(1, 0.86, 1).translate(0, 1.0, -0.005), hairCol));
-    }
-    // 背包
-    if (style === 4) {
-      parts.push(tint(bagGeo.clone().translate(0, 0.64, -0.2), hatCol));
-      parts.push(tint(bagGeo.clone().scale(0.86, 0.4, 0.8).translate(0, 0.7, -0.245), '#f7f1e4'));
-    }
-    const geo = mergeGeometries(parts, false);
-    parts.forEach((p) => p.dispose());
-    return geo;
-  }
-
-  // 单腿几何：枢轴在髋关节 (0,0,0)，腿向下垂；相对原合并身体的偏移逐项保持一致
-  function buildLegGeo(v) {
-    const pants = pantsColors[v % pantsColors.length];
-    const parts = [
-      tint(legGeo.clone().translate(0, -0.18, 0), pants),
-      tint(footGeo.clone().translate(0, -0.358, 0.035), '#ffffff'),
-      tint(footGeo.clone().scale(1, 0.45, 1).translate(0, -0.39, 0.035), '#555b66'),
-    ];
-    const geo = mergeGeometries(parts, false);
-    parts.forEach((p) => p.dispose());
-    return geo;
-  }
+  const VARIANT_COUNT = shirtColors.length;
 
   /* ---------------- 创建游客记录 ---------------- */
   // 随机漫步状态：不绑定固定路线，每到一处随机挑下一个目标点，偶尔停下张望
@@ -371,7 +282,6 @@ export function createCrowd({ zone = null } = {}) {
   /* ---------------- 实例化网格：按外观变体分桶 ---------------- */
   const COUNT = people.length;
   const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0 });
-  const armMatBase = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, metalness: 0 });
   const variants = [];
   const center = new THREE.Vector3();
   const variantByIndex = new Array(VARIANT_COUNT).fill(null);
@@ -379,27 +289,19 @@ export function createCrowd({ zone = null } = {}) {
     const members = people.filter((p) => p.variant === v);
     if (!members.length) continue;
     members.forEach((p, k) => { p.bi = k; });
-    const geo = buildBodyGeo(v);
-    const bodyIM = new THREE.InstancedMesh(geo, bodyMat, members.length);
-    bodyIM.castShadow = true;
-    group.add(bodyIM);
-
-    const armMat = armMatBase.clone();
-    armMat.color.set(shirtColors[v % shirtColors.length]);
-    const armIM = new THREE.InstancedMesh(armGeo, armMat, members.length * 2);
-    group.add(armIM);
-    // 手部顶点色材质（与手臂同实例矩阵，仅把手染成肤色）
-    const handMat = new THREE.MeshStandardMaterial({ color: skinColors[v % skinColors.length], roughness: 0.7 });
-    const handIM = new THREE.InstancedMesh(handGeo, handMat, members.length * 2);
-    group.add(handIM);
-    // 双腿独立实例（顶点色裤/鞋），行走时可绕髋关节前后摆动
-    const legMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
-    const legIM = new THREE.InstancedMesh(buildLegGeo(v), legMat, members.length * 2);
-    legIM.castShadow = true;
-    group.add(legIM);
-
-    bodyIM.boundingSphere = armIM.boundingSphere = handIM.boundingSphere = legIM.boundingSphere = new THREE.Sphere();
-    const vrec = { v, bodyIM, armIM, handIM, legIM, members };
+    const model = visitorModel(v % 5, shirtColors[v], skinColors[v % skinColors.length],
+      pantsColors[v % pantsColors.length], hatColors[v % hatColors.length]);
+    const bodyIM = new THREE.InstancedMesh(model.body, bodyMat, members.length);
+    const armIM = new THREE.InstancedMesh(model.arm, bodyMat, members.length * 2);
+    const legIM = new THREE.InstancedMesh(model.leg, bodyMat, members.length * 2);
+    const bounds = new THREE.Sphere();
+    for (const im of [bodyIM, armIM, legIM]) {
+      im.boundingSphere = bounds;
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.castShadow = im.receiveShadow = true;
+      group.add(im);
+    }
+    const vrec = { v, bodyIM, armIM, legIM, members };
     variants.push(vrec);
     variantByIndex[v] = vrec;
   }
@@ -486,7 +388,7 @@ export function createCrowd({ zone = null } = {}) {
     b.active = true;
     b.start = now;
     b.until = now + 2.15;
-    b.baseY = person.groundY + 1.42 * person.scale;
+    b.baseY = person.groundY + 1.86 * person.scale;
     b.material.map = makeBubbleTexture(text);
     b.material.opacity = 0;
     b.material.needsUpdate = true;
@@ -665,39 +567,23 @@ export function createCrowd({ zone = null } = {}) {
   // 实例矩阵拼装用的临时对象
   const _root = new THREE.Object3D();
   const _shoulder = new THREE.Object3D();
-  const _arm = new THREE.Object3D();
+
 
   function composeArm(person, side, outMatrix) {
     // side: -1 左臂, +1 右臂
-    _root.position.set(person.x, person.groundY + 0.06 + person.bounce, person.z);
-    _root.rotation.set(person.tilt, person.yaw, 0, 'YXZ');
-    _root.scale.setScalar(person.scale);
-    _root.updateMatrix();
-
-    _shoulder.position.set(side * 0.205, 0.745, 0);
+    _shoulder.position.set(side * 0.191, SHOULDER, 0);
     // 行走时手臂绕肩前后摆动（与同侧腿反相）+ 原挥手/自然垂臂角度
     const swing = person.armSwing * (side < 0 ? -1 : 1);
     _shoulder.rotation.set(swing, 0, side < 0 ? person.armLz : person.armRz);
     _shoulder.scale.set(1, 1, 1);
     _shoulder.updateMatrix();
 
-    _arm.position.set(0, -0.13, 0);
-    _arm.rotation.set(0, 0, 0);
-    _arm.scale.set(1, 1, 1);
-    _arm.updateMatrix();
-
     outMatrix.multiplyMatrices(_root.matrix, _shoulder.matrix);
-    outMatrix.multiply(_arm.matrix);
   }
 
   function composeLeg(person, side, outMatrix) {
     // side: -1 左腿, +1 右腿；绕髋关节前后摆，抬脚时微屈
-    _root.position.set(person.x, person.groundY + 0.06 + person.bounce, person.z);
-    _root.rotation.set(person.tilt, person.yaw, 0, 'YXZ');
-    _root.scale.setScalar(person.scale);
-    _root.updateMatrix();
-
-    _hip.position.set(side * 0.088, 0.42, 0);
+    _hip.position.set(side * 0.083, HIP, 0);
     const swing = person.legSwing * (side < 0 ? 1 : -1);
     _hip.rotation.set(swing, 0, 0);
     _hip.scale.set(1, 1, 1);
@@ -763,7 +649,7 @@ export function createCrowd({ zone = null } = {}) {
         p.gait += dt * p.moveK * st.walkFreq * (0.82 + 0.28 * (st.speed - 0.72) / 0.44);
       }
       if (!Number.isFinite(p.gait)) p.gait = 0;
-      p.legSwing = Math.sin(p.gait + p.phase) * p.moveK * 0.56;
+      p.legSwing = Math.sin(p.gait + p.phase) * p.moveK * 0.35;
       // 手臂同频反向摆（略小幅度），挥手时由 armRz 抬起
       p.armSwing = Math.sin(p.gait + p.phase) * p.moveK * 0.34;
 
@@ -780,7 +666,7 @@ export function createCrowd({ zone = null } = {}) {
           p.yawTarget = p.baseRot + Math.sin(now * 0.9 + p.phase) * 0.22;
         }
         // 行走时身体随步点轻颠 + 上身微前倾
-        bounce = st ? Math.abs(Math.sin(p.gait + p.phase)) * 0.036 * p.moveK : 0;
+        bounce = HIP * p.scale * (Math.cos(p.legSwing) - 1);
         const tiltTarget = st ? 0.055 * p.moveK : 0;
         p.tilt += (tiltTarget - p.tilt) * Math.min(1, dt * 7);
       }
@@ -797,10 +683,8 @@ export function createCrowd({ zone = null } = {}) {
       // 两条手臂
       composeArm(p, -1, _m4);
       v.armIM.setMatrixAt(p.bi * 2, _m4);
-      v.handIM.setMatrixAt(p.bi * 2, _m4);
       composeArm(p, 1, _m4);
       v.armIM.setMatrixAt(p.bi * 2 + 1, _m4);
-      v.handIM.setMatrixAt(p.bi * 2 + 1, _m4);
 
       // 两条腿（脚步摆动）
       composeLeg(p, -1, _legM4);
@@ -809,14 +693,13 @@ export function createCrowd({ zone = null } = {}) {
       v.legIM.setMatrixAt(p.bi * 2 + 1, _legM4);
     }
     for (const v of variants) {
-      // 四套网格共享这一组游客的保守包围球；走动时重算，避免离屏游客全量绘制。
+      // 三套网格共享这一组游客的保守包围球；走动时重算，避免离屏游客全量绘制。
       const bounds = v.bodyIM.boundingSphere;
       bounds.makeEmpty();
       for (const p of v.members) bounds.expandByPoint(center.set(p.x, p.groundY + 0.9, p.z));
       bounds.radius += 1.6;
       v.bodyIM.instanceMatrix.needsUpdate = true;
       v.armIM.instanceMatrix.needsUpdate = true;
-      v.handIM.instanceMatrix.needsUpdate = true;
       v.legIM.instanceMatrix.needsUpdate = true;
     }
 
@@ -857,14 +740,11 @@ export function createCrowd({ zone = null } = {}) {
       v.bodyIM.setMatrixAt(k, _root.matrix);
       v.armIM.setMatrixAt(k * 2, _root.matrix);
       v.armIM.setMatrixAt(k * 2 + 1, _root.matrix);
-      v.handIM.setMatrixAt(k * 2, _root.matrix);
-      v.handIM.setMatrixAt(k * 2 + 1, _root.matrix);
       v.legIM.setMatrixAt(k * 2, _root.matrix);
       v.legIM.setMatrixAt(k * 2 + 1, _root.matrix);
     }
     v.bodyIM.instanceMatrix.needsUpdate = true;
     v.armIM.instanceMatrix.needsUpdate = true;
-    v.handIM.instanceMatrix.needsUpdate = true;
     v.legIM.instanceMatrix.needsUpdate = true;
   }
 

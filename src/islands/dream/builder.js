@@ -1,3 +1,4 @@
+import { highSky } from './highSky.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSkygliderWorld } from './extreme.js';
@@ -29,7 +30,7 @@ import {
   createRockScatter,
   bigRock,
 } from '../../shared/island-kit/nature.js';
-import { CASTLE, SPAWN, STATION, TREE } from './terrain.js';
+import { CASTLE, SPAWN, TREE } from './terrain.js';
 import { buildTrails, buildBridges, routes, nearTrail } from './paths.js';
 import { buildLake, decorateCastle, decorateSky } from './sky.js';
 import { buildMagic } from './magic.js';
@@ -133,16 +134,16 @@ export function buildDream() {
     foam: '#f4eaff',
     size: 700,
     sunColor: '#ffe0f4',
-    skyTop: '#211955',
-    skyMid: '#694fae',
-    horizon: '#ffbdcf',
+    skyTop: '#100e46',
+    skyMid: '#493592',
+    horizon: '#e5aaf4',
   });
   root.add(water.mesh);
   updatables.push((t) => water.update(t));
   const sky = createThemeSky({
-    top: '#211955',
-    mid: '#694fae',
-    horizon: '#ffbdcf',
+    top: '#100e46',
+    mid: '#493592',
+    horizon: '#e5aaf4',
     sun: '#ffe0f4',
     sunDir: [-0.3, 0.42, 0.55],
     clouds: 0.5,
@@ -166,7 +167,6 @@ export function buildDream() {
   const find = (key) => projects.find((p) => p.key === key);
   const P = {
     spawn: SPAWN,
-    station: STATION,
     castle: CASTLE,
     crystal: TREE,
     glide: { x: 0, z: -58 },
@@ -186,6 +186,7 @@ export function buildDream() {
     makeFloatingIsle,
   };
   decorateSky(ctx);
+  highSky(ctx);
   const instruments = buildInstruments(root, [find('dream_orrery'), find('dream_harp')], h, updatables);
   Object.assign(experiences, instruments.experiences);
   colliders.push(...instruments.colliders);
@@ -195,7 +196,7 @@ export function buildDream() {
     ...instruments.avoid,
     ...projects.map((p) => ({ x: p.x, z: p.z, r: 5 })),
     { ...P.crystal, r: 10 },
-    { ...P.station, r: 6 },
+    { x: 0, z: 67, r: 6 }, // 南岸码头入口
     { ...P.spawn, r: 5 },
     { ...P.glide, r: 6 },
     { x: -8, z: 43, r: 5 },
@@ -940,7 +941,7 @@ export function buildDream() {
     });
   }
 
-  // ---------------- 码头 / 隧道站 ----------------
+  // ---------------- 南岸码头 ----------------
   {
     const dg = new THREE.Group();
     const dx = 0,
@@ -1014,7 +1015,6 @@ export function buildDream() {
     root,
     updatables,
     spawn: SPAWN,
-    station: STATION,
     projects,
     experiences,
     walkDecks,

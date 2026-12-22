@@ -288,6 +288,7 @@ function whale(ctx) {
   experiences.dream_whale = () => {
     let u = 0,
       lane = 0,
+      lateral = 0,
       speed = 0,
       started = false,
       next = 0,
@@ -296,7 +297,11 @@ function whale(ctx) {
     riding = true;
     stars.forEach(({ g }) => (g.visible = true));
     return {
-      hint: '互动启程，左右引导浮鲸靠近金星',
+      get gauge() { return '星芒 '+score+'/4   ·   '+(stars[next] ? (stars[next].lane<0?'左侧 ':'右侧 ')+Math.ceil((stars[next].u-.023-u)*len)+' m':'返航'); },
+      hint: '收集三颗星芒 · 巨鲸转向有惯性，接近时收力',
+      get result() {
+        return { success: score>=3, message:'鲸港星芒 '+score+'/4'+(score<3?' · 减速转向，至少带回三颗':' · 鲸群归航') };
+      },
       update({ dt, t, action, up, down, left, right, eye, target, cue, hint }) {
         if (!started && action) {
           started = true;
@@ -305,7 +310,8 @@ function whale(ctx) {
         if (started) {
           speed = damp(speed, 9 + Number(up) * 4 - Number(down) * 4, 1.7, dt);
           u = Math.min(1, u + (speed * dt) / len);
-          lane = clamp(lane + (Number(right) - Number(left)) * dt * 3.31, -3, 3);
+          lateral = damp(lateral, (Number(right)-Number(left))*3.31, 3.5, dt);
+          lane = clamp(lane + lateral*dt, -3, 3);
           const goal = stars[next];
           if (goal && u >= goal.u - 0.023) {
             goal.g.visible = false;
@@ -320,6 +326,7 @@ function whale(ctx) {
         }
         const shift = lane * smoothstep(u, 0, 0.09) * (1 - smoothstep(u, 0.79, 0.97));
         pose(u, shift, t);
+        body.rotateZ(-lateral*.044);
         calf.visible = u > 0.09 && u < 0.79;
         if (calf.visible) {
           const s = (u - 0.09) / 0.7;

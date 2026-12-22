@@ -45,15 +45,25 @@ export function projectBearing(player, point) {
   return `${direction} ${Math.round(distance)} m`;
 }
 
+// 航路借用已有的首通记录，可任意顺序探索，旧存档也会点亮已完成的站点。
+export function projectCompleted(key, game) {
+  if (PROJECT_BY_KEY[key]) return !!game?.world?.projects?.[key];
+  return !!game?.rides?.[key] || game?.records?.[key]?.rides > 0;
+}
+
+export function voyageProgress(game) {
+  return ISLANDS.filter(island => projectCompleted(island.voyage, game)).length;
+}
+
 export function islandProgress(islandId, G) {
   const isl = ISLAND_BY_ID[islandId];
   if (!isl) return { done: 0, total: 0 };
   if (isl.legacy) {
     const done = ['jetski', 'wheel', 'coaster', 'carousel', 'pendulum', 'ship']
-      .filter((k) => !!(G?.rides?.[k] || ((G?.records?.[k]?.rides || 0) > 0))).length;
+      .filter(k => projectCompleted(k, G)).length;
     return { done, total: 6 };
   }
   const projects = (isl.zones || []).flatMap((z) => z.projects || []);
-  const done = projects.filter((p) => !!G?.world?.projects?.[p.key]).length;
+  const done = projects.filter(p => projectCompleted(p.key, G)).length;
   return { done, total: projects.length };
 }

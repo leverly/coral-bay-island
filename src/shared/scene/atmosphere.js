@@ -16,7 +16,7 @@ const TIME_DEFS = {
     skyTop: '#1673d9', skyMid: '#4fb4f2', horizon: '#c4ebff', horizonWarm: '#ffe3bd',
     sunGlow: '#fff0c2',
     deep: '#0a5f9e', shallow: '#12a9c0', lagoon: '#55c9b2', skyTint: '#bfe9ff',
-    fog: '#c4e8ff', fogDensity: 0.0030,
+    fog: '#a7cfef', fogDensity: 0.00205,
     exposure: 0.92,
     grade: { wb: [1.03, 1.0, 0.95], sat: 0.94, contrast: 0.10, lift: 0.006, vig: 0.08, bloom: 0.11, bloomThreshold: 0.98, veil: 0.05, streak: 0.015, halation: 0.04, mist: [0.30, 0.34, 0.38], mistK: 0.0 },
   },
@@ -307,7 +307,7 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     if (env?.center) center.fromArray(env.center);
     else center.set(0, 0, 0);
     sun.target.updateMatrixWorld();
-    // 隧道中目标岛仍不可见；按岛心取已构建的天空、海面，不依赖 visible。
+    // 按岛心取已构建的天空和海面，不依赖当前可见性。
     const root = env && scene.children.find(obj => obj.isGroup && obj.position.equals(center) && obj.getObjectByName('theme-water'));
     themeWater = root?.getObjectByName('theme-water')?.material.uniforms;
     themeSky = root?.getObjectByName('theme-sky')?.material.uniforms;

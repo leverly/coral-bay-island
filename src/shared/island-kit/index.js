@@ -245,7 +245,23 @@ export function createThemeWater(id, {
         vec3 sky=mix(uHorizon,mix(uSkyMid,uHorizon,0.45),smoothstep(0.0,0.22,rd.y));
         sky=mix(sky,uSkyTop,smoothstep(0.16,0.62,rd.y));
         sky=realSky(sky,rd,L,0.56);
+        ${id === 'neon' ? 'sky=mix(sky,uSkyMid,.86);' : ''}
         col=mix(col,sky,clamp(fres*0.72+0.05,0.0,0.84));
+        ${id === 'neon' ? `
+        // Approximate alternating cyan and magenta pier lights on a ring.
+        // Project the viewing ray onto the ring, then break the streaks with wave normals.
+        vec2 ray=normalize(-V.xz+1e-5);
+        float along=dot(xz,ray);
+        float disc=along*along+65.0*65.0-dot(xz,xz);
+        float travel=-along-sqrt(max(disc,0.0));
+        vec2 hit=xz+ray*max(0.0,travel);
+        float phase=atan(hit.y,hit.x)*4.45634+g.x*0.84;
+        float bands=pow(max(0.0,-cos(phase*6.2832)),6.0);
+        float lit=smoothstep(0.0,160.0,disc)*smoothstep(0.0,3.0,travel)
+          *(1.0-smoothstep(6.0,42.0,travel))*(1.0-smoothstep(0.4,0.9,V.y));
+        vec3 color=mix(vec3(0.0,.53,1.0),vec3(1.0,.015,.37),step(1.0,mod(phase,2.0)));
+        col+=color*lit*(.045+.94*bands)*smoothstep(.15,.8,nB.g);
+        ` : ''}
         // 太阳波光带
         vec2 R2=normalize(R.xz+1e-5);
         float heading=max(dot(R2,normalize(L.xz+1e-5)),0.0);
@@ -287,6 +303,7 @@ export function createThemeWater(id, {
 
 /** 主题天空球（与主天空同构但配色随主题，支持星空/云量/极光等风格化参数） */
 export function createThemeSky({
+  sunset = 0,
   top = '#3f7fd6', mid = '#8fc7ea', horizon = '#d9f1ff', sun = '#fff2d0', sunDir = [-0.45, 0.55, 0.5],
   clouds = 0.7, cloudColor = '#ffffff', stars = 0.0, aurora = 0.0, auroraColor = '#7fe0ff', bands = 0.0, ring = 0.0,
 } = {}) {
@@ -302,6 +319,7 @@ export function createThemeSky({
     uTime: { value: 0 },
     uClouds: { value: clouds },
     uStars: { value: stars },
+    uSunset: { value: sunset },
     uAurora: { value: aurora },
     uAuroraColor: { value: new THREE.Color(auroraColor) },
     uBands: { value: bands },
@@ -317,7 +335,7 @@ export function createThemeSky({
     vertexShader: `varying vec3 vDir; void main(){ vDir=position; gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0); }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uTop,uMid,uHorizon,uSun,uSunDir,uCloudColor,uAuroraColor;
-      uniform float uTime,uClouds,uStars,uAurora,uBands,uRing;
+      uniform float uTime,uClouds,uStars,uAurora,uBands,uRing,uSunset;
       uniform sampler2D uNoise;
       ${cloudGLSL}
       varying vec3 vDir;
@@ -348,6 +366,13 @@ export function createThemeSky({
         }
         float sd=max(dot(d,normalize(uSunDir)),0.0);
         col+=uSun*(pow(sd,12.0)*0.09+pow(sd,360.0)*0.62+smoothstep(0.99986,0.99996,sd)*2.4);
+        if(uSunset>0.){
+          vec3 sunset=mix(uHorizon,uMid,smoothstep(.01,.29,h));
+          sunset=mix(sunset,uTop,smoothstep(.16,.67,h));
+          float sheet=texture2D(uNoise,d.xz*1.3+vec2(h*5.+uTime*.003,h*2.)).r;
+          col=mix(col,sunset*(.65+.56*sheet),uSunset*.63);
+          col+=uSun*(.48*pow(sd,9.)+1.21*pow(sd,127.)+3.4*smoothstep(.99944,.99962,sd));
+        }
         // 星空
         if(uStars>0.01 && h>0.06){
           vec3 n=floor(d*220.0);

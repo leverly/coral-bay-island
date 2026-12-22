@@ -97,8 +97,9 @@ export function createSkygliderWorld() {
     }
 
     if (run.s >= LENGTH) {
-      run.events.push({ type: 'finish', ok: true });
-      return (run.result = finish(run, true, ''));
+      const ok = run.ringsHit >= 5;
+      run.events.push({ type: 'finish', ok });
+      return finish(run, ok, ok ? '' : 'missed-rings');
     }
     return consumeEvents(run);
   }

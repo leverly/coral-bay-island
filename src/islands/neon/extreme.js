@@ -1,20 +1,17 @@
-import { clamp, lerp, makeResult, consumeEvents, commonUpdate } from '../../extreme/simCommon.js';
+import { LAP_METRES, maglevCurve, sampleCircuit } from './circuit.js';
+import { clamp, makeResult, consumeEvents, commonUpdate } from '../../extreme/simCommon.js';
 
 /* ------------------------------------------------------------------ */
 /*  4) 磁浮环道 MAGLEV：420m 闭合环线，走线 + 推进 + 制动散热 + 两圈       */
 /* ------------------------------------------------------------------ */
 export function createMaglevWorld() {
   const KEY = 'maglev';
-  const LENGTH = 420;
+  const LENGTH = LAP_METRES;
   const LAPS = 2;
   const LANE_HALF = 3.1;
   const PAD_HALF = 1.15;
-  // 弯道曲率：正值右弯、负值左弯，用来给车施加离心力
-  const CURVE_STEP = 35;
-  const curves = [];
-  for (let i = 0; i * CURVE_STEP < LENGTH; i++) {
-    curves.push(Number((Math.sin(i * 0.9 + 0.4) * 0.75 + Math.sin(i * 0.37) * 0.35).toFixed(3)));
-  }
+  const { curvature: curves, bend, grade } = sampleCircuit(maglevCurve());
+  const curveAt = s => clamp(32 * bend(s), -1.1, 1.1);
   const boostPads = [
     { id: 0, s: 55, lane: -1.2, taken: false },
     { id: 1, s: 130, lane: 1.4, taken: false },
@@ -22,12 +19,6 @@ export function createMaglevWorld() {
     { id: 3, s: 305, lane: 1.0, taken: false },
     { id: 4, s: 375, lane: 0.2, taken: false },
   ];
-  const curveAt = (s) => {
-    const u = ((s % LENGTH) + LENGTH) % LENGTH;
-    const i = Math.min(curves.length - 1, Math.floor(u / CURVE_STEP));
-    return curves[i];
-  };
-
   function createRun() {
     return {
       key: KEY, phase: 'racing', t: 0, time: 0,
@@ -53,17 +44,24 @@ export function createMaglevWorld() {
     const speedRatio = clamp(run.speed / 62, 0, 1.4);
 
     // 转向：横向速度 + 弯道离心力
-    run.laneVel += steer * 10.5 * dt;
-    run.laneVel += curve * speedRatio * speedRatio * 13.0 * dt;
+    run.laneVel += steer * 15.5 * dt;
+    run.laneVel += curve * speedRatio * speedRatio * 14.2 * dt;
     run.laneVel *= Math.exp(-dt * 2.6);
     run.lane = clamp(run.lane + run.laneVel * dt, -LANE_HALF, LANE_HALF);
 
     // 速度：推进/制动；贴外侧走线会刮擦减速
     const edgeScrape = Math.abs(run.lane) > LANE_HALF - 0.22 ? 1 : 0;
     const target = wantBoost ? 62 : 46 * throttle;
+    // Coasting into a banked descent builds speed. Fast wall impacts deflect
+    // lateral velocity and cost more than brushing a rail at low speed.
+    run.speed -= 9.81 * grade(run.s) * dt;
+    if (Math.abs(run.lane) === LANE_HALF && run.lane * run.laneVel > 0) {
+      run.speed -= Math.abs(run.laneVel) * .85;
+      run.laneVel *= -.23;
+    }
     if (brake > 0.05) run.speed -= 38 * brake * dt;
     else run.speed += (target - run.speed) * Math.min(1, dt * (wantBoost ? 2.8 : 1.6));
-    run.speed -= edgeScrape * 14 * dt;
+    run.speed -= edgeScrape * 23 * dt;
     if (run.speed < 6) run.speed = 6;
     if (run.speed > 66) run.speed = 66;
 
@@ -104,8 +102,9 @@ export function createMaglevWorld() {
       for (const p of run.pads) p.taken = false;
       if (run.lap >= LAPS) {
         const kmh = Math.round(run.peakSpeed * 3.6);
-        run.events.push({ type: 'finish', ok: true });
-        return (run.result = finish(run, true, '', kmh));
+        const ok = run.padsHit >= 3;
+        run.events.push({ type: 'finish', ok });
+        return finish(run, ok, ok ? '' : 'missed-pads', kmh);
       }
       run.events.push({ type: 'lap', lap: run.lap, lapTime });
     }
@@ -116,7 +115,7 @@ export function createMaglevWorld() {
     if (run.result) return run.result;
     run.phase = 'finished';
     if (success) {
-      const timeBonus = Math.max(0, Math.round((95 - run.time) * 12));
+      const timeBonus = Math.max(0, Math.round((24 - run.time) * 80));
       run.score += 500 + timeBonus + run.padsHit * 100 + (run.heat < 0.35 ? 150 : 0);
     }
     run.result = makeResult(KEY, {

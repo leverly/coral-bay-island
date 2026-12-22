@@ -7,7 +7,6 @@ export const BRIDGES = [-38, 0, 38];
 export const SPAWN = { x: -12, z: 34.7, yaw: -0.74, pitch: 0.106 };
 export const SITES = {
   spawn: SPAWN,
-  station: { x: 1, z: 62, yaw: 0.25 },
   gate: { x: 0, z: 11 },
   pond: { x: -13, z: 10 },
   tea: { x: 50, z: -2 },

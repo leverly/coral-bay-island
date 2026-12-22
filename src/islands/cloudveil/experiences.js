@@ -114,19 +114,18 @@ export function teaExperience(pavilion, tableY, wood) {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: haze(), depthWrite: false }));
     sprite.scale.set(.068, .165, 1); cup.add(sprite); return sprite;
   });
-  function pose(s, t) {
-    const pour = ease(s, 0, 1.18) - ease(s, 2.8, 3.9);
-    const tilt = ease(s, .68, 1.3) - ease(s, 2.62, 3.14);
-    const fill = ease(s, 1.23, 2.7);
-    const lift = ease(s, 3.75, 4.95) - ease(s, 6.04, 7.15);
+  function pose(s, t, closed=-Infinity, fill=0, good=false) {
+    const pour = ease(s, 0, 1.18) - ease(closed, .22, 1.23);
+    const tilt = ease(s, .68, 1.3) - ease(closed, 0, .54);
+    const lift = good ? ease(closed, 1.25, 2.45) - ease(closed, 3.54, 4.65) : 0;
     pot.position.set(-.12 + (cupX + .12) * pour, .209 + .13 * pour + .07 * Math.sin(Math.PI * pour), .055 + (cupZ - .055) * pour);
     pot.rotation.z = .79 * tilt;
     cup.position.set(cupX + .076 * lift, baseY + .345 * lift, cupZ - .39 * lift);
     tea.visible = fill > 0; tea.position.y = .019 + .05 * fill;
     tea.scale.setScalar(.67 + .33 * fill);
     const length = (pot.position.y - baseY - tea.position.y) * ease(s, 1.16, 1.3);
-    stream.visible = length > 0 && s < 2.78;
-    stream.scale.setScalar(1 - ease(s, 2.58, 2.78)); stream.scale.y = length;
+    stream.visible = length > 0 && closed < .29;
+    stream.scale.setScalar(1 - ease(closed, 0, .29)); stream.scale.y = length;
     stream.position.y = pot.position.y - length / 2;
     steam.forEach((sprite, i) => {
       const k = (t * .66 + i / steam.length) % 1;
@@ -137,17 +136,33 @@ export function teaExperience(pavilion, tableY, wood) {
   }
   pose(0, 0);
   return () => {
-    let start = Infinity, poured = false, raised = false;
+    let start=Infinity, stop=Infinity, volume=0, level=0, raised=false;
+    const good=()=>volume>=.63 && volume<=.83;
     return {
-      hint: '倾壶斟茶，举盏观山',
-      update({ t, action, eye, target, cue }) {
+      get gauge() {
+        const action = stop < Infinity ? '已收壶' : volume < .56 ? '目标七分' : '收壶';
+        return `茶盏 ${Math.round(volume * 100)}%   ·   ${action}`;
+      },
+      hint: '斟到七分满 · 起壶后再按一次收水，壶嘴还会滴几滴',
+      get result() {
+        return {success:good(),message:'茶盏 '+Math.round(volume*100)+'% · '+(good()?'恰到好处':volume<.63?'水量不足，稍晚收壶':'斟得太满，提前收壶')};
+      },
+      update({ t, dt, action, eye, target, cue, hint }) {
         if (action && t < start) start = t;
-        const s = t - start, lift = pose(s, t);
-        if (s >= 1.16 && !poured) { cue('water'); poured = true; }
-        if (s >= 3.76 && !raised) { cue('chime'); raised = true; }
+        const s = t - start;
+        if ((action && s>=1.2 || volume>=1) && stop===Infinity) stop=t;
+        const closed=t-stop;
+        volume=Math.min(1,volume+dt*.47*ease(s,1.16,1.3)*(1-ease(closed,0,.29)));
+        const lift=pose(s,t,closed,volume,good());
+        if (Math.floor(volume*10)>level && closed<0) {
+          level=Math.floor(volume*10);
+          if(level===1) cue('water');
+          hint(level+' 分满'+(level===6 || level===7?' · 现在收壶':' · 目标七分'));
+        }
+        if (closed >= .4 && !raised) { cue(good()?'chime':'clay'); raised = true; }
         eye.set(-.12, .54 + .018 * lift, -.94 + .045 * lift).add(origin);
         target.set(.013 - .044 * lift, .19 + .31 * lift, -.048 - .4 * lift).add(origin);
-        return s >= 7.55;
+        return closed >= (good()?5:1.38);
       },
       stop() { pose(0, 0); },
     };

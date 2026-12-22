@@ -31,7 +31,7 @@ export function starportGuide(deck, disc, P, updatables) {
   const radar = mesh(map, new THREE.RingGeometry(0.1, 0.88, 16, 1, 0, 0.55), glass, 0, 0.63);
   radar.rotation.x = -Math.PI / 2;
   const features = [
-    [P.starport, '星港大厅', '东岸  /  海底隧道换乘', cyan],
+    [P.starport, '星港大厅', '东岸  /  星港全息导览', cyan],
     [P.relay, '全息中继站', '南岸  /  追随光脉共振', pink],
     [P.tower, '反重力塔', '北岸  /  零重力观景舱', gold],
   ].map(([point, title, sub, color], i) => {
@@ -95,19 +95,20 @@ export function relayPulse(root, core, shell, rings, orbs) {
     let score = 0, lastBeat = -1, last = -10, miss = -10;
     return {
       hint: '光圈重合时击拍，共鸣三次',
-      update({ t, action, eye, target, cue }) {
+      update({ t, action, eye, target, cue, hint }) {
         const beat = Math.floor(t / 2.4), phase = t - beat * 2.4;
-        const ready = Math.abs(phase - 1.56) < 0.36;
+        const ready = Math.abs(phase - 1.56) < .35 - .075*score;
         if (action && beat !== lastBeat && score < 3) {
+          lastBeat = beat;
           if (ready) {
-            last = t; lastBeat = beat; hits[score++].material.color.set(gold);
+            last = t; hits[score++].material.color.set(gold);
             cue(score === 3 ? 'chime' : 'pulse');
-          } else { miss = t; cue('rumble'); }
+          } else { miss = t; cue('rumble'); hint(phase < 1.56 ? '太早 · 等下轮光圈变金' : '太迟 · 下一轮提早击拍'); }
         }
         const bloom = Math.exp(-(t - last) * 2.4);
         dial.position.copy(core.position); dial.position.x += 2.6;
         wave.scale.setScalar(1 + (1.56 - phase) * 0.84);
-        wave.visible = beat !== lastBeat && score < 3;
+        wave.visible = (beat !== lastBeat || t-miss < .21) && score < 3;
         wave.material.opacity = Math.min(1, phase * 3, (2.4 - phase) * 3);
         wave.material.color.set(ready ? gold : t - miss < 0.22 ? pink : cyan);
         fixed.scale.setScalar(1 + bloom * 0.34);

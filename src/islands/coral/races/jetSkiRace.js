@@ -1,4 +1,7 @@
+import { stand, visitorModel } from '../../../shared/island-kit/visitorModel.js';
+import { applySurface } from '../../../shared/core/realMaterials.js';
 import * as THREE from 'three';
+import { fairing, pilot } from './watercraft.js';
 import { TAU } from '../../../config.js';
 import { mergeStatic } from '../../../shared/core/mergeStatic.js';
 import { createRng } from '../../../shared/core/rng.js';
@@ -11,8 +14,12 @@ import { coastEdge } from '../terrain.js';
 export const RACE = {
   laps: 3,
   racerCount: 6,
-  /** 手动驾驶基准速度（圈/秒 ≈ 36 m/s，仅用于 AI 换算与表速基准） */
-  playerSpeedU: 0.09,
+  cruise: 36, // m/s
+  gateRadius: 1.15,
+  gates: [
+    { u: 0.16, lane: 0.8 }, { u: 0.37, lane: -0.8 },
+    { u: 0.61, lane: 0.8 }, { u: 0.84, lane: -0.8 },
+  ],
 };
 
 const RACER_DEFS = [
@@ -75,39 +82,7 @@ function buildJetSki(color, accent, number, isPlayer) {
   const accentMat = std(accent, { roughness: 0.4 });
   const darkMat = std('#222b38', { roughness: 0.55, metalness: 0.2 });
   const glassMat = new THREE.MeshStandardMaterial({ color: '#8fe0ff', roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.9 });
-  const skinMat = std('#f7cfae', { roughness: 0.7 });
-
-  // 浮筒式船体（前尖后宽）
-  const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.85, 6, 12), hullMat);
-  hull.rotation.x = Math.PI / 2;
-  hull.scale.set(1.15, 1, 0.72);
-  hull.position.y = 0.2;
-  hull.castShadow = true;
-  g.add(hull);
-
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.9, 10), hullMat);
-  nose.rotation.x = Math.PI / 2;
-  nose.position.set(0, 0.22, 1.42);
-  nose.castShadow = true;
-  g.add(nose);
-
-  // 侧条
-  const stripe = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 1.7, 4, 10), accentMat);
-  stripe.rotation.x = Math.PI / 2;
-  stripe.scale.set(1.19, 1, 0.34);
-  stripe.position.y = 0.3;
-  g.add(stripe);
-
-  // 甲板 & 座垫
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 1.35), accentMat);
-  deck.position.set(0, 0.55, -0.05);
-  deck.castShadow = true;
-  g.add(deck);
-  const seat = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.75, 4, 8), darkMat);
-  seat.rotation.x = Math.PI / 2;
-  seat.scale.set(1, 1, 0.62);
-  seat.position.set(0, 0.68, -0.42);
-  g.add(seat);
+  fairing(g, hullMat, accentMat, darkMat);
 
   // 车把、风挡
   const column = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.42, 8), darkMat);
@@ -135,7 +110,7 @@ function buildJetSki(color, accent, number, isPlayer) {
     }
   }
   const screen = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.29, 0.035), glassMat);
-  screen.position.set(0, 1.105, 1.02);
+  screen.position.set(0, 1.035, 0.895);
   screen.rotation.x = -0.38;
   glassMat.opacity = 0.38;
   glassMat.depthWrite = false;
@@ -176,41 +151,7 @@ function buildJetSki(color, accent, number, isPlayer) {
   const rider = new THREE.Group();
   g.userData.rider = rider;
   g.add(rider);
-  // 骑士：身体前倾、双手握把、戴头盔
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.42, 6, 10), std(accent, { roughness: 0.7 }));
-  torso.position.set(0, 1.16, -0.02);
-  torso.rotation.x = -0.38;
-  torso.castShadow = true;
-  rider.add(torso);
-  for (const sx of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.46, 4, 6), accentMat);
-    arm.position.set(sx * 0.28, 1.2, 0.4);
-    arm.rotation.set(1.05, 0, sx * -0.25);
-    rider.add(arm);
-  }
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), skinMat);
-  head.position.set(0, 1.56, 0.14);
-  head.castShadow = true;
-  rider.add(head);
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.235, 12, 10, 0, TAU, 0, Math.PI * 0.62), hullMat);
-  helmet.position.set(0, 1.6, 0.12);
-  helmet.rotation.x = -0.18;
-  rider.add(helmet);
-  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), darkMat);
-  visor.scale.set(0.95, 0.36, 0.42);
-  visor.position.set(0, 1.57, 0.3);
-  rider.add(visor);
-
-  // 玩家头盔小旗
-  if (isPlayer) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 5), darkMat);
-    pole.position.set(0, 1.95, -0.12);
-    rider.add(pole);
-    const flag = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.36, 3), std('#ff6b5e', { roughness: 0.5, side: THREE.DoubleSide }));
-    flag.rotation.z = -Math.PI / 2;
-    flag.position.set(0.19, 2.1, -0.12);
-    rider.add(flag);
-  }
+  pilot(rider, hullMat, accentMat, darkMat);
 
   // 船头号码牌
   const canvas = document.createElement('canvas');
@@ -226,15 +167,10 @@ function buildJetSki(color, accent, number, isPlayer) {
     new THREE.CircleGeometry(0.2, 16),
     new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(canvas), roughness: 0.5, side: THREE.DoubleSide })
   );
-  plate.position.set(0, 0.5, 1.15);
-  plate.rotation.x = -Math.PI / 2 + 0.3;
+  plate.scale.setScalar(.73);
+  plate.position.set(0, 0.684, 1.39);
+  plate.rotation.x = -Math.PI / 2 + 0.39;
   g.add(plate);
-
-  // 尾部喷口
-  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.38, 8), darkMat);
-  nozzle.rotation.x = Math.PI / 2;
-  nozzle.position.set(0, 0.26, -1.38);
-  g.add(nozzle);
 
   return g;
 }
@@ -283,6 +219,26 @@ function buildCourseDecor(curve, LEN) {
     const right = new THREE.Vector3().crossVectors(t, up).normalize();
     return out.copy(p).addScaledVector(right, offset);
   };
+
+  // 拱门中心与判定共用同一个赛道坐标。两根灯柱之间是有效宽度。
+  const gold = std('#ffba25', { emissive: '#ff8300', emissiveIntensity: 0.68 });
+  const gateArch = new THREE.TorusGeometry(RACE.gateRadius, 0.085, 6, 24, Math.PI);
+  const post = new THREE.CylinderGeometry(0.075, 0.09, 2.6, 8);
+  for (const { u, lane } of RACE.gates) {
+    const gate = new THREE.Group();
+    pointAt(u, lane, gate.position);
+    const tangent = curve.getTangentAt(u);
+    gate.rotation.y = Math.atan2(tangent.x, tangent.z);
+    const crown = new THREE.Mesh(gateArch, gold);
+    crown.position.y = 1.8;
+    gate.add(crown);
+    for (const sign of [-1, 1]) {
+      const pole = new THREE.Mesh(post, gold);
+      pole.position.set(sign * RACE.gateRadius, 0.5, 0);
+      gate.add(pole);
+    }
+    group.add(gate);
+  }
 
   /* ---- 浮标：内外成对，彩色 + 小旗 ---- */
   const buoyBallGeo = new THREE.SphereGeometry(0.36, 12, 10);
@@ -386,7 +342,7 @@ function buildCourseDecor(curve, LEN) {
   }
 
   // 起点旁浮台（木台 + 浮筒 + 观众）
-  const pontoon = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.36, 4.6), std('#c9a16c', { roughness: 0.85 }));
+  const pontoon = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.36, 4.6), applySurface(std('#c9a16c', { roughness: 0.85 }), 'wood', {repeat:[2,3]}));
   pontoon.position.set(-5.8, 0.25, 0.4);
   pontoon.castShadow = true;
   pontoon.receiveShadow = true;
@@ -398,7 +354,7 @@ function buildCourseDecor(curve, LEN) {
     gate.add(drum);
   }
   for (let i = 0; i < 3; i++) {
-    const person = buildTinySpectator(['#3d8bff', '#ff8a5b', '#6fe6a3'][i]);
+    const person = buildSpectator(['#3d8bff', '#ff8a5b', '#6fe6a3'][i], i);
     person.position.set(-5.5 + (i - 1) * 0.25, 0.43, -0.9 + i * 1.05);
     person.rotation.y = Math.PI / 2;
     gate.add(person);
@@ -507,22 +463,11 @@ function makeBannerTexture(title, sub) {
   return tex;
 }
 
-function buildTinySpectator(color) {
-  const g = new THREE.Group();
-  for (const sx of [-0.08, 0.08]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.065, 0.34, 6), std('#3b4a6b', { roughness: 0.8 }));
-    leg.position.set(sx, 0.17, 0);
-    g.add(leg);
-  }
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.46, 9), std(color, { roughness: 0.75 }));
-  torso.position.y = 0.56;
-  torso.castShadow = true;
-  g.add(torso);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 10, 8), std('#f7cfae', { roughness: 0.7 }));
-  head.position.y = 0.96;
-  head.castShadow = true;
-  g.add(head);
-  return g;
+function buildSpectator(color, style) {
+  const model = visitorModel(style, color, '#ecb390', '#364566', '#fff1da');
+  const { group, arms } = stand(model, std('#ffffff', {vertexColors:true}));
+  arms[1].rotation.z = style === 1 ? 2.48 : .26;
+  return group;
 }
 
 /* ------------------------------------------------------------------ */
@@ -537,6 +482,12 @@ export function createJetSkiRace() {
   const curve = new THREE.CatmullRomCurve3(controls, true, 'catmullrom', 0.35);
   const LEN = curve.getLength();
 
+  // 弯前预判约半秒，急弯按转角降速。与玩家共用实际赛道长度。
+  const cornerSpeed = Array.from({ length: 240 }, (_, i) => {
+    const a = curve.getTangentAt(i / 240);
+    const b = curve.getTangentAt((i / 240 + 14 / LEN) % 1);
+    return 1 - Math.min(0.32, a.angleTo(b) * 0.21);
+  });
   const decor = buildCourseDecor(curve, LEN);
   group.add(decor.group);
 
@@ -650,7 +601,8 @@ export function createJetSkiRace() {
     state.bestLap = null;
     racers.forEach((r) => {
       r.u = r.gridU;
-      r.prog = 0;
+      // 后排发车格位于终点线之前，必须先跨过起点才能累计第一圈。
+      r.prog = r.gridU > 0.5 ? r.gridU - 1 : r.gridU;
       r.lane = r.gridLane;
       r.trail.length = 0;
       r.speedNow = 0;
@@ -690,9 +642,9 @@ export function createJetSkiRace() {
         // AI：基准速度围绕玩家巡航，并通过「追赶系数」保持集团缠斗
         const gap = player.prog - r.prog; // 正：玩家领先
         let f = cfg.base + 0.035 * Math.sin(t * 0.7 + cfg.phase) + 0.02 * Math.sin(t * 1.9 + cfg.phase * 2.1);
-        f += THREE.MathUtils.clamp(gap * 0.55, -0.075, 0.13);
+        f += THREE.MathUtils.clamp(gap * 0.28, -0.045, 0.06);
         f = THREE.MathUtils.clamp(f, 0.74, 1.12);
-        adv = RACE.playerSpeedU * f * dt;
+        adv = RACE.cruise * f * cornerSpeed[Math.floor(r.u * cornerSpeed.length)] * dt / LEN;
 
         // 横向：在自身车道附近漂移，并避让前方的艇
         let laneTarget = r.gridLane + Math.sin(t * 0.55 + cfg.phase) * 0.35;
@@ -754,7 +706,7 @@ export function createJetSkiRace() {
     });
     if (!state.playerDone) state.playerPlace = player.rank;
     state.playerSpeed = player.speedNow;
-    state.playerKmh = player.speedNow * 3.0;
+    state.playerKmh = player.speedNow * 3.6;
     state.standings = ranking.map((r) => ({
       id: r.cfg.id,
       name: r.cfg.name,
@@ -771,7 +723,7 @@ export function createJetSkiRace() {
       const r = racers[i];
       sampleAt(r.u, r.lane, _p, _t);
       const wave = waveHeightAt(_p.x, _p.z, t);
-      const speedNorm = Math.min(1, r.speedNow / (RACE.playerSpeedU * LEN));
+      const speedNorm = Math.min(1, r.speedNow / RACE.cruise);
       const bob = Math.sin(t * 2.6 + i * 1.7) * 0.05;
 
       if (r.riding) {
@@ -910,10 +862,10 @@ export function createJetSkiRace() {
     startPoint: decor.start,
     startRight: decor.startRight,
     // 艇身与第一人称座位共用一个变换，不让仪表随环视漂移。
-    posePlayer(x, y, z, yaw, roll, speed, steer) {
+    posePlayer(x, y, z, yaw, roll, speed, steer, pitch = 0) {
       const model = racers[0].model;
       model.position.set(x, y, z);
-      model.rotation.set(0, yaw, -roll, 'YXZ');
+      model.rotation.set(pitch, yaw, -roll, 'YXZ');
       model.userData.steering.rotation.y = steer * 0.19;
       model.userData.needle.rotation.z = 2.25 - Math.min(1, speed * 0.75) * 4.5;
       return model;
@@ -944,8 +896,8 @@ export function createJetSkiRace() {
       const r = racers[0];
       r.u = ((u % 1) + 1) % 1;
       r.lane = lane;
-      r.manualSpeed = speedNorm * RACE.playerSpeedU; // 圈/秒
-      r.speedNow = speedNorm * RACE.playerSpeedU * LEN; // 米/秒
+      r.speedNow = speedNorm * RACE.cruise;
+      r.manualSpeed = r.speedNow / LEN;
       // 真正的累计进度：已完成圈数 + 当前圈比例；允许倒艇回退
       r.prog = Math.max(0, lapsDone + r.u);
       state.playerLap = Math.min(RACE.laps, Math.floor(Math.min(r.prog, RACE.laps - 1e-6)) + 1);

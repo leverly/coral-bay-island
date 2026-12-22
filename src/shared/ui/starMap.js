@@ -1,12 +1,6 @@
-import { ISLANDS, ISLAND_BY_ID, islandProgress, projectBearing } from '../shared/world/registry.js';
-import { TUNNEL_STOPS, getTunnelRoute } from './routes.js';
+import { ISLANDS, PROJECT_BY_KEY, islandProgress, projectBearing, projectCompleted, voyageProgress } from '../world/registry.js';
 
-/* ================================================================== */
-/*  世界星图浮层：北侧「世界地图」展示五岛布局与主题，选岛后乘海底隧道      */
-/*  - 由海底隧道站按 E 打开（也可以按 M 打开世界星图）                    */
-/*  - 选择目标岛 → 回调 onTravel(targetId)                               */
-/* ================================================================== */
-
+// 通过指南针或 M 打开星图，选择目的地后直接登岛。
 const CSS = `
 .starmap{position:fixed;inset:0;z-index:38;display:grid;place-items:center;pointer-events:none;opacity:0;transition:opacity .22s;
   font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
@@ -50,6 +44,7 @@ const CSS = `
 .isle-card__act{font-size:11px;font-weight:800;letter-spacing:.06em;white-space:nowrap;opacity:.85;text-align:right}
 .isle-card.is-picked .isle-card__act{color:#7ff4ff}
 .starmap__detail{border-top:1px solid rgba(90,220,250,.2);padding:10px 20px 12px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.starmap__voyage{display:inline-block;color:#ffd891;font-weight:700;margin-left:10px}
 .starmap__guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 20px;margin-top:7px}
 .starmap__place{display:flex;align-items:baseline;gap:6px;justify-content:space-between;white-space:nowrap;min-width:0}
 .starmap__place b{font-size:12px;overflow:hidden;text-overflow:ellipsis}
@@ -104,13 +99,13 @@ export function createStarMap({ getState, getCurrentIsland, getLocalGuide, onTra
           <canvas class="starmap__canvas" width="960" height="600" data-canvas></canvas>
         </div>
         <div class="starmap__side">
-          <div class="starmap__sidehead">五岛导览 · 选择目的地乘海底隧道前往</div>
+          <div class="starmap__sidehead">五岛导览 · 选择目的地</div>
           <div class="starmap__list" data-list></div>
         </div>
       </div>
       <div class="starmap__detail">
         <div class="starmap__detaildesc" data-detail>选择一座海岛，查看主题与体验项目。</div>
-        <button class="starmap__go" type="button" data-go disabled>乘隧道前往</button>
+        <button class="starmap__go" type="button" data-go disabled>前往</button>
       </div>
     </div>
   `;
@@ -162,22 +157,6 @@ export function createStarMap({ getState, getCurrentIsland, getLocalGuide, onTra
     ctx.lineWidth = 1;
     for (let x = 0; x <= W; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
     for (let y = 0; y <= H; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-    // 海流曲线（岛间连线）
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        const a = nodes[i], b = nodes[j];
-        const isRoute = picked && ((picked.id === a.id && current === b.id) || (picked.id === b.id && current === a.id));
-        ctx.beginPath();
-        ctx.moveTo(a.px, a.py);
-        ctx.quadraticCurveTo((a.px + b.px) / 2 + Math.sin(i + j) * 26, (a.py + b.py) / 2 - 20, b.px, b.py);
-        ctx.strokeStyle = isRoute ? 'rgba(127,244,255,0.75)' : 'rgba(90,220,250,0.14)';
-        ctx.lineWidth = isRoute ? 2.5 : 1;
-        ctx.setLineDash(isRoute ? [8, 6] : []);
-        ctx.lineDashOffset = -animT * 26;
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-    }
     // 岛屿节点
     for (const n of nodes) {
       const isCur = n.id === current;
@@ -244,7 +223,7 @@ export function createStarMap({ getState, getCurrentIsland, getLocalGuide, onTra
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(200,240,255,0.6)';
     ctx.font = '11px "PingFang SC","Hiragino Sans GB",sans-serif';
-    ctx.fillText('◎ 选择目标岛屿 · 海底隧道星图将带你前往任意一座海岛', 22, H - 22);
+    ctx.fillText('◎ 选择一座海岛，查看详情或直接前往', 22, H - 22);
   }
 
   function renderList() {
@@ -285,30 +264,32 @@ export function createStarMap({ getState, getCurrentIsland, getLocalGuide, onTra
     if (!picked) {
       detailEl.textContent = '选择一座海岛，查看主题与体验项目。';
       goBtn.disabled = true;
-      goBtn.textContent = '乘隧道前往';
+      goBtn.textContent = '前往';
       return;
     }
     const isCur = picked.id === current;
     const guide = isCur && getLocalGuide?.();
     const prog = islandProgress(picked.id, G);
+    const port = picked.legacy ? '摩托艇大赛' : PROJECT_BY_KEY[picked.voyage].name;
+    const cleared = projectCompleted(picked.voyage, G);
+    const voyage = `<span class="starmap__voyage">引潮航路 ${voyageProgress(G)}/${ISLANDS.length} · ${cleared ? '✓ ' : ''}${port}</span>`;
     goBtn.hidden = isCur && !!guide?.points.length;
     detailEl.style.maxWidth = goBtn.hidden ? '100%' : '';
     detailEl.style.flexGrow = goBtn.hidden ? '1' : '';
     if (isCur) {
       if (guide?.points.length) {
         const places = guide.points.map(p => {
-          const done = G.world?.projects?.[p.key];
-          return `<span class="starmap__place${done ? ' is-done' : ''}"><b>${done ? '✓ ' : ''}${p.name}</b><small>${projectBearing(guide.player, p)}</small></span>`;
+          const done = projectCompleted(p.key, G);
+          return `<span class="starmap__place${done ? ' is-done' : ''}"><b>${done ? '✓ ' : p.key === picked.voyage ? '✦ ' : ''}${p.name}</b><small>${projectBearing(guide.player, p)}</small></span>`;
         });
-        detailEl.innerHTML = `<b>${picked.name} · ${prog.done}/${prog.total}</b>　面向当前视角 · 直线距离<div class="starmap__guide">${places.join('')}</div>`;
-      } else detailEl.innerHTML = `<b>${picked.name}</b> · ${picked.theme} —— ${picked.description}`;
+        detailEl.innerHTML = `<b>${picked.name} · ${prog.done}/${prog.total}</b>　面向当前视角 · 直线距离${voyage}<div>${picked.description}</div><div class="starmap__guide">${places.join('')}</div>`;
+      } else detailEl.innerHTML = `<b>${picked.name}</b> · ${picked.theme}${voyage}<br>${picked.description}`;
       goBtn.disabled = true;
       goBtn.textContent = '已在当前海岛';
     } else {
-      const route = getTunnelRoute(current, picked.id);
-      detailEl.innerHTML = `<b>${picked.name}</b> · ${picked.theme} —— ${picked.description}<br>海底隧道 ${route ? `${route.distanceM} m · 下潜 ${route.depthM} m` : ''} · 已体验 ${prog.done}/${prog.total}`;
+      detailEl.innerHTML = `<b>${picked.name}</b> · ${picked.theme}${voyage}<br>${picked.description}<br>已体验 ${prog.done}/${prog.total}`;
       goBtn.disabled = false;
-      goBtn.textContent = `乘隧道前往 ${picked.name}`;
+      goBtn.textContent = `前往 ${picked.name}`;
     }
   }
 

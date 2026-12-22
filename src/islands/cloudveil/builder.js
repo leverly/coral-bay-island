@@ -1,3 +1,4 @@
+import { buildPass } from './pass.js';
 import * as THREE from 'three';
 import { highlinePoint } from './sport.js';
 import { createHighlineWorld } from './extreme.js';
@@ -367,17 +368,18 @@ export function buildCloudveil() {
   root.add(createThemeTerrain('cloudveil', { size: 224, seg: 336, texSize: 1024 }));
   const water = createThemeWater('cloudveil', {
     deep: '#1e4d68', shallow: '#3d93a4', lagoon: '#8fd6c8', foam: '#fff6ea', size: 710,
-    sunColor: '#ffd9b0', skyTop: '#3d5fa8', skyMid: '#c9a6b4', horizon: '#ffd9b0',
+    sunColor: '#ffb166', skyTop: '#493661', skyMid: '#d16c6b', horizon: '#ffb166',
   });
   root.add(water.mesh);
   updatables.push((t) => water.update(t));
   const sky = createThemeSky({
-    top: '#3d5fa8', mid: '#c9a6b4', horizon: '#ffd9b0', sun: '#ffe2b0', sunDir: [0.48, 0.32, 0.45],
+    top: '#493661', mid: '#d16c6b', horizon: '#ffb166', sun: '#ffb45b', sunDir: [1, .135, .02], sunset: 1,
     clouds: 0.62, cloudColor: '#fff4e6',
   });
   root.add(sky.mesh);
   updatables.push((t) => sky.update(t));
 
+  buildPass(root, updatables);
   // 山腰云海（绕山与天峡崖壁的云团）
   const cloudA = createCloudBank({ count: 5, spread: 29, y: 20.5, size: 2.3, center: [0, -62], drift: 0.22, seed: 23, opacity: 0.12, color: '#fff2e4' });
   const cloudB = createCloudBank({ count: 4, spread: 26, y: 27, size: 2.8, center: [0, -56], drift: 0.28, seed: 41, opacity: 0.12, color: '#ffe9d8' });
@@ -1226,7 +1228,7 @@ export function buildCloudveil() {
     }
   }
 
-  // ---------------- 码头 / 隧道站 ----------------
+  // ---------------- 南岸码头 ----------------
 
   {
     const dg = new THREE.Group();
@@ -1312,13 +1314,13 @@ export function buildCloudveil() {
     return { ...project,x,z,bg,radius:project.radius??2.85,fg:'#fff3d6',ring:'#ffd166' };
   });
   return {
-    id: 'cloudveil', root, updatables, spawn: {...P.spawn}, station: {...P.station},
+    id: 'cloudveil', root, updatables, spawn: {...P.spawn},
     projects: points, experiences, walkDecks, crowd, routes,
     colliders: [...colliders,...crafts.flatMap(({footprint,post})=>[footprint,post]),...dockPosts],
     env: {
-      sunColor: '#ffe0b5', sunIntensity: 2.5, sunDir: [0.48, 0.36, 0.45],
-      hemiSky: '#d8d2ee', hemiGround: '#6a5a4c', hemiIntensity: 0.82,
-      fogColor: '#e8cfc2', fogDensity: 0.00182, exposure: 1.02,
+      sunColor: '#ffbf89', sunIntensity: 2.1, sunDir: [1, .135, .02],
+      hemiSky: '#f4cdcf', hemiGround: '#704258', hemiIntensity: .76,
+      fogColor: '#f6ae92', fogDensity: .0033, exposure: .95,
     },
     sport: { kind: 'highline', highline },
     snapshots: () => ({}),

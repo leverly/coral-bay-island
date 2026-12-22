@@ -31,7 +31,7 @@ export function buildSpaceport(root, experiences, updates, steel, shell) {
   for (let i = 0; i < 16; i++) {
     if (i === 0 || i === 8) continue;
     const a = (i * tau) / 16,
-      h = [33, 17, 23, 14, 28][i % 5];
+      h = i === 3 ? 57 : i === 4 ? 41 : i === 12 ? 46 : [33, 17, 23, 14, 28][i % 5];
     const g = put(fixed, new T.Group());
     polar(g.position, a, 46, 0);
     g.rotation.y = -a;
@@ -55,6 +55,17 @@ export function buildSpaceport(root, experiences, updates, steel, shell) {
     drum(g, glass, h + 3, 1.4, 1.8, 0.9);
     drum(g, steel, h + 4.8, 0.06, 0.25, 3);
     drum(g, gold, h + 6.3, 0.11, 0.11, 0.24);
+    if (i === 3) {
+      for (const [r,y] of [[12,h*.69],[9,h*.72]]) {
+        hoop(g,steel,y,r,.73).rotation.x=Math.PI/2;
+        hoop(g,cyan,y+.5,r+.41,.23).rotation.x=Math.PI/2;
+        for(let j=0;j<8;j++){
+          const arm=put(g,new T.Group(),0,y,0);
+          arm.rotation.y=j*tau/8;
+          box(arm,steel,r/2,0,0,r,.56,.43);
+        }
+      }
+    }
     if (i % 2 === 0) {
       const crown = put(root, new T.Group(), g.position.x, h + 4, g.position.z);
       for (let j = 0; j < 3; j++) {
@@ -228,7 +239,7 @@ function launch(root, fixed, steel, shell, gold, cyan) {
   panel.rotation.y = Math.PI / 2;
   panel.visible = false;
   box(panel, steel, 0, 0, 0, 3.5, 0.54, 0.12);
-  box(panel, light('#32eea2'), 0, 0, 0.07, 0.96, 0.27, 0.04);
+  const green = box(panel, light('#32eea2'), 0, 0, 0.07, 0.96, 0.27, 0.04);
   const needle = box(panel, light('#ffffff'), 0, 0, 0.12, 0.065, 0.45, 0.045);
   const lamps = [-1, 0, 1].map((x) => box(panel, cyan, x * 0.34, -0.38, 0, 0.27, 0.09, 0.1));
   return () => {
@@ -245,12 +256,13 @@ function launch(root, fixed, steel, shell, gold, cyan) {
         if (start === null) {
           const cycle = Math.floor(t);
           needle.position.x = 1.58 * Math.cos(Math.PI * t);
+          green.scale.x = 1 - locks*.15;
           if (action && cycle !== last) {
-            if (Math.abs(needle.position.x) > 0.48) {
+            last=cycle;
+            if (Math.abs(needle.position.x) > .48*green.scale.x) {
               cue('rumble');
-              hint('等待白针进入绿区');
+              hint('本次校准错过 · 等下次过线');
             } else {
-              last = cycle;
               lamps[locks++].visible = true;
               cue('servo');
               hint(locks === 3 ? '校准完成 · 点火' : '校准 ' + locks + '/3 · 等待下一次过线');

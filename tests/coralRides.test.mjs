@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createCoaster } from '../src/islands/coral/rides/coaster.js';
 import { createFerrisWheel } from '../src/islands/coral/rides/ferrisWheel.js';
 import { createCarousel, createPendulum, createPirateShip } from '../src/islands/coral/rides/carouselPendulumShip.js';
-import { createJetSkiRace } from '../src/islands/coral/races/jetSkiRace.js';
+import { createJetSkiRace, RACE } from '../src/islands/coral/races/jetSkiRace.js';
 import { createPier } from '../src/islands/coral/world/props.js';
 import {
   createCoasterRide, createWheelRide, createCarouselRide, createPendulumRide, createShipRide, createJetSkiRide,
@@ -77,6 +77,7 @@ for (let i = 0; i < 1500 && !coasterRide.state.finished; i++) {
   step(coasterRide, coaster);
   if (i % 5 === 0) checkClearView(coaster);
   distance += dt * meta.speedU * train.speedMult;
+  assert.ok(Math.abs(coasterRide.state.speedKmh - train.speed * 3.6) < 1e-6);
   const front = train.cars[0];
   const axis = new THREE.Vector3(1, 0, 0).applyQuaternion(front.quaternion);
   assert.ok(direction().dot(axis) > 0.98, 'camera must face along car +X');
@@ -158,9 +159,59 @@ jet.clearKeys();
 jet.setKey('KeyS', true);
 for (let i = 0; i < 30; i++) step(jet);
 assert.ok(jet.state.speed < 0);
+// 在同一扇门前重复穿过只能判一次。次圈重新开启，错过时不补氮气。
+jet.clearKeys();
+function crossGate(lap, lane) {
+  const u = RACE.gates[0].u - 0.1 / race.curve.getLength();
+  const tangent = race.curve.getTangentAt(u);
+  const p = race.curve.getPointAt(u).addScaledVector(
+    new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize(), lane);
+  Object.assign(jet.state, { x: p.x, z: p.z, yaw: Math.atan2(tangent.x, tangent.z),
+    lane, lapsDone: lap, prevU: u, u, speed: 18, nitro: 0.1 });
+  step(jet);
+  assert.ok(jet.state.u > RACE.gates[0].u);
+}
+crossGate(0, RACE.gates[0].lane);
+assert.equal(jet.state.gatesHit, 1);
+assert.ok(jet.state.nitro >= 0.35);
+crossGate(0, RACE.gates[0].lane);
+assert.equal(jet.state.gatesHit, 1);
+assert.ok(jet.state.nitro < 0.11);
+crossGate(1, -2);
+assert.equal(jet.state.gatesHit, 1);
+crossGate(2, RACE.gates[0].lane);
+assert.equal(jet.state.gatesHit, 2);
 jet.stop();
 race.endPlayerRide();
 assert.ok(player.model.userData.rider.visible);
 assert.ok(!Object.values(jet.keys).some(Boolean));
 assert.ok(createPier({ zone: 'harbor' }).children.length > 0);
 console.log('Coral ride entry, motion, seating, progress and manual driving passed.');
+
+// 按键跑完整个赛道，不直接改进度。只贴墙给油能完赛，但拿不到穿门挑战。
+function slalom(steer) {
+  race.beginPlayerRide();
+  jet.start();
+  race.startRace();
+  jet.setKey('KeyW', true);
+  const r = jet.state;
+  for (let i = 0; i < 120 * 30 && r.lapsDone < RACE.laps; i++) {
+    if (steer) {
+      const p = race.curve.getPointAt((r.u + 6 / race.length) % 1);
+      const delta = Math.atan2(p.x - r.x, p.z - r.z) - r.yaw;
+      const correction = Math.atan2(Math.sin(delta), Math.cos(delta));
+      jet.setKey('KeyA', correction > 0.045);
+      jet.setKey('KeyD', correction < -0.045);
+    }
+    step(jet, null, 1 / 30);
+  }
+  assert.equal(r.lapsDone, RACE.laps);
+  const result = { gates: r.gatesHit, time: r.timeRiding };
+  jet.stop();
+  race.endPlayerRide();
+  return result;
+}
+const guided = slalom(true), straight = slalom(false);
+assert.ok(guided.gates >= 6 && guided.gates <= 12);
+assert.ok(straight.gates < 6);
+assert.ok(guided.time < straight.time);

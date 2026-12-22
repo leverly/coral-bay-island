@@ -41,6 +41,13 @@ const CSS = `
   background:rgba(14,32,52,.82);color:#ffe9bd;border:1px solid rgba(255,220,160,.4);backdrop-filter:blur(10px);
   font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;font-size:12.5px;letter-spacing:.1em;
   opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;white-space:nowrap}
+.ticket-toast{max-width:min(88vw,680px);width:max-content;box-sizing:border-box;text-align:center;line-height:1.5;white-space:normal}
+@media (pointer:coarse){.mode-riding .ticket-toast{bottom:auto;top:calc(50px + env(safe-area-inset-top));font-size:12px;padding:7px 13px}}
+.ride-gauge{position:fixed;left:50%;top:calc(17px + env(safe-area-inset-top));transform:translateX(-50%);z-index:38;
+  background:#0a253ada;color:#fff5d9;border:1px solid #ffe8b06b;box-shadow:0 3px 14px #06172e22;
+  border-radius:16px;padding:6px 14px;font:600 13px/1.25 "PingFang SC",sans-serif;font-variant-numeric:tabular-nums;white-space:pre;pointer-events:none}
+@media(max-width:650px){.ride-gauge{top:calc(76px + env(safe-area-inset-top));font-size:11px;padding:5px 9px;max-width:92vw;box-sizing:border-box;white-space:normal;text-align:center}
+  .mode-riding .ticket-toast{top:calc(111px + env(safe-area-inset-top));bottom:auto}}
 .ticket-toast.is-show{opacity:1;transform:translate(-50%,0)}
 @media (prefers-reduced-motion: reduce){.ticket-ui,.ticket-ui__card{transition:none}}
 `;
@@ -58,7 +65,7 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
   root.innerHTML = `
     <div class="ticket-ui__dim"></div>
     <div class="ticket-ui__card" role="dialog" aria-label="设置">
-      <div class="ticket-ui__head"><b>珊瑚湾 · 设置</b><span>Coral Bay Pass</span></div>
+      <div class="ticket-ui__head"><b>五岛世界 · 设置</b><span>Five Isles</span></div>
       <div class="ticket-ui__row">
         <label>画质</label>
         <div class="ticket-ui__seg" data-quality>
@@ -88,7 +95,7 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
         </div>
       </div>
       <div class="ticket-ui__foot">
-        <div class="ticket-ui__keys">P 打开/关闭设置<br>Esc 释放鼠标 · R 结束骑乘</div>
+        <div class="ticket-ui__keys">P 设置 · M 星图换岛<br>Esc 释放鼠标 · R 结束骑乘</div>
         <button class="ticket-ui__close" data-close>继续游玩</button>
       </div>
     </div>
@@ -98,6 +105,15 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
   const toast = document.createElement('div');
   toast.className = 'ticket-toast';
   document.body.appendChild(toast);
+  const gauge = document.createElement('div');
+  gauge.className = 'ride-gauge';
+  gauge.hidden = true;
+  document.body.appendChild(gauge);
+  function setGauge(value='') {
+    if(gauge.textContent===value) return;
+    gauge.textContent = value;
+    gauge.hidden = !value;
+  }
   let toastTimer = 0;
   function showToast(msg, ms = 1800) {
     toast.textContent = msg;
@@ -170,5 +186,5 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
   setTimeout(() => showHint(true), 12000);
   setTimeout(() => showHint(false), 19000);
 
-  return { element: root, open, close, toggle, isOpen, showToast, syncTime, showHint };
+  return { element: root, open, close, toggle, isOpen, showToast, setGauge, syncTime, showHint };
 }

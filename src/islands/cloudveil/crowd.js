@@ -1,3 +1,4 @@
+import { stand, visitorModel, HIP } from '../../shared/island-kit/visitorModel.js';
 import * as THREE from 'three';
 import { height as islandHeightAt } from './terrain.js';
 import { createRng } from '../../shared/core/rng.js';
@@ -8,61 +9,21 @@ const SHIRTS = ['#c9574e', '#e0a33a', '#4e7fa2', '#6d9a62', '#b36aa0', '#e7d6a4'
 const PANTS = ['#33445b', '#5b4737', '#384b3d', '#6b4e55'];
 const SKINS = ['#f1c6a2', '#d99d78', '#b9785e', '#f4d4b8'];
 
-function mat(color) {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.82 });
-}
-
-function makePerson(index, rng) {
-  const group = new THREE.Group();
-  group.name = `cloudveil-tourist-${index + 1}`;
-  const shirt = mat(SHIRTS[index % SHIRTS.length]);
-  const pants = mat(PANTS[(index * 3) % PANTS.length]);
-  const skin = mat(SKINS[(index * 5) % SKINS.length]);
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.34, 4, 8), shirt);
-  torso.position.y = 0.62;
-  torso.scale.x = 0.82;
-  group.add(torso);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 10, 8), skin);
-  head.position.y = 1.1;
-  group.add(head);
-  const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.151, 10, 6, 0, TAU, 0, Math.PI * 0.52),
-    mat(index % 3 ? '#30251f' : '#6a402b'),
-  );
-  hair.position.y = 1.12;
-  group.add(hair);
-  const legs = [];
-  for (const side of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.38, 0.11), pants);
-    leg.position.set(side * 0.075, 0.26, 0);
-    group.add(leg);
-    legs.push(leg);
-  }
-  const arms = [];
-  for (const side of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.25, 3, 6), shirt);
-    arm.position.set(side * 0.22, 0.66, 0);
-    arm.rotation.z = side * 0.18;
-    group.add(arm);
-    arms.push(arm);
-  }
-  const umbrella = new THREE.Group();
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.55, 6), mat('#6b4931'));
-  pole.position.y = 1.28;
-  umbrella.add(pole);
-  const canopy = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.16, 12), mat(index % 2 ? '#c95a4b' : '#e4b65f'));
-  canopy.position.y = 1.58;
-  umbrella.add(canopy);
-  umbrella.position.x = index % 3 === 0 ? 0.18 : -0.22;
-  group.add(umbrella);
-  group.scale.setScalar(0.92 + rng() * 0.18);
-  group.traverse((o) => {
-    if (o.isMesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-    }
-  });
-  return { group, legs, arms, index, phase: rng() * TAU, speed: 0.32 + rng() * 0.18 };
+// 伞缘、伞骨、伞杆锚在左手，右手独立招呼游客。
+function parasol() {
+  const canopy = new THREE.Group();
+  const cane = new THREE.MeshStandardMaterial({color:'#70442b'});
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.012,.016,1.181,6),cane);
+  pole.position.y=.493;
+  const cloth = new THREE.Mesh(new THREE.LatheGeometry(
+    [[.482,.924],[.47,.946],[.318,1.018],[.135,1.064],[.012,1.073]].map(p=>new THREE.Vector2(...p)),16),
+    new THREE.MeshStandardMaterial({side:THREE.DoubleSide}));
+  const trim = new THREE.Mesh(new THREE.TorusGeometry(.478,.009,4,16),cane);
+  trim.position.y=.929;
+  trim.rotation.x=Math.PI/2;
+  canopy.add(pole,cloth,trim);
+  canopy.position.set(-.271,.689,.074);
+  return canopy;
 }
 
 function sampleRoute(route, u, out = new THREE.Vector3()) {
@@ -85,6 +46,9 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
   const player = { x: 1e6, z: 1e6, active: false };
   const scratch = new THREE.Vector3();
   const count = 36;
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .81 });
+  const models = SHIRTS.map((shirt,i)=>visitorModel(i,shirt,SKINS[i%4],PANTS[i%4],'#f5cf82',true));
+  const umbrella = parasol();
 
   for (let i = 0; i < count; i++) {
     const route = routes[i % routes.length] || [
@@ -92,7 +56,15 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
       [12, 9],
       [16, 8],
     ];
-    const person = makePerson(i, rng);
+    const person = stand(models[i%models.length],mat);
+    person.group.name = `cloudveil-tourist-${i+1}`;
+    const canopy = umbrella.clone();
+    canopy.children[1].material = canopy.children[1].material.clone();
+    canopy.children[1].material.color.set(i%2?'#c95a4b':'#e4b65f');
+    person.group.add(canopy);
+    person.group.scale.setScalar(.92 + rng() * .18);
+    person.phase = rng()*TAU;
+    person.speed = .32 + rng()*.18;
     person.route = route;
     person.u = (i / count + rng() * 0.23) % 1;
     person.distance = route.reduce(
@@ -113,15 +85,22 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
   }
 
   // 每种身体部件一次实例绘制，碰撞和招手动画仍使用各自的局部骨架。
-  const batches = people[0].parts.map(({ geometry }, i) => {
-    const mesh = new THREE.InstancedMesh(geometry, mat('#ffffff'), count);
+  const batches = new Map();
+  for (const p of people) for (const part of p.parts) {
+    const geometry = part.geometry;
+    if (!batches.has(geometry)) batches.set(geometry, []);
+    batches.get(geometry).push(part);
+  }
+  for (const [geometry, parts] of batches) {
+    const mesh = new THREE.InstancedMesh(geometry,parts[0].material.clone(),parts.length);
+    mesh.material.color.set('#ffffff');
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
-    people.forEach((p, j) => mesh.setColorAt(j, p.parts[i].material.color));
+    parts.forEach((part,i)=>mesh.setColorAt(i,part.material.color));
     group.add(mesh);
-    return mesh;
-  });
+    batches.set(geometry,{mesh,parts});
+  }
   function update(t, dt = 1 / 60) {
     for (const p of people) {
       p.u = (p.u + (dt * p.speed) / p.distance) % 1;
@@ -137,21 +116,21 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
       const stride = Math.sin(t * (5.2 + p.speed * 2) + p.phase);
       p.legs[0].rotation.x = stride * 0.32;
       p.legs[1].rotation.x = -stride * 0.32;
-      p.arms[0].rotation.x = -stride * 0.16;
+      p.group.position.y -= HIP * p.group.scale.y * (1 - Math.cos(p.legs[0].rotation.x));
       p.arms[1].rotation.x = stride * 0.16;
       const near = player.active && Math.hypot(p.x - player.x, p.z - player.z) < 3.7;
       if (near) {
-        p.arms[1].rotation.z = -0.9 + 0.18 * Math.sin(t * 6 + p.phase);
+        p.arms[1].rotation.z = 2.33 + 0.18 * Math.sin(t * 6 + p.phase);
         p.lastGreeting = t;
       } else {
         p.arms[1].rotation.z = 0.18;
       }
       p.group.updateMatrixWorld(true);
-      p.parts.forEach((part, i) => batches[i].setMatrixAt(p.index, part.matrixWorld));
     }
-    batches.forEach((m) => {
-      m.instanceMatrix.needsUpdate = true;
-    });
+    for (const {mesh,parts} of batches.values()) {
+      parts.forEach((part,i)=>mesh.setMatrixAt(i,part.matrixWorld));
+      mesh.instanceMatrix.needsUpdate=true;
+    }
   }
   update(0, 0);
 

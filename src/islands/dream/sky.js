@@ -78,7 +78,7 @@ export function decorateSky({ root, rng, minerals, makeFloatingIsle, updatables 
   for (const [x, y, z, r] of [
     [-25, 20, -24, 4.7],
     [17, 22, -31, 4],
-    [-23, 26, 11, 3.2],
+    [-43, 27, 9, 3.2],
     [25, 19, 9, 3.1],
     [8, 30, -36, 1.9],
     [-83, 29, 4, 6.3],

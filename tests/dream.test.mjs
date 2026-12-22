@@ -25,7 +25,7 @@ function build() {
     visitor.setIsland('dream');
     visitor.setWorldObstacles(
       'dream',
-      [...(data.obstacles || []), ...data.colliders, ...facilities.colliders, { t: 'c', ...data.station, r: 3.35 }],
+      [...(data.obstacles || []), ...data.colliders, ...facilities.colliders],
       data.walkDecks,
     );
     return { data, visitor, services: facilities.services };
@@ -37,7 +37,7 @@ const { data, visitor, services } = build();
 const origin = ISLAND_ORIGIN.dream;
 const stand = (x, z) => visitor.canStand(x + origin.x, z + origin.z);
 
-test('从月湖南岸出发，可走区域超过 2 万平方米，全部项目、服务点和隧道都能到达', () => {
+test('从月湖南岸出发，可走区域超过 2 万平方米，全部项目和服务点都能到达', () => {
   // 半米网格上的四邻域连通面积。按角色半径检查地形、水域与所有静态碰撞体。
   const n = 461;
   const idx = (x, z) => Math.round(x * 2) + 230 + (Math.round(z * 2) + 230) * n;
@@ -60,7 +60,7 @@ test('从月湖南岸出发，可走区域超过 2 万平方米，全部项目�
   }
   assert.ok(queue.length / 4 > 20000);
   assert.equal(data.projects.length, 13);
-  for (const p of [...data.projects, ...services, { ...data.station, key: 'tunnel', radius: 4.3 }]) {
+  for (const p of [...data.projects, ...services]) {
     let reachable = false;
     for (let i = -9; i <= 9; i++)
       for (let j = -9; j <= 9; j++) {

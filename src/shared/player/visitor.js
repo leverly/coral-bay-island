@@ -126,10 +126,14 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
   // 新岛碰撞表（输入为岛屿局部坐标，存储时换算到世界坐标）
   const worldObstacles = {};
   function setWorldObstacles(id, list, walkDecks = []) {
-    // 从静态合并前的矩形甲板读取局部尺寸，避免碰撞和可见模型各自维护一套坐标。
+    // 从静态合并前的甲板读取局部尺寸，避免碰撞和可见模型各自维护一套坐标。
     decks[id] = walkDecks.map(({ group, mesh, material, heightAt, contains }) => {
-      const { width, height, depth } = mesh.geometry.parameters;
+      const { width, height, depth, radius } = mesh.geometry.parameters;
       const { x, y, z } = group.position;
+      if (mesh.geometry.type === 'CircleGeometry') {
+        return { x, z, hx: radius, hz: radius, c: 1, s: 0, material, height: y + mesh.position.y,
+          contains: (px, pz) => (px - x) ** 2 + (pz - z) ** 2 <= radius ** 2 };
+      }
       return { x, z, heightAt, contains, hx: width / 2, hz: depth / 2, c: Math.cos(group.rotation.y),
         s: Math.sin(group.rotation.y), height: y + mesh.position.y + height / 2, material };
     });

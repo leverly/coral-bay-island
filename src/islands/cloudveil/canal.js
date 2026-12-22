@@ -49,9 +49,12 @@ function waterSurface({ root, updatables }, quay) {
       vec2 q=clamp(vUv.xy/max(vUv.w,.001)+vec2(.012,.044)*noise,.002,.998);
       vec3 refl=texture2D(tDiffuse,q).rgb;
       float edge=smoothstep(3.9,5.6,abs(p.y));
-      vec3 pond=mix(vec3(.035,.27,.24),vec3(.013,.115,.13),edge)+noise.x*.061;
-      vec3 glint=vec3(.91,.76,.43)*smoothstep(.36,.59,noise.y)*.24;
-      gl_FragColor=vec4(mix(pond,refl*vec3(.87,.94,.93),strength*.56)+glint,1.);
+      vec3 pond=mix(vec3(.086,.062,.085),vec3(.025,.019,.032),edge)+noise.x*.021;
+      // Golden path under the sun. Ripples split the reflection into short glints.
+      float path=exp(-1.45*abs(p.y+noise.x*2.6));
+      float shimmer=smoothstep(-.19,.38,noise.y+.11*sin(p.x*24.+t*2.));
+      vec3 glint=vec3(1.,.34,.067)*(path*1.55+.15*edge)*shimmer;
+      gl_FragColor=vec4(mix(pond,refl*vec3(.99,.72,.62),strength*.72)+glint,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`;
@@ -333,7 +336,11 @@ export function buildCanal(ctx) {
       score = 0,
       finish = 0;
     return {
-      hint: '从桥洞下穿过，靠近水面的金色莲灯',
+      get gauge() { return '莲灯 '+score+'/4   ·   '+(next===4?'靠岸':(lamps[next].position.z<C.z?'左舷 ':'右舷 ')+Math.ceil(lamps[next].position.x-x-1.75)+' m'); },
+      hint: '穿过三座拱桥，拾取至少三盏莲灯',
+      get result() {
+        return { success: score>=3, message:'拾灯 '+score+'/4'+(score<3?' · 减速靠灯，集齐三盏再靠岸':' · 灯船归埠') };
+      },
       update({ dt, t, action, up, down, left, right, eye, target, cue, hint }) {
         if (action && !started) {
           started = true;
@@ -342,7 +349,10 @@ export function buildCanal(ctx) {
         if (started) {
           speed = damp(speed, 5.4 + Number(up) * 2.1 - Number(down) * 2.4, 2.9, dt);
           x = Math.min(57, x + dt * speed);
-          v = damp(v, (Number(right) - Number(left)) * 2.6, 5, dt);
+          // Passing under each bridge constricts the channel, with a short
+          // eddy just downstream. The long oar cannot reverse instantaneously.
+          const eddy = .46*Math.sin((x-2)*Math.PI/19);
+          v = damp(v, (Number(right)-Number(left))*2.6 + eddy, 3.6, dt);
           // 靠近泊位时平滑收窄航道。右舷的长橹需要比左舷更多的摆动空间。
           const leftLimit = 2 + 0.33 * smoothstep(Math.abs(x - northBerth), 5, 10);
           const rightLimit = 1 + 1.33 * smoothstep(Math.abs(x - southBerth), 5, 12);

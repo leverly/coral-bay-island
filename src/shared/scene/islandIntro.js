@@ -1,13 +1,28 @@
 import * as THREE from 'three';
 
 /* ================================================================== */
-/*  登岛开场镜头：全景高空俯视环绕一周 → 缓慢切入出生点第一人称视角        */
+/*  登岛开场镜头：地标近景 → 高空环绕一周 → 缓慢切入出生点第一人称视角        */
 /*  - 每座岛通用：由地形高度采样自动求岛屿中心、半径与山顶高度            */
 /*  - 环绕一周后沿「岛屿中心 → 出生点」延伸方向缓降到出生点背后           */
 /*  - 最后一帧精确对齐步行相机（眼高 1.68m + 出生朝向），无缝接管        */
 /* ================================================================== */
 
 const EYE_HEIGHT = 1.68;
+// The opening postcard is a dolly through the live scene. Cut to the
+// survey orbit rather than interpolating through roofs or the bridge deck.
+const ESTABLISH = 2.4;
+const VIEWS = {
+  coral:     [[35, 5.6, 68], [32, 6.7, 63], [-2, 9.8, 2], 39],
+  emerald:   [[-4, 22, -17], [-3, 23, -21], [-3, 30, -53], 62],
+  cloudveil: [[-21, 2.58, 26.8], [-16, 2.45, 26.55], [14, 5.9, 26], 44],
+  dream:     [[-16, 11, 39], [-13, 10, 34], [-1, 23, -9], 52],
+  neon:      [[80, 19, 19], [77, 17.5, 23], [29, 18, 47], 56],
+};
+// 竖屏以摩天轮和南星桥为中心，避免横屏边缘的主体被裁掉。
+const PORTRAIT_VIEWS = {
+  coral: [[35, 5.6, 68], [32, 6.7, 63], [-14, 9.8, 13], 42],
+  dream: [[3, 9, 39], [3, 9.5, 35], [-5, 23, -9], 53],
+};
 const ORBIT_DURATION = 4.6;
 const DIVE_DURATION = 3.4;
 const SAMPLE_RANGE = 86;
@@ -33,7 +48,7 @@ export function createIslandIntro() {
 
   const _pos = new THREE.Vector3();
   const _look = new THREE.Vector3();
-  const _tmp = new THREE.Vector3();
+
 
   /** 依据岛屿地形与出生点，预计算环绕与切入轨迹 */
   function prepare({ islandId: id, origin, heightAt, spawn }) {
@@ -148,7 +163,8 @@ export function createIslandIntro() {
       orbitEnd,
       diveCurve,
       lookCurve,
-      duration: ORBIT_DURATION + DIVE_DURATION,
+      view: VIEWS[id],
+      duration: ESTABLISH + ORBIT_DURATION + DIVE_DURATION,
     };
     time = 0;
     active = false;
@@ -159,10 +175,17 @@ export function createIslandIntro() {
   /** 计算某一时刻（秒）的镜头位姿并写入相机 */
   function applyAt(t, camera) {
     if (!cfg || !camera) return;
-    const tt = clamp(t, 0, cfg.duration);
+    const tt = clamp(t, 0, cfg.duration) - ESTABLISH;
     camera.up.set(0, 1, 0);
     let fov;
-    if (tt <= ORBIT_DURATION) {
+    if (tt < 0 && cfg.view) {
+      const portrait = camera.aspect < 0.85 && PORTRAIT_VIEWS[islandId];
+      const [from, to, aim, lens] = portrait || cfg.view;
+      _pos.fromArray(from).lerp(_look.fromArray(to), 1 + tt / ESTABLISH);
+      _look.fromArray(aim);
+      for (const v of [_pos, _look]) { v.x += cfg.origin.x; v.z += cfg.origin.z; }
+      fov = lens + clamp(1 - camera.aspect, 0, .65) * 38;
+    } else if (tt <= ORBIT_DURATION) {
       // —— 全景俯视环绕一周 ——
       const raw = tt / ORBIT_DURATION;
       // 起步先略微停留，末段缓出，让整圈环绕更从容
@@ -242,7 +265,7 @@ export function createIslandIntro() {
     get active() { return active; },
     get done() { return done; },
     get islandId() { return islandId; },
-    get duration() { return cfg ? cfg.duration : ORBIT_DURATION + DIVE_DURATION; },
+    get duration() { return cfg ? cfg.duration : ESTABLISH + ORBIT_DURATION + DIVE_DURATION; },
     get progress() { return cfg ? time / cfg.duration : 0; },
     /** 调试：直接跳到某一进度（0..1） */
     seek(u, camera) { if (cfg) applyAt(clamp(u, 0, 1) * cfg.duration, camera); },

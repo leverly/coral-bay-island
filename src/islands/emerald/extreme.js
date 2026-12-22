@@ -70,9 +70,10 @@ export function createZiplineWorld() {
 
     if (run.s >= LENGTH) {
       const speed = Math.round(run.speed * 3.6);
-      const ok = run.speed <= safeLandingSpeed;
+      const reason = run.speed > safeLandingSpeed ? 'landing-too-fast' : run.ringsHit < 4 ? 'missed-rings' : '';
+      const ok = !reason;
       run.events.push({ type: 'finish', ok, speed });
-      return (run.result = finish(run, ok, ok ? '' : 'landing-too-fast', speed));
+      return (run.result = finish(run, ok, reason, speed));
     }
     return consumeEvents(run);
   }

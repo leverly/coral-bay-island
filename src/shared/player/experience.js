@@ -50,6 +50,8 @@ export function createExperience(islandId, project, factory, cue, hint = () => {
   }
   return {
     project, hint: scene.hint, update, addLook, clearKeys,
+    get result() { return scene.result; },
+    get gauge() { return scene.gauge; },
     setKey(code, down) { if (down) keys.add(code); else keys.delete(code); },
     act() { if (!stopped) frame.action = true; },
     stop() {
@@ -68,6 +70,8 @@ const commands = {
   vertical: ['W / S', '摇杆上下'],
   horizontalAct: ['A / D + E', '摇杆左右 + 互动'],
   verticalAct: ['W / S + E', '摇杆上下 + 互动'],
+  rappel: ['E 蹬壁 · W 减速 · S 放绳', '互动蹬壁 · 上推减速 · 下拉放绳'],
+  tea: ['E 起壶 / 收水', '互动起壶 / 收水'],
   cart: ['E 发车 · W 加速 · S 制动', '互动发车 · 上推加速 · 下拉制动'],
   whale: ['E 启程 · A/D 转向 · W/S 调速', '互动启程 · 左右转向 · 上下调速'],
   bloom: ['A/D 左右 · W/S 升降', '摇杆左右移动、上下升降'],

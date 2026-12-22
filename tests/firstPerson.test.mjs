@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { createExperience, awardExperience } from '../src/shared/player/experience.js';
 import { createVisitor, WALK_SPEED, RUN_SPEED } from '../src/shared/player/visitor.js';
 import { ISLAND_ORIGIN } from '../src/shared/world/origins.js';
-import { createTunnelRide } from '../src/tunnel/ride.js';
 
 const cam = new THREE.PerspectiveCamera(62, 1.6, 0.1, 900);
 const player = createVisitor();
@@ -80,14 +79,4 @@ assert.equal(awardExperience(game, project), 20);
 assert.equal(awardExperience(game, project), 0);
 assert.equal(game.points, 320);
 
-const tube = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 10), new THREE.Vector3(0, -7, 0), new THREE.Vector3(0, -4, -8)]);
-const tunnel = createTunnelRide(tube);
-let arrivals = 0;
-tunnel.start({ from: 'emerald', to: 'dream', onDone: () => arrivals++ });
-for (let i = 0; i < 240; i++) {
-  tunnel.update(1 / 60, i / 60, cam);
-  const u = tunnel.state.progress;
-  assert.ok(cam.position.distanceTo(tube.getPointAt(u < 0.5 ? 2*u*u : 1-2*(1-u)**2)) < 1e-6);
-}
-assert.equal(arrivals, 1);
 console.log('first-person tests passed');

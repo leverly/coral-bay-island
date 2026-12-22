@@ -1,14 +1,6 @@
 import { ISLANDS, ISLAND_BY_ID, islandProgress } from '../world/registry.js';
 import './islandHome.css';
 
-const pitches = {
-  coral: '驾摩托艇冲出浪墙，再坐上过山车俯瞰整座海湾。',
-  emerald: '穿过雨林吊桥，从瀑布顶端一路绳降到翡翠深潭。',
-  cloudveil: '摇橹穿过两岸灯火，登上云阁，挑战峡谷走钢丝。',
-  dream: '踏上星桥，穿过王城，乘浮鲸飞向双月。',
-  neon: '驾驶翼艇穿越六道光环，在西岸发射火箭。',
-};
-
 export function createIslandHome({ getState, getCurrent, onEnter } = {}) {
   const root = document.createElement('div');
   root.className = 'ih';
@@ -71,7 +63,7 @@ export function createIslandHome({ getState, getCurrent, onEnter } = {}) {
     find('strong').textContent = island.en;
     find('h2').textContent = island.name;
     root.classList.toggle('ih-long', island.name.length > 4);
-    find('p').textContent = pitches[activeId];
+    find('p').textContent = island.tagline;
     const price = sport && (state.world?.unlocked?.[sport.key] ? '免费重玩' : `${sport.cost} 点解锁`);
     find('[data-pprog]').textContent = `项目进度  ${done} / ${total}　·　${sport ? sport.name + '　' + price : '环岛竞速　3 圈挑战'}`;
     find('[data-enter]').setAttribute('aria-label', '即刻启程，进入' + island.name);

@@ -111,7 +111,11 @@ function rafting(ctx) {
     let launched = false,
       landed = 0;
     return {
-      hint: '上推加速、下拉减速，穿越四组浮标',
+      get gauge() { return '穿标 '+hits+'/4   ·   '+speed.toFixed(1)+' m/s   ·   '+(gate===4?'靠岸':(gates[gate][1]>0?'右门 ':'左门 ')+Math.ceil(gates[gate][0]-z)+' m'); },
+      hint: '四道标门穿过三道 · 急弯前减速，提前划桨',
+      get result() {
+        return { success: hits >= 3, message: '穿标 ' + hits + '/4' + (hits < 3 ? ' · 提前转向，至少穿过三道' : '') };
+      },
       update({ dt, t, action, left, right, up, down, eye, target, cue, hint }) {
         if (!launched && action) {
           launched = true;
@@ -121,18 +125,27 @@ function rafting(ctx) {
         const grade = waterLevel(z - 0.5) - waterLevel(z + 0.5);
         if (launched && z < 54) {
           speed = damp(speed, 6.65 + grade * 10 + 2 * Number(up) - 2.4 * Number(down), 2.4, dt);
-          velocity = damp(velocity, 3.5 * steer - 0.36 * lane, 5.6, dt);
+          // Flow pushes the raft to the outside of each bend. The paddle
+          // has less authority and takes longer to bite in aerated water.
+          const bend = riverX(z+2) - 2*riverX(z) + riverX(z-2);
+          const crossFlow = clamp(-.038 * speed * speed * bend, -1.05, 1.05);
+          velocity = damp(velocity, (3.8 - .85*grade)*steer - .36*lane + crossFlow, 4.3 - grade, dt);
           const old = z;
           z = Math.min(54, z + speed * dt);
           const limit = riverWidth(z) - 1.66;
           lane = clamp(lane + velocity * dt, -limit, limit);
+          if (Math.abs(lane) === limit && lane * velocity > 0) {
+            speed *= .87;
+            velocity *= -.36;
+          }
           if ([-21, 8, 33].some((drop) => old < drop && z >= drop)) cue('water');
           if (gate < gates.length && z >= gates[gate][0]) {
             const pass = Math.abs(lane + gates[gate][1]) < 1.28;
             if (pass) hits++;
             gate++;
             cue(pass ? 'chime' : 'water');
-            hint((pass ? '穿标成功' : '擦过浮标') + ' · 已穿过 ' + hits + ' / 4');
+            const next = gates[gate];
+            hint((pass ? '穿标' : '漏标') + ' · ' + hits + '/4' + (next ? (next[1] > 0 ? ' · 下一门靠右' : ' · 下一门靠左') : ''));
           }
         }
         const x = riverX(z) + lane,
@@ -195,21 +208,32 @@ function rappel(ctx) {
       drop = 0,
       speed = 0,
       wet = false,
+      pushes = 0,
+      landingSpeed = 0,
       finish = 0;
     const distance = y + 1.52 - (waterLevel(-50) + 1.12);
     const end = new V();
     return {
-      hint: '放绳下降，上推减速、下拉加速，再次互动蹬壁',
+      get gauge() { return '余绳 '+(distance-drop).toFixed(1)+' m   ·   '+speed.toFixed(1)+' m/s   ·   '+(wet?'收绳':swing?'摆动中':'可蹬壁'); },
+      hint: '中途再蹬壁一次 · 进入水雾后减速到 2.5 m/s 以下',
+      get result() {
+        const speed = landingSpeed.toFixed(1) + ' m/s';
+        return { success: pushes >= 2 && landingSpeed <= 2.5, message: pushes < 2
+          ? '中段贴壁 · 摆回时再蹬一次' : (landingSpeed > 2.5 ? '入水过快 · 提前收绳 ' : '轻落水面 · ') + speed };
+      },
       update({ dt, action, up, down, eye, target, cue, hint }) {
         if (action && swing <= 0 && !wet) {
           started = true;
+          pushes++;
           swing = 1;
           cue('air');
         }
         if (started) {
           speed = damp(speed, 3.7 + 2.3 * Number(down) - 2.5 * Number(up), 3, dt);
           drop = Math.min(distance, drop + dt * speed);
-          swing = Math.max(0, swing - dt * 0.47);
+          const previous = swing;
+          swing = Math.max(0, swing - dt * .47);
+          if (previous && !swing && pushes === 1) hint('已摆回瀑壁 · 现在蹬壁');
         }
         const f = drop / distance,
           bounce = Math.sin(swing * Math.PI);
@@ -224,9 +248,12 @@ function rappel(ctx) {
         if (!wet && f > 0.81) {
           wet = true;
           cue('water');
-          hint('进入水雾，收绳准备落水');
+          hint('进入水雾 · 持续减速至 2.5 m/s 以下');
         }
-        if (f === 1) finish += dt;
+        if (f === 1) {
+          if (!finish) landingSpeed = speed;
+          finish += dt;
+        }
         return finish >= 1.12;
       },
       stop: reset,
@@ -284,6 +311,13 @@ function paraglide(ctx) {
       [61, height(61, 73) + 1.58, 73],
     ].map((p) => new V(...p)),
   );
+  const approach = path.getTangentAt(1).cross(new V(0,1,0)).normalize();
+  for(const sign of [-1,1]) {
+    const p = path.getPointAt(1).addScaledVector(approach, sign*2.45);
+    const ground=height(p.x,p.z);
+    rod(root,[p.x,ground-.12,p.z],[p.x,ground+3.8,p.z],.055,line);
+    part(root,new THREE.BoxGeometry(.85,1.06,.06),orange,p.x-.4,ground+3.25,p.z).rotation.y=1.38;
+  }
   const dir = new V(),
     side = new V(),
     upAxis = new V(0, 1, 0);
@@ -292,34 +326,46 @@ function paraglide(ctx) {
       u = 0,
       turn = 0,
       drift = 0,
+      landing = 0,
       finish = 0;
     return {
-      hint: '迎风起飞，左右拉动操纵绳转弯，沿海岸滑翔',
+      get gauge() { return '横移 '+(drift>0?'右 ':'左 ')+Math.abs(drift).toFixed(1)+' m   ·   目标 ±2.45 m'; },
+      hint: '靠近南滩有侧风 · 左右拉绳，对准两面橙旗之间',
+      get result() {
+        const success = Math.abs(landing) <= 2.45;
+        return {success, message: '落点偏差 ' + Math.abs(landing).toFixed(1) + ' m' +
+          (success ? ' · 抵达旗门' : landing > 0 ? ' · 提早向左压伞' : ' · 提早向右压伞')};
+      },
       update({ action, dt, t, left, right, cue, hint, eye, target }) {
         if (!launched && action) {
           launched = true;
           cue('air');
         }
-        if (launched) {
+        if (launched && u < 1) {
           const prev = u;
           u = Math.min(1, u + dt / 15.5);
           turn = damp(turn, Number(right) - Number(left), 3.5, dt);
-          drift = clamp(drift + dt * (turn * 4.8 - drift * 0.45), -7, 7);
+          const wind = .54*Math.sin(u*14) + 1.8*smoothstep(u,.54,.79);
+          drift = clamp(drift + dt * (turn * 4.8 + wind - drift * .36), -6, 6);
           if (prev < 0.55 && u >= 0.55) {
             cue('air');
-            hint('越过海岬，转向南岸沙滩');
+            hint('风吹向右 · 间歇向左压伞，落在双旗之间');
           }
           if (u === 1) {
-            if (!finish) cue('chime');
-            finish += dt;
+            landing = drift;
+            cue(Math.abs(landing) <= 2.45 ? 'chime' : 'rumble');
           }
         }
-        const control = smoothstep(u, 0, 0.15) * (1 - smoothstep(u, 0.68, 0.96));
+        if (u === 1) finish += dt;
+        const control = smoothstep(u, 0, .15);
         path.getPointAt(u, eye);
         path.getTangentAt(u, dir);
         side.crossVectors(dir, upAxis).normalize();
         eye.addScaledVector(side, drift * control);
-        eye.y += control * (0.36 * Math.sin(t * 2.3) - Math.abs(turn) * 0.5);
+        const flare = smoothstep(u,.82,1);
+        eye.y += control * (1-flare) * (.36*Math.sin(t*2.3) - Math.abs(turn)*.5);
+        const ground=height(eye.x,eye.z)+1.58;
+        eye.y = THREE.MathUtils.lerp(Math.max(eye.y,ground),ground,smoothstep(u,.95,1));
         target
           .copy(eye)
           .addScaledVector(dir, 9)

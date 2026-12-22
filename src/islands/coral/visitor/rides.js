@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TAU } from '../../../config.js';
-import { waveHeightAt } from '../races/jetSkiRace.js';
+import { RACE, waveHeightAt } from '../races/jetSkiRace.js';
 
 const { clamp, damp, euclideanModulo } = THREE.MathUtils;
 
@@ -69,7 +69,7 @@ function applyView(camera, state, dt, pitch, roll, fov) {
 /*     不再沿赛道自动巡航或自动转向；松开油门艇自然减速，可自由掉头/倒艇  */
 /* ------------------------------------------------------------------ */
 export function createJetSkiRide(race) {
-  const MAX_SPEED = 36;       // W 全油门（m/s，表速约 130 km/h）
+  const MAX_SPEED = RACE.cruise;       // W 全油门（m/s，表速约 130 km/h）
   const NITRO_SPEED = 48;     // Shift 氮气
   const REVERSE_SPEED = -9;   // S 倒艇
   const ACCEL = 16;           // 加速
@@ -128,6 +128,7 @@ export function createJetSkiRide(race) {
   const ride = createRide('jetski', {
     x: startP.x, z: startP.z, yaw: Math.atan2(startT.x, startT.z),
     u: START_U, prevU: START_U, lane: 0, speed: 0, nitro: 1, nitroActive: false,
+    gatesHit: 0, gateMask: 0, nitroEmpty: false, pitch: 0,
     bank: 0, steerSmooth: 0, scrape: 0, lapsDone: 0, fov: 67,
   }, {
     start: clearKeys,
@@ -158,7 +159,9 @@ export function createJetSkiRide(race) {
     state.steerSmooth += (steer - state.steerSmooth) * Math.min(1, dt * 8);
 
     const canDrive = !race?.state || race.state.phase === 'racing';
-    const wantNitro = canDrive && keys.nitro && keys.up && state.nitro > 0.04;
+    if (state.nitro < 0.04) state.nitroEmpty = true;
+    if (state.nitro >= 0.32) state.nitroEmpty = false;
+    const wantNitro = canDrive && keys.nitro && keys.up && !state.nitroEmpty;
     state.nitroActive = wantNitro;
     if (wantNitro) state.nitro = Math.max(0, state.nitro - dt * 0.34);
     else state.nitro = Math.min(1, state.nitro + dt * 0.13);
@@ -183,9 +186,11 @@ export function createJetSkiRide(race) {
 
     // 转向：低速转向权重降低，倒艇时方向相反
     const absSpeed = Math.abs(state.speed);
-    if (steer !== 0 && absSpeed > 0.2) {
+    if (absSpeed > 0.2) {
       const auth = THREE.MathUtils.clamp(absSpeed / TURN_AUTH, 0, 1);
-      state.yaw += steer * TURN_RATE * auth * (state.speed >= 0 ? 1 : -1) * dt;
+      const turn = state.steerSmooth * TURN_RATE * auth / (1 + (absSpeed / 40) ** 2);
+      state.yaw += turn * Math.sign(state.speed) * dt;
+      state.speed *= Math.exp(-0.00038 * absSpeed * absSpeed * turn * turn * dt);
     }
 
     // 按艇身实际朝向自由前进
@@ -215,6 +220,7 @@ export function createJetSkiRide(race) {
       state.yaw += dY * Math.min(1, dt * 6);
       pr = projectToCourse(state.x, state.z);
     }
+    const prevLane = state.lane;
     state.u = pr.u;
     state.lane = pr.lateral;
 
@@ -222,6 +228,20 @@ export function createJetSkiRide(race) {
     const trackV = (Math.sin(state.yaw) * pr.tx + Math.cos(state.yaw) * pr.tz) * state.speed;
     if (state.prevU > 0.75 && state.u < 0.25 && trackV > 0) state.lapsDone += 1;
     else if (state.prevU < 0.25 && state.u > 0.75 && trackV < 0) state.lapsDone -= 1;
+    // 用穿越瞬间的横向位置判定，每圈每门只判一次，倒艇不可重复补充氮气。
+    if (trackV > 0 && state.lapsDone >= 0 && state.lapsDone < RACE.laps) {
+      for (const [index, gate] of RACE.gates.entries()) {
+        const bit = 1 << (state.lapsDone * RACE.gates.length + index);
+        if ((state.gateMask & bit) || state.prevU >= gate.u || state.u < gate.u) continue;
+        state.gateMask |= bit;
+        const fraction = (gate.u - state.prevU) / (state.u - state.prevU);
+        const lane = THREE.MathUtils.lerp(prevLane, state.lane, fraction);
+        if (Math.abs(lane - gate.lane) <= RACE.gateRadius) {
+          state.gatesHit++;
+          state.nitro = Math.min(1, state.nitro + 0.25);
+        }
+      }
+    }
     state.prevU = state.u;
 
     const lean = state.steerSmooth * 0.20 * Math.min(1, absSpeed / 16);
@@ -238,7 +258,10 @@ export function createJetSkiRide(race) {
     const wave = waveHeightAt(state.x, state.z, t);
     const y = wave + 0.08 + Math.sin(t * 3.4) * 0.025 * speed;
     const roll = state.bank + Math.sin(t * 1.7) * 0.015;
-    const boat = race.posePlayer(state.x, y, state.z, state.yaw, roll, speed, state.steerSmooth);
+    const dx = Math.sin(state.yaw), dz = Math.cos(state.yaw);
+    const rise = waveHeightAt(state.x + dx, state.z + dz, t) - waveHeightAt(state.x - dx, state.z - dz, t);
+    state.pitch = damp(state.pitch, -Math.atan2(rise, 2) - 0.035 * speed, 6, dt);
+    const boat = race.posePlayer(state.x, y, state.z, state.yaw, roll, speed, state.steerSmooth, state.pitch);
     // 艇首沿 +Z；眼睛稍靠后，让把手和仪表落在画面下缘。
     boat.localToWorld(camera.position.set(0, 1.48, 0));
     boat.getWorldQuaternion(camera.quaternion);
@@ -315,7 +338,7 @@ export function createCoasterRide(coaster) {
       const delta = meta.leadU(train) - s.lastU;
       s.progress = Math.min(1, s.progress + (delta < -0.5 ? delta + 1 : Math.max(0, delta)));
       s.laps = Math.floor(s.progress);
-      s.speedKmh = (train.speedMult || 1) * meta.speedU * meta.length * 3.6 * 1.55;
+      s.speedKmh = train.speed * 3.6;
       s.peakKmh = Math.max(s.peakKmh, s.speedKmh);
     },
     sample(s, dt, t, camera) {

@@ -31,16 +31,14 @@ import { createSettingsUI } from './shared/ui/settingsUI.js';
 import { createCarpetFx } from './shared/game/ambientAudio.js';
 import { surfaceAt } from './islands/coral/surface.js';
 import { LAYOUT } from './islands/coral/layout.js';
-import { createStarMap } from './tunnel/starMap.js';
+import { createStarMap } from './shared/ui/starMap.js';
 import { createWorldManager } from './shared/world/worldManager.js';
 import { ISLANDS, ISLAND_BY_ID, NEW_ISLAND_IDS, PROJECT_BY_KEY, SPORT_BY_KEY, islandProgress } from './shared/world/registry.js';
-import { getTunnelRoute } from './tunnel/routes.js';
 import { ISLAND_ORIGIN } from './shared/world/origins.js';
 import { createZiplineRide } from './islands/emerald/sport.js';
 import { createHighlineRide } from './islands/cloudveil/sport.js';
 import { createSkygliderRide } from './islands/dream/sport.js';
 import { createMaglevRide } from './islands/neon/sport.js';
-import { createTunnelRide } from './tunnel/ride.js';
 import { createExtremeHud } from './extreme/hud.js';
 import { SPAWN as emeraldSpawn, FALL, riverX, waterLevel } from './islands/emerald/terrain.js';
 import { buildEmerald } from './islands/emerald/builder.js';
@@ -220,14 +218,12 @@ const gameState = createGameState();
 const G = gameState.data;
 const worldManager = createWorldManager(scene, {
   builders: { emerald: buildEmerald, cloudveil: buildCloudveil, dream: buildDream, neon: buildNeon },
-  onTravelRequest: () => starMap.open(),
   onFacilityAction: (key, facility, islandId) => onMarkerAction(key, facility, islandId),
   onRegisterLights: (root) => registerZoneLights(root),
 });
 const extremeHud = createExtremeHud();
 extremeHud.onRetry = () => { if (isExtremeMode(mode)) retryExtreme(); };
 extremeHud.onExit = () => { if (isExtremeMode(mode)) exitExtremeToWalk(); };
-const tunnelRide = createTunnelRide(worldManager.tunnelScenery.curve);
 const extremeRideCache = {};
 function getExtremeRide(key) {
   if (extremeRideCache[key]) return extremeRideCache[key];
@@ -252,7 +248,11 @@ const starMap = createStarMap({
   getLocalGuide: () => {
     const { pos, yaw } = visitor.visitor;
     const [x, z] = visitor.localXY(pos.x, pos.z);
-    return { player: { x, z, yaw }, points: worldManager.getIsland(currentIsland)?.data?.projects || [] };
+    const points = currentIsland === 'coral'
+      ? interact.inter.items.filter(item => RIDE_MARKER_KEYS.includes(item.key)).map(({ key, position, radius }) =>
+        ({ key, name: RIDE_SUB[key].title, x: position.x, z: position.z, radius }))
+      : worldManager.getIsland(currentIsland)?.data?.projects || [];
+    return { player: { x, z, yaw }, points };
   },
   onTravel: (targetId) => travelToIsland(targetId),
 });
@@ -269,19 +269,6 @@ function syncZoneBadge() {
   zoneBadge.set(z, { index: ZONE_IDS.indexOf(currentZoneId) + 1, total: ZONE_IDS.length, show: !starMap.isOpen(), pulse: false });
 }
 starMap.onVisibilityChange = (open) => { onOverlayVisibilityChange(open); syncZoneBadge(); };
-// 珊瑚湾海底隧道站圆牌并入本岛交互注册表
-{
-  const stMarker = worldManager.stations.coral.marker;
-  stMarker.onUse = () => onMarkerAction('tunnel-coral', 'tunnel');
-  sharedInter.add(stMarker);
-  // 珊瑚湾隧道站（穹顶+下潜门框+圆牌立杆）加入步行碰撞
-  const cs = worldManager.stations.coral;
-  if (cs) {
-    visitor.addColliders?.([
-      { t: 'c', x: cs.x, z: cs.z, r: 3.35 },
-    ]);
-  }
-}
 // 珊瑚湾已有能力补给点；这里补建一座独立酒店，并将服务灯纳入夜景系统。
 const coralFacilities = createServiceFacilities({
   islandId: 'coral', parent: scene, heightAt: coralHeightAt, includeHotel: true, includeEnergy: false,
@@ -516,7 +503,7 @@ function updateAdaptive(rawDt) {
     }
   }
 }
-let mode = 'home'; // home | loading | opening | walk | jetski | ... | zipline | highline | skyglider | maglev | tunnel
+let mode = 'home'; // home | loading | opening | walk | jetski | ... | zipline | highline | skyglider | maglev
 let pendingSpawn = null;
 const EXTREME_MODES = new Set(['zipline', 'highline', 'skyglider', 'maglev']);
 const isExtremeMode = (m) => EXTREME_MODES.has(m);
@@ -558,8 +545,6 @@ function setCoralVisible(v) {
   zoneLoader?.setAllVisible(v);
   const sky = world.sky?.mesh; if (sky) sky.visible = v;
   const water = world.water?.mesh; if (water) water.visible = v;
-  worldManager.stations.coral.group.visible = v;
-  worldManager.stations.coral.marker.group.visible = v;
   if (!v) { interact.setVisible(false); interact.inter.update({ x: 1e9, z: 1e9 }); }
 }
 
@@ -572,7 +557,7 @@ function ensureIslandVisible(id) {
     if (d) {
       visitor.setIsland(id);
       visitor.setWorldObstacles(id, [...(d.obstacles || []), ...(d.colliders || [])], d.walkDecks);
-      // 新岛项目圆牌接上交互回调（体验项目 / 极限运动 / 海底隧道站）
+      // 新岛项目圆牌接上交互回调（体验项目 / 极限运动）
       if (mod) {
         for (const m of mod.markers) {
           if (m.project) {
@@ -595,21 +580,6 @@ function applyIslandEnv(id) {
   const d = worldManager.getIsland(id)?.data;
   const o = ISLAND_ORIGIN[id];
   atmosphere.setEnvironmentOverride(d?.env ? { ...d.env, center: [o.x, 0, o.z] } : null);
-}
-
-function teleportToIslandSpawn(id, spawn = null) {
-  let sp = spawn || ISLAND_SPAWNS[id] || { x: 0, z: 0, yaw: 0 };
-  if (id === 'coral' && !spawn) {
-    const cs = worldManager.stations.coral;
-    if (cs) sp = { x: cs.x + 3.2, z: cs.z + 1.5, yaw: 2.4 };
-  }
-  if (id === 'coral') {
-    visitor.teleport(sp.x, sp.z, sp.yaw, sp.pitch || 0);
-  } else {
-    const o = ISLAND_ORIGIN[id];
-    visitor.teleport(o.x + sp.x, o.z + sp.z, sp.yaw, sp.pitch || 0);
-  }
-  visitor.snap(camera);
 }
 
 function beginBlend(dur) {
@@ -743,7 +713,6 @@ function endAnyRide(resetRace = true) {
   for (const ride of Object.values(extremeRideCache)) {
     if (ride.state.active) { ride.stop(); extremeHud.hide(); }
   }
-  if (tunnelRide.state.active) tunnelRide.stop();
   speedFx.setState(0, false);
 }
 
@@ -796,7 +765,12 @@ function startRide(kind) {
   visitor.setActive(false);
   energyHud.show(false);
   mode = kind;
-  if (kind === 'jetski') race.beginPlayerRide();
+  if (kind === 'jetski') {
+    race.beginPlayerRide();
+    settingsUI.showToast(touchJoy.reset
+      ? '上推油门 · 左右转向 · 奔跑加速 · 穿金门补氮气，挑战 6 门'
+      : 'W 油门 · A/D 转向 · Shift 加速 · 穿金门补氮气，挑战 6 门', 4300);
+  }
   coralRides[kind].start();
   document.body.classList.replace('mode-walk', 'mode-riding');
   interact.setVisible(false);
@@ -831,10 +805,10 @@ function startExtreme(key) {
   interact.setVisible(false);
   extremeHud.hideCard();
   const hint = touchJoy.reset ? {
-    zipline: '峡谷滑翔：左右穿环、上下调高，终点前下拉刹停',
+    zipline: '左右穿过 4 环 · 上下调高 · 终点前下拉刹停',
     highline: '轻推摇杆修正重心，宽容地对抗横风保持平衡',
-    skyglider: '上下升降 · 左右横滚 · 按住冲刺穿环',
-    maglev: '左右走线 · 上推加速 · 下拉制动散热',
+    skyglider: '上下升降 · 左右横滚 · 冲刺并穿过 5 环',
+    maglev: '左右压弯 · 奔跑冲刺 · 下拉制动 · 命中 3 条加速带',
   }[key] : EXTREME_HINTS[key];
   extremeHud.configure({
     title: cfg.name, en: key.toUpperCase(),
@@ -852,16 +826,16 @@ function startExtreme(key) {
 }
 
 const EXTREME_HINTS = {
-  zipline: 'A/D 左右穿越靶环 · W/S 调整高度 · 终点前按住 S 刹停',
+  zipline: 'A/D 至少穿过 4 环 · W/S 调整高度 · 终点前按住 S 刹停',
   highline: '轻推 A/D 修正重心 · 更宽容地顶住山谷横风走到终点',
-  skyglider: 'A/D 左右横滚 · W/S 升降 · 按住 Shift/空格 冲刺穿环',
-  maglev: 'A/D 走线躲弯心 · W/Shift 推进 · S 制动给引擎散热',
+  skyglider: 'A/D 左右横滚 · W/S 升降 · Shift/空格 冲刺 · 穿过 5 环',
+  maglev: 'A/D 压弯 · Shift 冲刺 · S 制动散热 · 命中 3 条加速带',
 };
 const EXTREME_META = {
-  zipline: { extraLabel: '进度 m', m1Label: '速度', m2Label: '连击', m2Cool: true },
+  zipline: { extraLabel: '距离 · 穿环', m1Label: '速度', m2Label: '连击', m2Cool: true },
   highline: { extraLabel: '距离 m', m1Label: '重心', m2Label: '风力', m2Cool: true },
-  skyglider: { extraLabel: '进度', m1Label: '能量', m2Label: '连击', m2Cool: true },
-  maglev: { extraLabel: '圈数', m1Label: '热量', m2Label: '车速', m2Cool: false },
+  skyglider: { extraLabel: '距离 · 穿环', m1Label: '能量', m2Label: '连击', m2Cool: true },
+  maglev: { extraLabel: '圈 · 加速带', m1Label: '热量', m2Label: '车速', m2Cool: false },
 };
 
 function retryExtreme() {
@@ -922,6 +896,7 @@ function syncCloudveilCrowd() {
 
 // 优先返回原有站位，若被占用则由 teleport 在附近寻找合法落点。
 function returnToIsland() {
+  settingsUI.setGauge();
   mode = 'walk';
   document.body.classList.replace('mode-riding', 'mode-walk');
   if (currentIsland === 'coral') syncCrowdCollisions();
@@ -959,11 +934,13 @@ function startExperience(project) {
 function endExperience(completed) {
   if (!experience) return;
   resetInput();
-  const { project } = experience;
+  const { project, result } = experience;
+  const passed = completed && (result?.success ?? true);
   experience.stop();
   experience = null;
   settingsUI.showToast('', 0);
-  if (completed && awardExperience(G, project)) {
+  const reward = passed ? awardExperience(G, project) : 0;
+  if (reward) {
     gameState.save();
     pointsHud.set(G.points, G.ticket);
     pointsHud.pulseGain();
@@ -972,6 +949,10 @@ function endExperience(completed) {
     refreshExperienceSigns(currentIsland);
   }
   returnToIsland();
+  if (completed && result) {
+    const outcome = passed ? (reward ? '首通 +' + reward + ' 点' : '挑战完成') : (touchJoy.reset ? '点互动重试' : '按 E 重试');
+    settingsUI.showToast(result.message + ' · ' + outcome, 4800);
+  }
 }
 
 function refreshExperienceSigns(id) {
@@ -988,99 +969,12 @@ function refreshExperienceSigns(id) {
   }
 }
 
-/* ---- 跳岛：从海底隧道站打开星图后选择目标岛 ---- */
-let travelLock = false;
-async function travelToIsland(targetId) {
-  if (zoneNav.loading) return;
-  if (travelLock || !ISLAND_BY_ID[targetId] || targetId === currentIsland) return;
-  if (mode !== 'walk') return;
-  const route = getTunnelRoute(currentIsland, targetId);
-  saveEnergyProgress(true);
-  travelLock = true;
-  visitor.setActive(false);
-  visitor.clearKeys();
-  // 目标岛尚未加载（例如首页直接进入了其它岛）：先加载再出发
-  if (!isIslandLoaded(targetId)) {
-    zoneNav.loading = true;
-    zoneUI.begin(islandLoaderMeta(targetId), {});
-    zoneUI.setProgress(0.03);
-    try {
-      await loadIsland(targetId, (p) => zoneUI.setProgress(0.03 + p * 0.94));
-    } catch (err) {
-      console.error('[travel] 目标岛加载失败:', err);
-    }
-    zoneUI.setProgress(1);
-    await zoneUI.end({ holdMs: 120 });
-    zoneNav.loading = false;
-    if (!isIslandLoaded(targetId) || targetId === currentIsland) {
-      travelLock = false;
-      if (mode === 'walk') visitor.setActive(true);
-      return;
-    }
-  }
-  interact.setVisible(false);
-  energyHud.show(false);
-  settingsUI.showToast('海底隧道 · 潜航中…', 2200);
-  tunnelRide.start({
-    from: currentIsland, to: targetId, duration: 4.2,
-    onEnter: () => {
-      mode = 'tunnel';
-      document.body.classList.remove('mode-walk');
-      document.body.classList.add('mode-riding');
-      // 显示隧道场景
-      syncZoneBadge();
-      if (currentIsland === 'coral') setCoralVisible(false);
-      else worldManager.islands[currentIsland]?.root && (worldManager.islands[currentIsland].root.visible = false);
-      worldManager.tunnelScenery.group.visible = true;
-      resetInput();
-    },
-    onDone: () => {
-      worldManager.tunnelScenery.group.visible = false;
-      const prev = currentIsland;
-      currentIsland = targetId;
-      const W = G.world || (G.world = { projects: {}, records: {}, visited: { coral: true }, zones: {}, current: 'coral' });
-      W.current = targetId;
-      W.visited[targetId] = true;
-      gameState.save();
-      travelLock = false;
-      document.body.classList.add('mode-walk');
-      document.body.classList.remove('mode-riding');
-      if (targetId === 'coral') {
-        setCoralVisible(true);
-        if (worldManager.islands[prev]?.root) worldManager.islands[prev].root.visible = false;
-        refreshEntryState(true);
-        refreshRideSubtitles();
-        refreshMarkerRecords();
-        refreshGuideBoard();
-      } else {
-        const mod = worldManager.ensureIsland(targetId);
-        if (mod?.root) mod.root.visible = true;
-        // 隐藏其它新岛
-        for (const id of NEW_ISLAND_IDS) {
-          if (id !== targetId && worldManager.islands[id]?.built) worldManager.islands[id].root.visible = false;
-        }
-      }
-      ensureIslandVisible(targetId);
-      syncActivityGate();
-      applyIslandEnv(targetId);
-      visitor.setDynamicColliders?.([]);
-      // 抵达后同样播放「全景俯视环绕一周 → 切入出生点」开场
-      let spLocal;
-      if (targetId === 'coral') {
-        const sp = getVisitorSpawn();
-        spLocal = { x: sp.x, z: sp.z, yaw: sp.yaw, pitch: sp.pitch || 0 };
-      } else {
-        spLocal = ISLAND_SPAWNS[targetId] || { x: 0, z: 0, yaw: 0 };
-      }
-      startIslandIntro(targetId, spLocal, { arrived: true });
-      starMap.refresh();
-    },
-  });
-  beginBlend(0.6);
-  cameraBlend.cut = true;
+/* ---- 首页和星图共用登岛流程 ---- */
+function travelToIsland(id) {
+  if (mode !== 'walk' || id === currentIsland) return false;
+  return enterIsland(id, { arrived: true });
 }
 
-/* ---- 首页选岛与按需加载 ---- */
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
 function isIslandLoaded(id) {
@@ -1141,74 +1035,55 @@ function markIslandVisited(id) {
   gameState.save();
 }
 
-/** 首次从首页进入珊瑚湾：接入场景与区域状态，播放开场推近镜头 */
-function enterCoralInitial() {
-  currentIsland = 'coral';
-  syncActivityGate();
-  showOnlyIsland('coral');
-  ensureIslandVisible('coral');
-  applyIslandEnv('coral');
-  markIslandVisited('coral');
-  enterZone('arrival', { initial: true });
-  refreshEntryState(true);
-  refreshRideSubtitles();
-  refreshMarkerRecords();
-  refreshGuideBoard();
-  starMap.refresh();
-  document.body.classList.add('mode-walk');
-  document.body.classList.remove('mode-riding');
-  const sp = getVisitorSpawn();
-  startIslandIntro('coral', sp);
-}
+/** 首页选岛和星图切岛都从正常出生点开始，复访时直接使用已加载的场景。 */
+async function enterIsland(id, { arrived = false } = {}) {
+  if (zoneNav.loading || !ISLAND_BY_ID[id]) return false;
+  if (arrived) saveEnergyProgress(true);
+  else islandHome?.hide();
+  resetInput();
+  visitor.setActive(false);
+  if (!isIslandLoaded(id)) {
+    mode = 'loading';
+    zoneNav.loading = true;
+    zoneUI.begin(islandLoaderMeta(id), {});
+    zoneUI.setProgress(0.03);
+    try {
+      await loadIsland(id, p => zoneUI.setProgress(0.03 + p * 0.94));
+      zoneUI.setProgress(1);
+      await zoneUI.end({ holdMs: 160 });
+    } catch (err) {
+      console.error('[island] 加载失败', err);
+      await zoneUI.end({ holdMs: 80 });
+      mode = arrived ? 'walk' : 'home';
+      showOnlyIsland(currentIsland);
+      if (arrived) visitor.setActive(true);
+      else islandHome?.show();
+      islandHome?.resetEnter();
+      settingsUI.showToast('海岛加载失败，请重试', 2500);
+      return false;
+    } finally {
+      zoneNav.loading = false;
+    }
+  }
 
-/** 从首页进入某座主题岛：先播放全景开场，再落到岛上出生点开始步行 */
-function enterNewIsland(id) {
+  cameraBlend = null;
+  canvas.style.opacity = '';
   currentIsland = id;
-  syncActivityGate();
+  visitor.setDynamicColliders?.([]);
   showOnlyIsland(id);
   ensureIslandVisible(id);
+  syncActivityGate();
   applyIslandEnv(id);
   markIslandVisited(id);
-  visitor.setDynamicColliders?.([]);
+  if (id === 'coral') {
+    enterZone('arrival', { initial: true });
+    refreshEntryState(true);
+    refreshMarkerRecords();
+    refreshGuideBoard();
+  }
   document.body.classList.add('mode-walk');
   document.body.classList.remove('mode-riding');
-  startIslandIntro(id, ISLAND_SPAWNS[id] || { x: 0, z: 0, yaw: 0 });
-}
-
-let enterLock = false;
-/** 首页点击岛屿：加载该岛并直接进入 */
-async function enterIslandFromHome(id) {
-  if (enterLock || !ISLAND_BY_ID[id]) return false;
-  enterLock = true;
-  mode = 'loading';
-  zoneNav.loading = true;
-  islandHome?.hide();
-  visitor.setActive(false);
-  visitor.clearKeys();
-  zoneUI.begin(islandLoaderMeta(id), {});
-  zoneUI.setProgress(0.03);
-  let failed = false;
-  try {
-    await loadIsland(id, (p) => zoneUI.setProgress(0.03 + p * 0.94));
-  } catch (err) {
-    failed = true;
-    console.error('[island] 加载失败:', err);
-  }
-  if (failed) {
-    zoneUI.end({ holdMs: 80 });
-    zoneNav.loading = false;
-    enterLock = false;
-    if (mode === 'walk') visitor.setActive(true);
-    else { mode = 'home'; islandHome?.show(); }
-    islandHome?.resetEnter();
-    return false;
-  }
-  zoneUI.setProgress(1);
-  await zoneUI.end({ holdMs: 160 });
-  zoneNav.loading = false;
-  enterLock = false;
-  if (id === 'coral') enterCoralInitial();
-  else enterNewIsland(id);
+  startIslandIntro(id, id === 'coral' ? getVisitorSpawn() : ISLAND_SPAWNS[id], { arrived });
   islandHome?.resetEnter();
   return true;
 }
@@ -1220,8 +1095,6 @@ function onMarkerAction(key, action) {
     buyTicket();
   } else if (key === 'energy-shop') {
     buyEnergyFood();
-  } else if (key.startsWith('tunnel-')) {
-    starMap.open();
   } else if (SPORT_BY_KEY[key]) {
     startExtreme(key);
   } else if (PROJECT_BY_KEY[key] && PROJECT_BY_KEY[key].type === 'experience') {
@@ -1306,6 +1179,7 @@ function completeRide(rideId) {
   } else if (rideId === 'ship') {
     rec.bestExcite = Math.max(rec.bestExcite || 0, shipRide.state.excite || 0);
   } else if (rideId === 'jetski') {
+    rec.bestGates = Math.max(rec.bestGates || 0, jetRide.state.gatesHit);
     rec.bestTime = (rec.bestTime == null || (race.state.playerTime && race.state.playerTime < rec.bestTime)) ? race.state.playerTime : rec.bestTime;
     rec.bestPlace = (rec.bestPlace == null || (race.state.playerPlace && race.state.playerPlace < rec.bestPlace)) ? race.state.playerPlace : rec.bestPlace;
   }
@@ -1315,7 +1189,11 @@ function completeRide(rideId) {
     refreshRideSubtitles();
     sfx.reward();
     pointsHud.pulseGain();
-    settingsUI.showToast(`首次完成 +${bonus} 点`, 1800);
+    if (rideId !== 'jetski') settingsUI.showToast(`首次完成 +${bonus} 点`, 1800);
+  }
+  if (rideId === 'jetski') {
+    const n = jetRide.state.gatesHit;
+    settingsUI.showToast(`第 ${race.state.playerPlace} 名 · 金门 ${n}/12${n >= 6 ? ' 达标' : ''} · 最佳 ${rec.bestGates} 门${bonus ? ' · +' + bonus + ' 点' : ''}`, 4200);
   }
   refreshMarkerRecords();
   checkParkCompletion();
@@ -1455,7 +1333,7 @@ let lookPointer = null, lastX = 0, lastY = 0;
 function firstPersonActive() {
   if (settingsUI.isOpen() || starMap.isOpen() || zoneNav.loading) return false;
   if (isExtremeMode(mode)) return !extremeRideCache[mode]?.state.finishedShown;
-  return mode === 'walk' || isRideMode(mode) || mode === 'experience' || mode === 'tunnel';
+  return mode === 'walk' || isRideMode(mode) || mode === 'experience';
 }
 function applyLook(dx, dy) {
   if (mode !== 'walk') { dx *= sensitivity; dy *= sensitivity; }
@@ -1463,7 +1341,6 @@ function applyLook(dx, dy) {
   if (mode === 'walk') visitor.addLook(dx, dy);
   else if (isRideMode(mode)) coralRides[mode].addLook(dx, dy);
   else if (isExtremeMode(mode)) extremeRides[mode].addLook(dx, dy);
-  else if (mode === 'tunnel') tunnelRide.addLook(dx, dy);
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -1663,15 +1540,15 @@ function updateExtremeHud(key, sim, ride) {
   const score = sim.score || 0;
   const time = sim.time || 0;
   if (key === 'zipline') {
-    extremeHud.update({ score, time, extra: Math.round(prog), m1: sim.speed / 34, m1Text: `${Math.round(sim.speed * 3.6)}km/h`, m2: Math.min(1, sim.combo / 6), m2Text: `x${sim.combo}` });
+    extremeHud.update({ score, time, extra: `${Math.round(prog)}m · ${sim.ringsHit}/${sim.ringsTotal}`, m1: sim.speed / 34, m1Text: `${Math.round(sim.speed * 3.6)}km/h`, m2: Math.min(1, sim.combo / 6), m2Text: `x${sim.combo}` });
   } else if (key === 'highline') {
     const limit = ride.world.MAX_TILT || 0.48;
     const balance = Math.max(0, 1 - Math.abs(sim.tilt) / limit);
     extremeHud.update({ score, time, extra: prog.toFixed(1), m1: balance, m1Text: `${Math.round(balance * 100)}%`, m2: (sim.wind + 1) / 2, m2Text: `${sim.wind > 0 ? '→' : '←'} ${Math.abs(sim.wind).toFixed(2)}` });
   } else if (key === 'skyglider') {
-    extremeHud.update({ score, time, extra: Math.round(prog), m1: sim.energy, m1Text: `${Math.round(sim.energy * 100)}%`, m2: Math.min(1, sim.combo / 6), m2Text: `x${sim.combo}` });
+    extremeHud.update({ score, time, extra: `${Math.round(prog)}m · ${sim.ringsHit}/${sim.ringsTotal}`, m1: sim.energy, m1Text: `${Math.round(sim.energy * 100)}%`, m2: Math.min(1, sim.combo / 6), m2Text: `x${sim.combo}` });
   } else if (key === 'maglev') {
-    extremeHud.update({ score, time, extra: `${Math.min(ride.world.LAPS, sim.lap + 1)}/${ride.world.LAPS}`, m1: sim.heat, m1Text: `${Math.round(sim.heat * 100)}%`, m2: Math.min(1, sim.speed / 66), m2Text: `${Math.round(sim.speed * 3.6)}km/h` });
+    extremeHud.update({ score, time, extra: `${Math.min(ride.world.LAPS, sim.lap + 1)}/${ride.world.LAPS} · ${sim.padsHit >= 3 ? '✓ ' + sim.padsHit : sim.padsHit + '/3'}`, m1: sim.heat, m1Text: `${Math.round(sim.heat * 100)}%`, m2: Math.min(1, sim.speed / 66), m2Text: `${Math.round(sim.speed * 3.6)}km/h` });
   }
 }
 
@@ -1693,7 +1570,16 @@ function showExtremeResult(key, result) {
     rows.push(['总用时', `${result.time.toFixed(2)}s`], ['最快单圈', result.bestLap != null ? `${result.bestLap.toFixed(2)}s` : '—'], ['加速带', `${result.padsHit}/${extremeRides[key].world.boostPads.length * extremeRides[key].world.LAPS}`], ['极速', `${result.speedKmh} km/h`]);
   }
   onOverlayVisibilityChange(true);
-  const subtitle = bonus ? `首通奖励 +${bonus} 点` : G.world.projects[key] ? '首通奖励已领取' : '首次成功可领取奖励';
+  const tips = {
+    'landing-too-fast': '在最后 28 米制动，落地速度控制在 63 km/h 以内',
+    'missed-rings': key === 'zipline' ? '至少穿过 4 环，最后一段减速' : '至少穿过 5 环，先稳住航向再冲刺',
+    'missed-pads': '两圈至少命中 3 条加速带，入弯前向弯内转向',
+    fall: '用短促的反向轻推稳住重心，峡谷中央风更强',
+    crash: '避开浮石，留足转向的距离',
+  };
+  const subtitle = result.success
+    ? (bonus ? `首通奖励 +${bonus} 点` : '首通奖励已领取')
+    : (tips[result.reason] || '可免费重试');
   extremeHud.showCard({ ...result, rows }, Math.round(best), `${cfg.name} · 挑战${result.success ? '成功' : '失败'}`, subtitle);
   if (result.success) sfx.fanfare?.(); else sfx.crash?.();
   pointsHud.set(G.points, G.ticket);
@@ -1710,12 +1596,10 @@ function frame(dt) {
     return;
   }
 
-  if (mode !== 'tunnel') {
-    if (currentIsland === 'coral') {
-      for (const fn of world.updatables) fn(elapsed, dt);
-    }
-    if (mode !== 'walk') worldManager.update(elapsed, dt, currentIsland, null);
+  if (currentIsland === 'coral') {
+    for (const fn of world.updatables) fn(elapsed, dt);
   }
+  if (mode !== 'walk') worldManager.update(elapsed, dt, currentIsland, null);
   if (mode === 'opening') {
     // 登岛开场：全景俯视环绕一周 → 缓慢切入出生点（用未截断的真实帧间隔保证低帧率下也按真实时长完成）
     const finished = openingShot.update(Math.max(dt, lastRawDt), camera);
@@ -1732,6 +1616,7 @@ function frame(dt) {
   if (currentIsland === 'cloudveil' && mode !== 'walk') syncCloudveilCrowd();
   if (experience) {
     if (experience.update(dt, camera, touchJoy)) endExperience(true);
+    else settingsUI.setGauge(experience.gauge);
   } else if (mode === 'jetski') {
     if (touchJoy.active || touchJoy.running) {
       const steer = touchJoy.x < -0.25 ? -1 : touchJoy.x > 0.25 ? 1 : 0;
@@ -1746,17 +1631,19 @@ function frame(dt) {
       jetRide.clearKeys();
       touchJoy.wasActive = false;
     }
+    const previousGates = jetRide.state.gatesHit;
     jetRide.update(dt, elapsed, camera);
     if (jetRide.state.phase === 'riding') {
       race.startRace();
       race.update(elapsed, dt);
       const rs = jetRide.state;
       const speedAbs = Math.abs(rs.speed);
-      // 表速换算（36 m/s ≈ 160 km/h 表速，氮气 48 m/s ≈ 215 km/h）
+      if (rs.gatesHit > previousGates) sfx.gate(true);
       const kmh = Math.round(speedAbs * 3.6);
       const info = race.syncPlayerRide(
         rs.u, rs.lane, speedAbs / 36, kmh, rs.lapsDone,
       );
+      settingsUI.setGauge(`${info.lap}/3 圈 · 第 ${info.place} 名 · ${kmh} km/h · 金门 ${rs.gatesHit}/12 · 氮气 ${Math.round(rs.nitro * 100)}%`);
       const speedNorm = Math.min(1.2, speedAbs / 48);
       speedFx.setState(speedNorm, rs.nitroActive);
       _fxBack.set(0, 0, -1).applyQuaternion(camera.quaternion);
@@ -1781,6 +1668,7 @@ function frame(dt) {
         (lookKeys.has('ArrowDown') - lookKeys.has('ArrowUp')) * dt * 480);
     }
     ride.update(dt, elapsed, camera);
+    if (mode === 'coaster') settingsUI.setGauge(`${Math.round(ride.state.speedKmh)} km/h · 峰值 ${Math.round(ride.state.peakKmh)} km/h`);
     race.update(elapsed, dt);
     if (ride.state.finished) {
       completeRide(mode);
@@ -1821,9 +1709,6 @@ function frame(dt) {
         showExtremeResult(key, result);
       }
     }
-  } else if (mode === 'tunnel') {
-    tunnelRide.update(dt, elapsed, camera);
-    worldManager.tunnelScenery.updatables.forEach((fn) => fn(elapsed, dt));
   } else if (mode === 'walk') {
     if (currentIsland === 'coral') {
       if (zoneNav.loading) {
@@ -1927,9 +1812,6 @@ function frame(dt) {
       applyShake(dt, 0.18 + sn * 0.55 + twitch * 0.5, (ride.state.steerSmooth || 0) * 0.02);
       ambient.update(dt, elapsed, { mode, speed: sn, boost: !!sim?.boosting });
     }
-  } else if (mode === 'tunnel') {
-    applyShake(dt, 0.05, 0);
-    ambient.update(dt, elapsed, { mode: 'carousel', speed: 0.28 });
   } else if (mode === 'pendulum' || mode === 'ship') {
     const excite = (mode === 'pendulum' ? pendulumRide.state.excite : shipRide.state.excite) || 0;
     speedBlur = excite * 0.22;
@@ -2071,7 +1953,7 @@ openingShot.poseInitial(camera);
 islandHome = createIslandHome({
   getState: () => G,
   getCurrent: () => currentIsland,
-  onEnter: (id) => enterIslandFromHome(id),
+  onEnter: enterIsland,
 });
 animate();
 
@@ -2116,11 +1998,11 @@ function applyQuality() {
 window.__park = {
   scene, camera, renderer, world, race, atmosphere, post, ambient, settingsUI, adaptive, THREE,
   visitor, jetRide, wheelRide, coasterRide, carouselRide, pendulumRide, shipRide, interact, speedFx,
-  starMap, worldManager, extremeHud, tunnelRide,
+  starMap, worldManager, extremeHud,
   extremeRides, ISLANDS,
   travelToIsland, startExtreme, exitExtremeToWalk,
   getCurrentIsland: () => currentIsland,
-  islandHome, enterIsland: enterIslandFromHome, loadIsland, isIslandLoaded,
+  islandHome, enterIsland, loadIsland, isIslandLoaded,
   enterWalk, exitRideToWalk, startRide, buyTicket, openingShot, refreshMarkerRecords, refreshRideSubtitles, refreshGuideBoard, checkParkCompletion, completionSnapshot, festival,
   game: { G, collectibles, completeRide, getState: () => gameState, pointsHud, energyHud, RIDE_COSTS, TICKET_PRICE, ENERGY_MAX, FOOD_COST },
   getMode: () => mode,

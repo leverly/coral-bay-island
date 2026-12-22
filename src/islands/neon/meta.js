@@ -7,8 +7,9 @@ export const META = {
   "name": "霓虹环礁",
   "en": "NEON ATOLL",
   "theme": "科幻未来",
-  "tagline": "驾驶翼艇穿越云门，点火发射轨道火箭",
-  "description": "沿星港步道前往东侧机坪，驾驶翼艇穿过高楼间的光环。去西岸校准发射器，看火箭飞越潟湖上空。",
+  "voyage": "neon_launch",
+  "tagline": "驾磁浮列车跨海压弯，到星港点燃轨道火箭。",
+  "description": "引潮航路的终点已建成星港。潮汐为跨海磁轨蓄能，西岸升空的火箭把新一代航标送入轨道。",
   "color": "#18d6e8",
   "accent": "#ff4fd8",
   "deep": "#0a2338",
@@ -68,7 +69,7 @@ export const META = {
           "icon": "🏗️",
           "type": "experience",
           "reward": 25,
-          "desc": "左移吊具抓起货箱，转运到右侧蓝色泊位",
+          "desc": "提前收杆，等吊具摆稳再抓取和卸货",
           "x": -13.3, "z": -10, "radius": 2.6,
           "controls": "horizontalAct",
           "landmark": "西北货运泊位"
@@ -96,7 +97,7 @@ export const META = {
           "icon": "🤿",
           "type": "experience",
           "reward": 25,
-          "desc": "操控潜航器下潜，声呐扫描礁群中的信标后上浮回收",
+          "desc": "抵消浮力，在信标旁低速扫描，上浮回收潜航器",
           "x": -13.3, "z": 10, "radius": 2.6,
           "controls": "verticalAct",
           "landmark": "西南探测栈桥"
@@ -133,7 +134,7 @@ export const META = {
           "icon": "🏎",
           "type": "sport",
           "cost": 80,
-          "desc": "420 m 磁浮竞速：A/D 走线，W/Shift 推进，S 制动散热"
+          "desc": "每圈 420 m，两圈命中至少三条加速带，制动可散热"
         }
       ]
     }

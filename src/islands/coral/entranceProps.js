@@ -1,3 +1,6 @@
+import { stand, visitorModel } from '../../shared/island-kit/visitorModel.js';
+import { applySurface } from '../../shared/core/realMaterials.js';
+import { bakeStatic } from '../../shared/island-kit/kit.js';
 import * as THREE from 'three';
 import { heightAt } from './terrain.js';
 import { LAYOUT } from './layout.js';
@@ -113,6 +116,8 @@ function buildTicketBooth(wx, wz) {
   const dark = std('#22303c', { roughness: 0.85 });
   const gold = new THREE.MeshStandardMaterial({ color: '#ffd166', roughness: 0.35, metalness: 0.45, emissive: '#ffb300', emissiveIntensity: 0.22 });
 
+  applySurface(wood, 'wood', { repeat: [2, 1] });
+  for (const m of [cream, teal, coral]) applySurface(m, 'wood', {strength:.32});
   // 底座木平台
   const deck = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.18, 2.0), wood);
   deck.position.y = 0.09;
@@ -186,6 +191,7 @@ function buildTicketBooth(wx, wz) {
   awning.rotation.x = 0.42;
   const awningMatA = std('#ff6b5e', { roughness: 0.7, side: THREE.DoubleSide });
   const awningMatB = std('#fff6e6', { roughness: 0.7, side: THREE.DoubleSide });
+  for (const m of [awningMatA, awningMatB]) applySurface(m, 'fabric', {repeat: [1,3], strength:.64});
   const stripeN = 9;
   const stripeW = (W + 0.4) / stripeN;
   for (let i = 0; i < stripeN; i++) {
@@ -236,6 +242,27 @@ function buildTicketBooth(wx, wz) {
     g.add(prop);
   }
 
+  const fittings = new THREE.Group();
+  function panel(m,x,y,z,w,h,d) {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
+    o.position.set(x,y,z);
+    fittings.add(o);
+    return o;
+  }
+  for (let i=-6; i<=6; i++) panel(cream,i*.193,.675,.874,.014,.92,.02);
+  for (const h of [.25,1.116]) panel(teal,0,h,.89,2.54,.073,.054);
+  panel(dark,.75,1.315,.886,.38,.089,.277);
+  panel(dark,.75,1.431,.864,.301,.209,.087).rotation.x=-.24;
+  panel(teal,.75,1.438,.916,.252,.148,.013).rotation.x=-.24;
+  for (let i=0;i<4;i++) panel(i%2 ? gold:cream,-.56,1.28+i*.014,.968,.278,.014,.143).rotation.y=i*.089;
+  panel(wood,0,1.58,-.58,2.16,.044,.32);
+  bakeStatic(fittings);
+  g.add(fittings);
+  const staff = stand(visitorModel(1,'#218b8e','#e0ac87','#324d62','#ee5748'),std('#ffffff',{vertexColors:true}));
+  staff.group.position.set(.18,.18,.32);
+  staff.group.scale.setScalar(1.085);
+  staff.arms[1].rotation.x=-1.27;
+  g.add(staff.group);
   // 暖光
   const light = new THREE.PointLight('#ffd28a', 5, 7, 2);
   light.position.set(0, 2.0, 0.9);

@@ -33,7 +33,7 @@ const cases = [
   ['neon', buildNeon, createMaglevRide],
 ];
 for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、事件与重试`, () => {
-  const { sport, root, experiences, projects: points, crowd } = scene(build);
+  const { sport, root, experiences, projects: points, crowd, updatables } = scene(build);
   if (id === 'cloudveil') assert.ok(crowd?.userData?.count >= 24, '云阙应有游客人群');
   const ride = create({ sport });
   const gear = createEquipment(sport.kind);
@@ -52,6 +52,16 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
       assert.ok(ndc.toArray().every(v => Math.abs(v) < 1), `目标不在视野内：${ndc.toArray()}`);
     }
   };
+  if (id === 'neon') {
+    // 各车厢朝向要沿本地轨迹，挂到平移过的世界根节点后也不变。
+    root.position.copy(origin);
+    const { curve, express } = sport.maglev;
+    for (const tick of updatables) tick(1, 1 / 60);
+    const head = express.children[0];
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(head.quaternion);
+    assert.ok(forward.dot(curve.getTangentAt(0.135)) > 0.999);
+    root.position.set(0, 0, 0);
+  }
   let entered = 0;
   ride.start(({ mode, sim }) => {
     assert.equal(mode, sport.kind);
@@ -60,7 +70,7 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
   });
   update(0.1);
   const start = localEye(), facing = camera.quaternion.clone(), fov = camera.fov;
-  assert.ok(start.length() < ({ emerald: 49, cloudveil: 50, dream: 70, neon: 45 }[id]) && start.y > 5);
+  assert.ok(start.length() < ({ emerald: 49, cloudveil: 50, dream: 70, neon: 61 }[id]) && start.y > 5);
   assert.equal(ride.state.phase, 'entering');
   assert.equal(entered, 0);
   update(0.91);
@@ -126,6 +136,9 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
     assert.equal(sport.glide.obstacles[0].visible, false);
   } else {
     const { curve } = sport.maglev;
+    assert.ok(Math.abs(curve.getLength() - world.LENGTH) < .01);
+    assert.ok(curve.points.every(p => Math.hypot(p.x,p.z)>55 && p.y>3));
+    assert.ok(curve.points.some(p => p.y>12));
     close(start, curve.getPointAt(0).add(new THREE.Vector3(0, 1.52, 0)));
     for (const pad of run.pads) {
       const p = maglevPoint(curve, pad.s / world.LENGTH, pad.lane);
@@ -167,7 +180,7 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
   const projects = Object.values(PROJECT_BY_KEY).filter(p => p.islandId === id && p.type === 'experience');
   assert.equal(projects.length, { emerald: 8, cloudveil: 13, dream: 12, neon: 7 }[id]);
   assert.deepEqual(points.map(p => p.key).sort(), [...projects.map(p => p.key), sport.kind].sort());
-  assert.equal(projects.filter(p => fieldTrips[p.key]).length, { emerald: 5, cloudveil: 10, dream: 10, neon: 4 }[id]);
+  assert.equal(projects.filter(p => fieldTrips[p.key]).length, { emerald: 5, cloudveil: 11, dream: 10, neon: 4 }[id]);
   for (const project of projects) {
     const range = id === 'cloudveil' ? 72 : id === 'dream' ? 106 : { neon_launch: 86, emerald_rappel: 79, emerald_paraglide: 119, emerald_rafting: 56 }[project.key] || 50;
     const startExperience = () => createExperience(id, project, experiences[project.key], () => {});
@@ -184,6 +197,18 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
       assert.ok(camera.quaternion.toArray().every(Number.isFinite), project.key);
     }
     replay.stop();
+    // 只按一次出发可以到站，但没有满足技巧要求，不能当作通关。
+    if (['emerald_rafting', 'emerald_rappel', 'emerald_paraglide', 'cloudveil_tea',
+      'cloudveil_skiff', 'dream_balloon', 'dream_whale'].includes(project.key)) {
+      const idle = startExperience();
+      idle.act();
+      let arrived = false;
+      for (let i = 0; i < 1200 && !arrived; i++) arrived = idle.update(1 / 30, camera, stick);
+      assert.ok(arrived, project.key + ' 未安全返回');
+      assert.equal(idle.result.success, false, project.key + ' 未操作却获得奖励');
+      assert.ok(idle.result.message);
+      idle.stop();
+    }
     const route = fieldTrips[project.key];
     if (!route) continue;
     const point = points.find(p => p.key === project.key);
@@ -212,6 +237,7 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
         if (done) break;
       }
       assert.ok(done, `${project.key} ${touch ? '触屏' : '键盘'}未完成`);
+      assert.notEqual(session.result?.success,false,project.key+' '+session.result?.message);
       assert.ok(cues.length, `${project.key} 缺少音效反馈`);
       session.stop();
     }
