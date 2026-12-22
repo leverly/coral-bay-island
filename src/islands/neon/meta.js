@@ -7,8 +7,8 @@ export const META = {
   "name": "霓虹环礁",
   "en": "NEON ATOLL",
   "theme": "科幻未来",
-  "tagline": "悬浮光轨、反重力塔与磁浮环道的未来之城",
-  "description": "一座建在环礁上的未来城市：全息中继站、零重力实验塔与环绕全岛的磁浮高架。戴上头盔，在光轨上刷新纪录。",
+  "tagline": "驾驶翼艇穿越云门，点火发射轨道火箭",
+  "description": "沿星港步道前往东侧机坪，驾驶翼艇穿过高楼间的光环。去西岸校准发射器，看火箭飞越潟湖上空。",
   "color": "#18d6e8",
   "accent": "#ff4fd8",
   "deep": "#0a2338",
@@ -20,8 +20,8 @@ export const META = {
   "highlights": [
     "磁浮环道",
     "反重力塔",
-    "全息中继站",
-    "星港大厅"
+    "云门飞行",
+    "轨道发射"
   ],
   "sport": {
     "key": "maglev",
@@ -31,6 +31,22 @@ export const META = {
     "kind": "maglev"
   },
   "zones": [
+    {
+      "id": "aerospace", "name": "环礁航天港", "short": "航天港", "icon": "🚀",
+      "hint": "东翼试飞场与西岸发射台",
+      "projects": [
+        {
+          "key": "neon_wing", "name": "云门飞行", "icon": "🛩️", "type": "experience",
+          "reward": 40, "desc": "左右压杆让翼艇穿过六道光环，漏过的光环可在下一圈补飞",
+          "controls": "horizontal", "landmark": "东翼试飞场", "x": 36, "z": 0, "radius": 3
+        },
+        {
+          "key": "neon_launch", "name": "轨道发射", "icon": "🚀", "type": "experience",
+          "reward": 35, "desc": "指针进入绿色区时按互动，完成三次校准后追踪火箭升空",
+          "controls": "act", "landmark": "西岸发射台", "x": -36, "z": 0, "radius": 3
+        }
+      ]
+    },
     {
       "id": "starport",
       "name": "星港大厅",

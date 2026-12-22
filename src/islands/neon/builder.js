@@ -1,3 +1,4 @@
+import { buildSpaceport } from './spaceport.js';
 import * as THREE from 'three';
 import { createMaglevWorld } from './extreme.js';
 import { maglevCurve, maglevPoint, MAGLEV_SCALE } from './sport.js';
@@ -19,7 +20,7 @@ import { buildHarbor } from './harbor.js';
 /* ================================================================== */
 /*  霓虹环礁 NEON ATOLL —— 科幻未来城市主题                              */
 /*  星港大厅 / 全息中继站 / 反重力塔 / 磁浮环道                          */
-/*  环形陆地（r 15..29）环绕中央泄湖，外环高架磁浮环道与未来城天际线      */
+/*  环形陆地（r 15..58）环绕中央泄湖，外环高架磁浮环道与未来城天际线      */
 /* ================================================================== */
 
 const h = (x, z) => islandHeightAt('neon', x, z);
@@ -41,7 +42,7 @@ export function buildNeon() {
   const glass = uniqueMat('#7599ae', { roughness: 0.13, metalness: 0.23, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
 
   // ---------------- 地形 / 海 / 天 ----------------
-  root.add(createThemeTerrain('neon'));
+  root.add(createThemeTerrain('neon', { size: 154, seg: 304, texSize: 1024 }));
   const water = createThemeWater('neon', {
     deep: '#061a30', shallow: '#124568', lagoon: '#1e9ab8', foam: '#d6f8ff', size: 560,
     sunColor: '#a8ecff', skyTop: '#0a1436', skyMid: '#2a3c7a', horizon: '#ff6ab8',
@@ -91,12 +92,12 @@ export function buildNeon() {
       return out;
     };
     const spokes = [
-      [[15.6, 0.2 * 15.6], [25.6, 0.2 * 25.6]], // 东：星港 → 泄湖
-      [[0, 15.4], [0, 26.0]],                    // 南：泄湖 → 中继站
-      [[-15.6, 0], [-26.0, 0]],                  // 西
-      [[0, -15.4], [0, -26.2]],                  // 北：泄湖 → 反重力塔
+      [[15.6, 0.2 * 15.6], [36, 7.2]], // 东：星港 → 泄湖
+      [[0, 15.4], [0, 36]],                    // 南：泄湖 → 中继站
+      [[-15.6, 0], [-36, 0]],                  // 西
+      [[0, -15.4], [0, -36]],                  // 北：泄湖 → 反重力塔
     ];
-    for (const [pts, edge] of [[ringPts(18.9), edgeCyan], [ringPts(24.6), edgePink], ...spokes.map((s) => [s, edgeCyan])]) {
+    for (const [pts, edge] of [[ringPts(18.9), edgeCyan], [ringPts(24.6), edgePink], [ringPts(36, 96), edgeCyan], ...spokes.map((s) => [s, edgeCyan])]) {
       const mat = mkMat();
       // 沿弧长设置贴图重复
       const rib = buildRibbon(pts.map((p) => [p[0], p[1]]), { halfWidth: 1.05, lift: 0.07, yAt, material: mat, edgeMaterial: edge, edgeWidth: 0.16, edgeHeight: 0.14, uScale: 0.2 });
@@ -1123,7 +1124,10 @@ export function buildNeon() {
   });
 
   const harbor = buildHarbor(root, harborProjects, experiences, updatables, darkMetal, lightMetal);
+  const space = META.zones.find(zone => zone.id === 'aerospace');
+  const outer = buildSpaceport(root, experiences, updatables, darkMetal, lightMetal);
   const projects = [
+    ...space.projects.map(p => ({ ...p, bg: '#102c4a', fg: '#ffffff', ring: CYAN, signAt: { x: p.x, z: 1.6 } })),
     {
       key: 'neon_starport', name: '全息导览', icon: '🛸', type: 'experience', reward: 20,
       desc: '唤醒星港 AI，查看环礁实时数据',
@@ -1179,7 +1183,7 @@ export function buildNeon() {
       { t: 'r', x: Math.cos(Math.PI) * 23.6, z: Math.sin(Math.PI) * 23.6, hx: 1.0, hz: 3.3, rot: Math.PI / 2 },
       // 城市塔楼
       ...(maglev.towerColliders || []),
-      ...harbor.colliders,
+      ...harbor.colliders, ...outer,
     ],
     env: {
       sunColor: '#a8e8ff', sunIntensity: 2.0, sunDir: [0.4, 0.35, 0.5],

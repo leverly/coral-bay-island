@@ -114,7 +114,7 @@ finish = """name => {
     const item = p.worldManager.getIsland(p.getCurrentIsland()).data.projects.find(point=>point.key===name);
     if(!G.world.projects[name] || G.points!==prev+item.reward) throw Error('not completed or incorrect reward '+name);
     const points=G.points;
-    press('KeyE'); advance(25);
+    press('KeyE'); advance(name === 'neon_launch' ? 28 : 25); // 与首次校准的指针相位一致
     if(p.getMode()!=='experience') throw Error('cannot replay '+name);
     if(check.trips[name]) {
       check.play(check.trips[name].start);

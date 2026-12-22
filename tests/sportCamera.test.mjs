@@ -165,11 +165,11 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
   assert.equal(gear.rig.visible, false);
 
   const projects = Object.values(PROJECT_BY_KEY).filter(p => p.islandId === id && p.type === 'experience');
-  assert.equal(projects.length, id === 'cloudveil' ? 13 : id === 'emerald' ? 8 : 5);
+  assert.equal(projects.length, id === 'cloudveil' ? 13 : id === 'emerald' ? 8 : id === 'neon' ? 7 : 5);
   assert.deepEqual(points.map(p => p.key).sort(), [...projects.map(p => p.key), sport.kind].sort());
-  assert.equal(projects.filter(p => fieldTrips[p.key]).length, id === 'emerald' ? 5 : id === 'cloudveil' ? 10 : 2);
+  assert.equal(projects.filter(p => fieldTrips[p.key]).length, id === 'emerald' ? 5 : id === 'cloudveil' ? 10 : id === 'neon' ? 4 : 2);
   for (const project of projects) {
-    const range = id === 'cloudveil' ? 72 : { emerald_rappel: 79, emerald_paraglide: 119, emerald_rafting: 56 }[project.key] || 50;
+    const range = id === 'cloudveil' ? 72 : { neon_launch: 86, emerald_rappel: 79, emerald_paraglide: 119, emerald_rafting: 56 }[project.key] || 50;
     const startExperience = () => createExperience(id, project, experiences[project.key], () => {});
     const stick = { x: 0, y: 0 };
     // 触发后立即中断，下一局未输入时不能继承进度或自动领奖。

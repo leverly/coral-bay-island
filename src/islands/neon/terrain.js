@@ -13,7 +13,7 @@ const bump = (x, z, cx, cz, r) => {
 };
 
 export function radius(th) {
-  return 33 + 2.6 * Math.sin(4 * th - 0.3) + 1.5 * Math.cos(3 * th + 0.9) + 0.8 * Math.sin(6 * th);
+  return 58 + 2.6 * Math.sin(4 * th - 0.3) + 1.5 * Math.cos(3 * th + 0.9) + 0.8 * Math.sin(6 * th);
 }
 
 export function height(x, z) {
@@ -37,6 +37,6 @@ export function height(x, z) {
 }
 
 export const THEME = {
-  coastGLSL: `float coastEdge(vec2 p){ float th=atan(p.y,p.x); return 33.0 + 2.6*sin(4.0*th-0.3) + 1.5*cos(3.0*th+0.9) + 0.8*sin(6.0*th); }`,
+  coastGLSL: `float coastEdge(vec2 p){ float th=atan(p.y,p.x); return 58.0 + 2.6*sin(4.0*th-0.3) + 1.5*cos(3.0*th+0.9) + 0.8*sin(6.0*th); }`,
   palette: { sand: [196, 212, 224], grassA: [80, 104, 122], grassB: [42, 58, 78], rock: [96, 122, 148], deep: [8, 48, 78] },
 };

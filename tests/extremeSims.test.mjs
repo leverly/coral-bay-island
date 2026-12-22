@@ -39,7 +39,8 @@ import { RAIN_FOREST_SPECIES } from '../src/islands/emerald/rainforestLife.js';
     assert.deepEqual(islandProgress(isl.id, saved), { done: sample.length, total });
   }
   const totalProjects = ISLANDS.reduce((sum, isl) => sum + islandProgress(isl.id, G0).total, 0);
-  assert.equal(totalProjects, 41);
+  assert.equal(totalProjects, Object.keys(PROJECT_BY_KEY).length + 6);
+  assert.equal(islandProgress('neon', G0).total, 8);
   assert.equal(islandProgress('coral', G0).total, 6);
 }
 
@@ -62,6 +63,11 @@ import { RAIN_FOREST_SPECIES } from '../src/islands/emerald/rainforestLife.js';
   for (const id of ids) {
     assert.ok(islandRadiusAt(id, 0) > 20);
     if (id === 'neon') {
+      for (let i = 0; i < 96; i++) {
+        const angle = i * Math.PI / 48;
+        assert.ok(islandHeightAt(id, 36 * Math.cos(angle), 36 * Math.sin(angle)) > 1, '外环步道须全程高于海面');
+      }
+      for (const x of [-46, 46]) assert.ok(islandHeightAt(id, x, 0) > 1, '航天港两处机坪应落在陆地上');
       assert.ok(islandHeightAt(id, 16, 0) > 0.4, '霓虹环礁的环形陆地应高于海面');
       assert.ok(islandHeightAt(id, 0, 0) < 0, '霓虹环礁中心应为泄湖');
     } else {
