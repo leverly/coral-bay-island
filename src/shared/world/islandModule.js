@@ -32,7 +32,7 @@ export function createIslandModule(id, builder) {
     // 交互标记（每个项目独立一个：体验/极限运动）
     inter = createInteractables();
     markers = [];
-    const hFn = heightFns[id];
+    const hFn = built.markerHeight ?? heightFns[id];
     const use = globalThis.matchMedia?.('(pointer: coarse)').matches ? '点互动' : '按 E';
     for (const p of built.projects || []) {
       // 圆牌可以立在门口的侧栏上，触发范围仍以实际操作位置为中心。

@@ -19,8 +19,8 @@ export const FACILITY_SPOTS = {
     energy: { x: 8, z: 50 },
   },
   dream: {
-    hotel: { x: 7.6, z: 4.0 },
-    energy: { x: 10.6, z: 2.8 },
+    hotel: { x: -8, z: 43 },
+    energy: { x: 8, z: 43 },
   },
   neon: {
     hotel: { x: -8.8, z: 8.4 },

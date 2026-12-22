@@ -72,7 +72,7 @@ export function applyLandscape(material, geo, id) {
     relief(material, sandNr, 'coastal-ground-v1', {
       uBeach: { value: sand }, uCover: { value: cover }, uCoverNr: { value: coverNr },
       uRock: { value: rock }, uRockNr: { value: rockNr },
-      uLandscape: { value: new THREE.Vector3(geo.parameters.width, city ? 1 : 0, id === 'emerald' ? 30 : id === 'cloudveil' ? 19 : 9) },
+      uLandscape: { value: new THREE.Vector3(geo.parameters.width, city ? 1 : 0, id === 'emerald' ? 30 : id === 'cloudveil' ? 19 : id === 'dream' ? 16 : 9) },
     }, `uniform sampler2D uBeach, uCover, uCoverNr, uRock, uRockNr;
       uniform vec3 uLandscape; varying vec2 vLand;`, `
       vec2 meters = (vNormalMapUv - 0.5) * uLandscape.x;

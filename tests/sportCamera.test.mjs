@@ -60,7 +60,7 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
   });
   update(0.1);
   const start = localEye(), facing = camera.quaternion.clone(), fov = camera.fov;
-  assert.ok(start.length() < (id === 'emerald' ? 49 : id === 'cloudveil' ? 50 : 45) && start.y > 5);
+  assert.ok(start.length() < ({ emerald: 49, cloudveil: 50, dream: 70, neon: 45 }[id]) && start.y > 5);
   assert.equal(ride.state.phase, 'entering');
   assert.equal(entered, 0);
   update(0.91);
@@ -165,11 +165,11 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
   assert.equal(gear.rig.visible, false);
 
   const projects = Object.values(PROJECT_BY_KEY).filter(p => p.islandId === id && p.type === 'experience');
-  assert.equal(projects.length, id === 'cloudveil' ? 13 : id === 'emerald' ? 8 : id === 'neon' ? 7 : 5);
+  assert.equal(projects.length, { emerald: 8, cloudveil: 13, dream: 12, neon: 7 }[id]);
   assert.deepEqual(points.map(p => p.key).sort(), [...projects.map(p => p.key), sport.kind].sort());
-  assert.equal(projects.filter(p => fieldTrips[p.key]).length, id === 'emerald' ? 5 : id === 'cloudveil' ? 10 : id === 'neon' ? 4 : 2);
+  assert.equal(projects.filter(p => fieldTrips[p.key]).length, { emerald: 5, cloudveil: 10, dream: 10, neon: 4 }[id]);
   for (const project of projects) {
-    const range = id === 'cloudveil' ? 72 : { neon_launch: 86, emerald_rappel: 79, emerald_paraglide: 119, emerald_rafting: 56 }[project.key] || 50;
+    const range = id === 'cloudveil' ? 72 : id === 'dream' ? 106 : { neon_launch: 86, emerald_rappel: 79, emerald_paraglide: 119, emerald_rafting: 56 }[project.key] || 50;
     const startExperience = () => createExperience(id, project, experiences[project.key], () => {});
     const stick = { x: 0, y: 0 };
     // 触发后立即中断，下一局未输入时不能继承进度或自动领奖。

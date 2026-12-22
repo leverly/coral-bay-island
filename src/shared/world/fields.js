@@ -12,7 +12,7 @@ import * as neonT from '../../islands/neon/terrain.js';
 const DEFS = {
   emerald: { radius: emeraldT.radius, height: emeraldT.height, walkable: emeraldT.walkable, centerY: 0 },
   cloudveil: { radius: cloudveilT.radius, height: cloudveilT.height, walkable: cloudveilT.walkable },
-  dream: { radius: dreamT.radius, height: dreamT.height },
+  dream: { radius: dreamT.radius, height: dreamT.height, walkable: dreamT.walkable },
   neon: { radius: neonT.radius, height: neonT.height },
 };
 

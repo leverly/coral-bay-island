@@ -42,7 +42,7 @@ export function createIslandIntro() {
     // 1) 采样陆地网格：质心 / 最大半径 / 平均高度 / 最高峰
     let sx = 0, sz = 0, sumH = 0, n = 0, maxH = -Infinity;
     const landPts = [];
-    const range = id === 'emerald' ? 130 : id === 'cloudveil' ? 114 : SAMPLE_RANGE;
+    const range = id === 'emerald' ? 130 : id === 'cloudveil' || id === 'dream' ? 114 : SAMPLE_RANGE;
     for (let x = -range; x <= range; x += SAMPLE_STEP) {
       for (let z = -range; z <= range; z += SAMPLE_STEP) {
         const hh = heightAt(x, z);
@@ -65,7 +65,7 @@ export function createIslandIntro() {
       maxR = Math.sqrt(mr2) || 42;
     }
     const rainforest = id === 'emerald';
-    const wide = rainforest || id === 'cloudveil';
+    const wide = rainforest || id === 'cloudveil' || id === 'dream';
     const lookY = wide ? 6 : Math.max(2, avgH * 0.45 + Math.max(0, maxH) * 0.28);
     const orbitCenter = new THREE.Vector3(o.x + cx, lookY, o.z + cz);
     const orbitR = wide ? maxR * 1.59 : maxR * 1.14 + 5;

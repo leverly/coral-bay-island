@@ -68,7 +68,7 @@ setup = """trips => {
     // Capture an action frame, not just the static starting pose.
     const moment = {emerald_spring: 42, emerald_canopy: 147, emerald_crater: 65,
       cloudveil_lantern: 64, cloudveil_tea: 56, cloudveil_bell: 48,
-      dream_balloon: 157, neon_tower: 154, dream_crystal: 24, neon_starport: 24};
+      neon_tower: 154, dream_crystal: 24, neon_starport: 24};
     if (trips[name]) {
       const prev=G.points;
       press('KeyR'); advance(25);

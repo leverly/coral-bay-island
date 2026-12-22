@@ -105,7 +105,8 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
     for (const deck of decks[activeIsland] || []) {
       const dx = x - deck.x, dz = z - deck.z;
       if (Math.abs(dx * deck.c - dz * deck.s) <= deck.hx &&
-          Math.abs(dx * deck.s + dz * deck.c) <= deck.hz) return deck;
+          Math.abs(dx * deck.s + dz * deck.c) <= deck.hz &&
+          (!deck.contains || deck.contains(x, z))) return deck;
     }
     return null;
   }
@@ -126,10 +127,10 @@ export function createVisitor({ groundAt: coralGroundAt = null, deckAt: coralDec
   const worldObstacles = {};
   function setWorldObstacles(id, list, walkDecks = []) {
     // 从静态合并前的矩形甲板读取局部尺寸，避免碰撞和可见模型各自维护一套坐标。
-    decks[id] = walkDecks.map(({ group, mesh, material, heightAt }) => {
+    decks[id] = walkDecks.map(({ group, mesh, material, heightAt, contains }) => {
       const { width, height, depth } = mesh.geometry.parameters;
       const { x, y, z } = group.position;
-      return { x, z, heightAt, hx: width / 2, hz: depth / 2, c: Math.cos(group.rotation.y),
+      return { x, z, heightAt, contains, hx: width / 2, hz: depth / 2, c: Math.cos(group.rotation.y),
         s: Math.sin(group.rotation.y), height: y + mesh.position.y + height / 2, material };
     });
     const o = ORIGIN[id] || ORIGIN.coral;

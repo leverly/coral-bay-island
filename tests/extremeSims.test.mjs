@@ -87,7 +87,7 @@ import { RAIN_FOREST_SPECIES } from '../src/islands/emerald/rainforestLife.js';
   }
   assert.ok(emMax > 14, `翡翠原屿应有火山高地（实际 ${emMax.toFixed(1)}）`);
   assert.ok(clMax > 8, `云阙古洲应有山地（实际 ${clMax.toFixed(1)}）`);
-  assert.ok(islandHeightAt('dream', 9, 11) < islandHeightAt('dream', 0, 0), '幻月湖应为低洼');
+  assert.ok(islandHeightAt('dream', 0, 0) < islandHeightAt('dream', 0, 28), '湖心应低于南岸');
   assert.ok(islandHeightAt('neon', 0, 0) < 0, '霓虹环礁中心应为泄湖');
 }
 

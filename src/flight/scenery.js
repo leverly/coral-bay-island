@@ -321,8 +321,8 @@ function skyKeep({ pillar, stamp, part }) {
     part('box',gold,x+Math.cos(a)*317,y+78+Math.cos(a)*78,z+Math.sin(a)*317,6,8,21,-a);
     if (j%10===0) part('crown',white,x+Math.cos(a)*317,y+78+Math.cos(a)*78,z+Math.sin(a)*317,12,22,12);
   }
-  pillar(x, z, y - 180, y - 21, r, 0x6b6078, 'spire');
-  pillar(x, z, y - 21, y, r, 0x64885a);
+  pillar(x, z, y - KEEP.depth, y - KEEP.rim, r, 0x6b6078, 'spire');
+  pillar(x, z, y - KEEP.rim, y, r, 0x64885a);
   pillar(x, z, y, y + 78, 86, 0xe7cfa3);
   for (let i = 0; i <= 8; i++) {
     const dx = i ? 98 * Math.cos(i * TAU / 8) : 0, dz = i ? 98 * Math.sin(i * TAU / 8) : 0;
@@ -381,11 +381,12 @@ function forest(island, { part, ground, stamp }, random) {
   const { id } = island;
   if (id === 'neon') return;
   const parkland = id === 'coral', jungle = id === 'emerald';
-  const reach = parkland ? 1710 : jungle ? 2510 : id === 'cloudveil' ? 2130 : 997, clusters = jungle ? 440 : 345;
+  const reach = parkland ? 1710 : jungle ? 2510 : id === 'cloudveil' ? 2130 : id === 'dream' ? 1930 : 997, clusters = jungle ? 440 : 345;
   const vegetation = id === 'dream' ? [0x49596a, 0x776688, 0xb88998] : [0x28522b, 0x477030, 0x608333];
   for (let i = 0; i < clusters; i++) {
     const cx = random.range(-reach, reach), cz = random.range(-reach, reach);
     if (parkland && Math.hypot(cx, cz) < 680) continue;
+    if (id === 'dream' && Math.hypot(cx,cz) < 660) continue;
     if (id === 'cloudveil' && Math.hypot(cx, cz - PAGODA.z) < 150) continue;
     for (let j = 0; j < 9; j++) {
       const x = cx + random.range(-96, 96), z = cz + random.range(-96, 96);

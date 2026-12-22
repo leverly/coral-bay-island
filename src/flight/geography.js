@@ -4,7 +4,7 @@ import { LAYOUT } from '../islands/coral/layout.js';
 import { heightAt as coral } from '../islands/coral/terrain.js';
 import { height as emerald } from '../islands/emerald/terrain.js';
 import { height as cloudveil } from '../islands/cloudveil/terrain.js';
-import { height as dream } from '../islands/dream/terrain.js';
+import { CASTLE, height as dream } from '../islands/dream/terrain.js';
 import { height as neon } from '../islands/neon/terrain.js';
 
 // Only the island origins use the chart scale. Terrain and park sites use the same local metre.
@@ -13,7 +13,7 @@ export const SEGMENTS = 176;
 const profiles = { coral, emerald, cloudveil, dream, neon };
 function isle(id, name, rise) {
   const { x, z } = ISLAND_ORIGIN[id];
-  const step = id === 'coral' ? 29 : id === 'emerald' ? 36 : id === 'cloudveil' ? 31 : 18;
+  const step = id === 'coral' ? 29 : id === 'emerald' ? 36 : id === 'cloudveil' ? 31 : id === 'dream' ? 28 : 18;
   return { id, name, x: x * 28, z: z * 28, rise, step, half: step * SEGMENTS / 2 };
 }
 export const ISLES = [
@@ -61,7 +61,7 @@ const site = ({ x, z }) => ({ x: x * SCALE, z: z * SCALE });
 export const WHEEL = { ...site(LAYOUT.wheel), y: 267, r: LAYOUT.wheel.radius * SCALE };
 export const BEACON = { ...site(LAYOUT.lighthouse), top: 152 };
 export const PAGODA = { x: 0, z: -49 * SCALE, y: 180, top: 486 };
-export const KEEP = { x: -10 * SCALE, z: -4 * SCALE, y: 510, top: 771, r: 151 };
+export const KEEP = { ...site(CASTLE), y: CASTLE.y * 20, top: 775, r: CASTLE.r * SCALE, depth: 180, rim: 21 };
 export const RING = { radius: 531, y: 103, width: 56 };
 export const TOWERS = Array.from({ length: 16 }, (_, i) => {
   const angle = i * Math.PI / 8;
@@ -110,7 +110,9 @@ export function obstacleHeight(x, z, altitude = Infinity) {
       }
       case 'dream': {
         const d = Math.hypot(u - KEEP.x, v - KEEP.z);
-        if (d < KEEP.r && altitude >= KEEP.y - 180 + d) {
+        // The lower frustum in skyKeep widens from 9% to the full radius at the stone rim.
+        const fraction = Math.max(0, (d / KEEP.r - .09) / .91);
+        if (d < KEEP.r && altitude >= KEEP.y - KEEP.depth + (KEEP.depth - KEEP.rim) * fraction) {
           h = Math.max(h, d < 49 ? KEEP.top : d < 126 ? KEEP.y + 172 : KEEP.y);
         }
         break;

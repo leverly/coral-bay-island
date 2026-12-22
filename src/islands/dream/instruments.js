@@ -218,7 +218,7 @@ export function buildInstruments(root, projects, h, updatables) {
     enamel: uniqueMat('#211a50', { roughness: 0.24, metalness: 0.27 }),
     light: uniqueMat('#ffedc0', { emissive: '#ffcc67', emissiveIntensity: 1.9 }),
   };
-  const trails = [], avoid = [], colliders = [], experiences = {};
+  const avoid = [], colliders = [], experiences = {};
   const rng = createRng(5614), flowers = [];
   for (const { key, x, z } of projects) {
     const west = key === 'dream_orrery';
@@ -234,9 +234,8 @@ export function buildInstruments(root, projects, h, updatables) {
     colliders.push({ t: 'c', x: cx, z: cz, r: 1.11 });
     avoid.push({ x, z, r: 3.1 }, { x: cx, z: cz, r: 3.6 });
     if (!west) avoid.push({ x: cx, z: cz + 5.6, r: 6.9 }, { x: cx, z: cz + 11, r: 8 });
-    const path = west ? [[-7.2, 9.4], [-9.2, 9.8], [x, z], [cx + 0.9, cz]]
-      : [[0, 7.6], [-0.55, 10.8], [x, z], [cx, cz - 0.9]];
-    trails.push(path);
+    const path = west ? [[-31, 31], [-38, 32], [x, z]]
+      : [[10, 54], [14, 57], [x, z]];
     const samples = samplePath(path, 12);
     for (let i = 6; i < samples.length - 1; i += 2) {
       const [px, pz] = samples[i], [nx, nz] = samples[i + 1];
@@ -253,5 +252,5 @@ export function buildInstruments(root, projects, h, updatables) {
   const border = createFlowerField('dream', rng, flowers, { height: 0.39, flowerSize: 0.1, stemColor: '#49658c', palette: ['#ffe2af', '#81e3ff', '#ff9ee5'] });
   for (const m of border.children) if (m.material.vertexColors) m.material.emissive.set('#8856a2');
   root.add(border);
-  return { trails, avoid, colliders, experiences };
+  return { avoid, colliders, experiences };
 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createRng } from '../../shared/core/rng.js';
 
 // 横向掠过琴台，头朝 +X。用一组截面同时塑造圆吻、鲸腹、细尾柄和扁平鳍叶。
-function whaleSkin() {
+export function whaleSkin() {
   const positions = [], colors = [], indices = [];
   const back = new THREE.Color('#364684'), flank = new THREE.Color('#489ac1');
   const pearl = new THREE.Color('#fff3e6'), blue = new THREE.Color('#90ecff');

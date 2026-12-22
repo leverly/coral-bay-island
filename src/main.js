@@ -44,6 +44,7 @@ import { createTunnelRide } from './tunnel/ride.js';
 import { createExtremeHud } from './extreme/hud.js';
 import { SPAWN as emeraldSpawn, FALL, riverX, waterLevel } from './islands/emerald/terrain.js';
 import { buildEmerald } from './islands/emerald/builder.js';
+import { SPAWN as dreamSpawn } from './islands/dream/terrain.js';
 import { SPAWN as cloudveilSpawn } from './islands/cloudveil/terrain.js';
 import { buildCloudveil } from './islands/cloudveil/builder.js';
 import { buildDream } from './islands/dream/builder.js';
@@ -523,7 +524,7 @@ const ISLAND_SPAWNS = {
   coral: null,
   emerald: emeraldSpawn,
   cloudveil: cloudveilSpawn,
-  dream: { x: 15.2, z: 11.4, yaw: 1.25 },
+  dream: dreamSpawn,
   neon: { x: 18.4, z: 6.0, yaw: 1.256 },
 };
 let cameraBlend = null;
