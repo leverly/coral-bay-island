@@ -1,3 +1,4 @@
+import { expressCar, guideway } from './express.js';
 import { karstRange } from '../../shared/island-kit/horizon.js';
 import { buildSpaceport } from './spaceport.js';
 import * as THREE from 'three';
@@ -166,7 +167,17 @@ export function buildNeon() {
     }
     const ptGeo = new THREE.BufferGeometry();
     ptGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    const particles = new THREE.Points(ptGeo, new THREE.PointsMaterial({ color: '#8ff4ff', size: 0.35, transparent: true, opacity: 0.7, depthWrite: false }));
+    const spark = canvasTex('lagoon-spark', 64, 64, ctx => {
+      const glow = ctx.createRadialGradient(32,32,0,32,32,32);
+      glow.addColorStop(0, '#ffffff');
+      glow.addColorStop(.24, '#e6ffffbd');
+      glow.addColorStop(1, '#80ffff00');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0,0,64,64);
+    });
+    const particles = new THREE.Points(ptGeo, new THREE.PointsMaterial({
+      map: spark, color: '#8ff4ff', size: .41, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
     g.add(particles);
     root.add(g);
     lagoonBits.core = core; lagoonBits.solid = solidCore; lagoonBits.rings = rings; lagoonBits.beam = beam; lagoonBits.buoys = buoys; lagoonBits.particles = particles; lagoonBits.coreMat = coreMat;
@@ -229,14 +240,17 @@ export function buildNeon() {
     }
     // 铺满两根导轨之间的可驾驶区域，避免边线和加速带悬空。
     const deck = new THREE.BufferGeometry();
-    const triangles = [];
+    const triangles = [], deckUV = [];
     for (let i = 0; i < frames; i++) {
       const j = (i + 1) % frames;
+      const a = i / frames, b = (i + 1) / frames;
+      deckUV.push(0,a, 1,a, 0,b, 1,a, 1,b, 0,b);
       triangles.push(railPtsL[i], railPtsR[i], railPtsL[j], railPtsR[i], railPtsR[j], railPtsL[j]);
     }
     deck.setFromPoints(triangles);
+    deck.setAttribute('uv', new THREE.Float32BufferAttribute(deckUV, 2));
     deck.computeVertexNormals();
-    trackG.add(new THREE.Mesh(deck, M('#425671', { roughness: 0.47, metalness: 0.53 })));
+    trackG.add(new THREE.Mesh(deck, guideway()));
     // 枕木（沿轨道分布的横梁）
     for (let i = 0; i < 72; i++) {
       const u = i / 72 + 0.5 / 72;
@@ -315,25 +329,9 @@ export function buildNeon() {
     // Three-car express. Each vehicle follows its own point on the viaduct.
     const express = new THREE.Group();
     express.name = 'neon-express';
-    const nose = new THREE.SphereGeometry(1,16,8);
     const front = new THREE.Vector3();
-    for(let i=0;i<3;i++){
-      const car=new THREE.Group();
-      for(const [y,w,h,d,mat] of [[1.54,1.4,1,4.92,lightMetal],[1.75,1.42,.59,4.96,darkMetal],[1.22,1.44,.107,4.95,glowMatL]]) {
-        const layer=new THREE.Mesh(nose,mat);
-        layer.scale.set(w,h,d); layer.position.y=y;
-        car.add(layer);
-      }
-      const lamps = new THREE.Mesh(new THREE.BoxGeometry(2.55, .13, 5.8), i === 2 ? glowMatR : glowMatL);
-      lamps.position.set(0, 1.32, 0);
-      car.add(lamps);
-      if (i === 0) {
-        const headlight = new THREE.Mesh(nose, glowMatL);
-        headlight.position.set(0, 1.46, 4.65);
-        headlight.scale.set(.82, .17, .48);
-        car.add(headlight);
-      }
-      express.add(car);
+    for (let i = 0; i < 3; i++) {
+      express.add(expressCar(i, lightMetal, darkMetal, i === 2 ? glowMatR : glowMatL));
     }
     maglev.express=express;
     root.add(express);

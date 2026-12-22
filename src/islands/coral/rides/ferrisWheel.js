@@ -1,3 +1,4 @@
+import { batchStaticParts } from '../world/props.js';
 import * as THREE from 'three';
 import { TAU } from '../../../config.js';
 import { mergeStatic } from '../../../shared/core/mergeStatic.js';
@@ -185,6 +186,7 @@ export function createFerrisWheel() {
   group.add(hut);
 
   /* ---------------- 旋转部分：轮盘 ---------------- */
+  batchStaticParts(group);
   const wheel = new THREE.Group();
   wheel.position.set(0, hubY, 0);
   group.add(wheel);
@@ -290,6 +292,7 @@ export function createFerrisWheel() {
   }
 
   /* ---------------- 吊舱（16 个，始终竖直） ---------------- */
+  batchStaticParts(wheel);
   const cabins = [];
   const cabinN = 16;
   const cabinR = R + 0.12;

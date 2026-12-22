@@ -39,9 +39,15 @@ function streamMaterial(time, vertical) {
             ? `
           float stripe = texture2D(ripples, vec2(flow.x*4. + wave.b*.09, flow.y * .036 - flowTime * .66)).g;
           float strands = texture2D(ripples, vec2(flow.x * 11. + .14*grain.g, flow.y * .075 - flowTime * 1.1)).r;
-          float mist = smoothstep(.25,.78,stripe*.72 + grain.g*.3 + strands*.15 + flow.z*.24);
-          diffuseColor = vec4(mix(vec3(.075,.38,.38),vec3(.92,1.,.98),mist),(.55 + .45*mist) *
-            (1. - smoothstep(.69,1.,edge + .2*(wave.b-.5) + .13*(strands-.5))));
+          float channels=texture2D(ripples,vec2(flow.x*.94+wave.g*.038,flow.y*.009)).g;
+          float eddy=texture2D(ripples,vec2(flow.x*.65,flow.y*.27-flowTime*1.95)+grain.bg*.056).g;
+          float curtain=channels*.21+stripe*.25+wave.r*.19+grain.g*.13+strands*.08+eddy*.186;
+          float mist=smoothstep(.318,.762,curtain+flow.z*.136);
+          float gaps=smoothstep(.227,.46,curtain+.065*flow.z);
+          float glint=smoothstep(.53,.89,strands)*smoothstep(.25,.69,stripe);
+          diffuseColor = vec4(mix(vec3(.042,.193,.203),vec3(.855,.982,.978),mist)+glint*.15,
+            (.33+.62*mist)*gaps *
+            (1. - smoothstep(.51,.98,edge + .37*(wave.b-.5) + .21*(strands-.5))));
         `
             : `
           float froth = smoothstep(.635,.89,grain.b*.41 + wave.g*.55 + .34*flow.z +
@@ -153,17 +159,21 @@ export function buildRiver(root, updatables, nearPath) {
   // 水帘越过岩唇后沿抛物线散开，以不等速纹理表达下落加速。
   const sheet = streamMaterial(time, true);
   for (const [offset, width, reach] of [
-    [-4.5, 3.8, 4.8],
-    [-1.1, 4.6, 6.1],
-    [2, 2, 5],
-    [5.6, 1.7, 4],
+    [-5.31, 2.63, 4.6],
+    [-3.83, 1.68, 6.26],
+    [-1.42, 3.44, 6.2],
+    [0.52, 1.16, 5.37],
+    [1.95, 2.26, 5.06],
+    [3.15, 0.85, 4.18],
+    [5.25, 1.63, 4.63],
   ]) {
-    surface(root, 'emerald-falls', 64, 32, sheet, (u, t) => {
+    surface(root, 'emerald-falls', 40, 24, sheet, (u, t) => {
       const d = u * 2 - 1;
-      const x = FALL.x + offset + d * width * (0.49 + 0.14 * t) + 0.08 * Math.sin(t * 8 + offset);
+      const x = FALL.x + offset + d * width * (0.53 + 0.225 * t * t) + 0.18 * Math.sin(t * 5 + offset) * t;
       // 大尺度弧面保持平顺，细流交给着色器，侧看时避免水帘折返露出背面。
-      const z = FALL.z - 1.35 + reach * t + 0.065 * Math.sin(4 * x) + 0.018 * Math.cos(10 * x + 8 * t);
-      return [x, FALL.lip + 0.22 - 31.6 * t * t, z, t * 23 + offset, t];
+      const z =
+        FALL.z - 1.35 + reach * t + (0.08 + 0.21 * t) * Math.sin(4 * x + offset) + 0.063 * Math.cos(10 * x + 8 * t);
+      return [x, FALL.lip + 0.25 + 0.106 * Math.sin(x * 3) - 31.6 * t * t, z, t * 23 + offset, t];
     });
   }
   // 落水点的岩层沿同一断层错落露出，河岸低处换成湿色砾石。
@@ -227,6 +237,52 @@ export function buildRiver(root, updatables, nearPath) {
     if (x > -9 && x < 4) continue;
     vines.push([x, height(x, -57.2), -57.1, rng.range(2, 9)]);
   }
+  // 岩壁上的错层石棚压住垂藤根部。湿暗面和有植被的顶面使用独立顶点色。
+  const shelves = [],
+    plants = [];
+  const ledge = weatheredRock(527, 2, true);
+  const p = ledge.attributes.position,
+    tints = [];
+  for (let i = 0; i < p.count; i++) {
+    const moss = THREE.MathUtils.smoothstep(p.getY(i), 0.37, 0.86);
+    tints.push(0.43 + 0.12 * moss, 0.524 + 0.51 * moss, 0.48 - 0.21 * moss);
+  }
+  ledge.setAttribute('color', new THREE.Float32BufferAttribute(tints, 3));
+  const basalt = rockMaterial('#ffffff', [1.14, 1.17], 0.73);
+  basalt.vertexColors = true;
+  const ledgeRng = createRng(214);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 44; i++) {
+      const lateral = ledgeRng.range(7.25, 16.7);
+      const cx = FALL.x + side * lateral,
+        base = ledgeRng.range(12, 39.2);
+      const y = base - 0.8 * Math.sin(lateral);
+      const z = -55.73 + ledgeRng.range(-0.64, 1.09);
+      const sx = ledgeRng.range(0.71, 2.33),
+        sy = ledgeRng.range(0.49, 1.81),
+        sz = ledgeRng.range(1.32, 2.16);
+      shelves.push({
+        x: cx,
+        y,
+        z,
+        sx,
+        sy,
+        sz,
+        rx: ledgeRng.range(-0.087, 0.17),
+        rz: ledgeRng.range(-0.41, 0.34),
+        rot: ledgeRng.range(-0.58, 0.5),
+        col: ledgeRng.pick(['#827b68', '#78806c', '#656c5c']),
+      });
+      if (i % 3 === 0) continue;
+      for (let j = -1; j <= 1; j++) {
+        plants.push([cx + sx * j * 0.43, y + 0.73 * sy, z + 0.86 * sz, ledgeRng.range(0.8, 3.95)]);
+      }
+    }
+  }
+  root.add(makeInstanced(ledge, basalt, shelves, { receiveShadow: true }));
+  const creepers = new THREE.Mesh(hangingSprays(plants), leafMaterial({ color: '#64953e', wind: time }));
+  creepers.receiveShadow = true;
+  root.add(creepers);
   const curtain = new THREE.Mesh(hangingSprays(vines), leafMaterial({ color: '#719c3e', wind: time }));
   curtain.castShadow = curtain.receiveShadow = true;
   root.add(curtain);

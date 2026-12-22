@@ -67,6 +67,27 @@ const GradeShader = {
       return fract((p3.x + p3.y) * p3.z);
     }
 
+    // HDR 边缘先压缩亮度再判断方向。只沿轮廓做双线性混合，避免灯带向暗面渗色。
+    float luma(vec3 c) {
+      float y = dot(c,vec3(.2126,.7152,.0722));
+      return y / (.28 + y);
+    }
+    vec3 smoothEdge(vec2 uv) {
+      vec2 d = 1. / vec2(textureSize(tDiffuse,0));
+      vec3 c = texture2D(tDiffuse,uv).rgb;
+      float center = luma(c);
+      float a=luma(texture2D(tDiffuse,uv+vec2(d.x,0.)).rgb);
+      float b=luma(texture2D(tDiffuse,uv-vec2(d.x,0.)).rgb);
+      float e=luma(texture2D(tDiffuse,uv+vec2(0.,d.y)).rgb);
+      float f=luma(texture2D(tDiffuse,uv-vec2(0.,d.y)).rgb);
+      float span=max(center,max(max(a,b),max(e,f)))-min(center,min(min(a,b),min(e,f)));
+      if (span < .115) return c;
+      vec2 tangent=vec2(e-f,b-a);
+      vec2 offset=d*.68*tangent/max(.075,length(tangent));
+      vec3 aa=.5*(texture2D(tDiffuse,uv+offset).rgb+texture2D(tDiffuse,uv-offset).rgb);
+      float weight=smoothstep(.115,.37,span) * .74;
+      return mix(c,aa,weight);
+    }
     void main() {
       vec2 centered = vUv - 0.5;
       // 高速径向速度模糊（仅屏幕边缘，中心保持锐利）
@@ -85,7 +106,7 @@ const GradeShader = {
         }
         col /= wsum;
       } else {
-        col = texture2D(tDiffuse, vUv).rgb;
+        col = smoothEdge(vUv);
       }
 
       // ---- 低太阳大气：地平线暖雾 + 朝太阳方向的整体暖光 ----

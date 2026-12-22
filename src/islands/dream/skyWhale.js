@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getSharedNoise } from '../../shared/core/noiseTexture.js';
 import { createRng } from '../../shared/core/rng.js';
 
 // 横向掠过琴台，头朝 +X。用一组截面同时塑造圆吻、鲸腹、细尾柄和扁平鳍叶。
@@ -35,7 +36,7 @@ export function whaleSkin() {
     const k = pleat ? 0.975 : 1;
     color.copy(flank).lerp(back, THREE.MathUtils.smoothstep(c, -0.1, 0.7));
     if (c < -0.32) color.copy(pearl).multiplyScalar(pleat ? 0.68 : 1);
-    if (x > 2 && j % 20 === 12) color.copy(ink);
+    if (x > 2.6 && (j === 12 || j === 28)) color.lerp(ink,.83);
     return [x, y + c * ry * k, s * rz * k, color];
   });
   for (const sign of [-1, 1]) {
@@ -73,12 +74,36 @@ export function whaleSkin() {
   const skin = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
     vertexColors: true, side: THREE.DoubleSide, roughness: 0.45, emissive: '#161d36',
   }));
-  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.117, 12, 8), new THREE.MeshBasicMaterial({ color: ink }));
-  eye.position.set(2.62, -0.13, 0.95);
-  skin.add(eye);
-  const flecks = [2.66, -0.1, 1.065];
-  for (const [x, y, ry, rz] of profile.slice(6, 12)) {
-    for (const a of [0.63, 1.12]) flecks.push(x, y + ry * Math.cos(a), rz * Math.sin(a) + 0.015);
+  // 斑点锁在未形变的皮肤坐标上，随尾鳍摆动。腹部保留纵褶，两侧各有一只眼睛。
+  skin.material.customProgramCacheKey=()=>'dream-whale-skin';
+  skin.material.onBeforeCompile=shader=>{
+    shader.uniforms.skinGrain={value:getSharedNoise()};
+    shader.vertexShader='varying vec3 vSkin;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nvSkin=position;');
+    shader.fragmentShader='uniform sampler2D skinGrain; varying vec3 vSkin;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec2 q=vec2(vSkin.x*.35,vSkin.y*.72+abs(vSkin.z)*.27);
+        vec3 skinTone=texture2D(skinGrain,q).rgb;
+        float rim=smoothstep(-.19,.07,vSkin.y)*(1.-smoothstep(.35,.85,vSkin.y));
+        float freckles=smoothstep(.7,.85,texture2D(skinGrain,q*2.5).b)*rim;
+        diffuseColor.rgb*=.77+.38*skinTone.g+.18*skinTone.b;
+        // 背上的两列珠光斑沿脊线收窄，乘坐视角也能看到皮肤细节。
+        float crest=smoothstep(.56,.87,vSkin.y);
+        vec2 spot=vec2(vSkin.x*4.7,abs(vSkin.z)*5.2+.48*sin(vSkin.x*2.9));
+        float marks=(1.-smoothstep(.06,.15,length(fract(spot)-.5)))*crest;
+        diffuseColor.rgb+=vec3(.27,.84,1.)*(freckles+.83*marks);
+        diffuseColor.rgb*=1.+.19*crest*(texture2D(skinGrain,vSkin.xz*1.8).g-.5);
+      `);
+  };
+  const flecks=[];
+  for (const s of [-1,1]){
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(.114,14,10), new THREE.MeshStandardMaterial({color:ink,roughness:.11}));
+    eye.position.set(2.62,-.13,s*.946);
+    skin.add(eye);
+    flecks.push(2.66,-.1,s*1.062);
+    for (const [x,y,ry,rz] of profile.slice(6,12))
+      for (const a of [.63,1.12]) flecks.push(x,y+ry*Math.cos(a),s*(rz*Math.sin(a)+.015));
   }
   const sparks = new THREE.BufferGeometry();
   sparks.setAttribute('position', new THREE.Float32BufferAttribute(flecks, 3));

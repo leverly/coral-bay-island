@@ -217,15 +217,26 @@ function whale(ctx) {
   body.add(whale);
   root.add(body);
   const saddle = new THREE.Group();
-  const leather = M('#864661');
+  const leather = applySurface(M('#864661'), 'fabric', { repeat: [2, 3], strength: 0.64 });
   box(saddle, leather, 0, 1.5, 0.83, 1.22, 0.15, 1.56);
+  box(saddle, gold, 0, 1.583, 1.553, 1.221, 0.019, 0.041);
+  for (let j = -12; j <= 12; j++) box(saddle, ivory, 0.047 * j, 1.577, 1.487, 0.025, 0.008, 0.009);
   for (const s of [-1, 1]) {
     const horn = new THREE.CatmullRomCurve3([
       new V(s * 0.72, 1.36, 0.48),
       new V(s * 0.61, 1.88, 1.45),
       new V(s * 0.39, 1.96, 1.75),
     ]);
-    part(saddle, new THREE.TubeGeometry(horn, 14, 0.06, 7), gold);
+    part(saddle, new THREE.TubeGeometry(horn, 18, 0.058, 12), gold);
+    const handhold = new THREE.CatmullRomCurve3([0.34, 0.47, 0.61, 0.72, 0.86].map(t => horn.getPointAt(t)));
+    part(saddle, new THREE.TubeGeometry(handhold, 14, 0.068, 12), leather);
+    for (let i = 0; i <= 10; i++) {
+      const t = 0.34 + i * 0.052;
+      const cuff = i % 10 === 0;
+      const binding = part(saddle, new THREE.TorusGeometry(0.068, cuff ? 0.013 : 0.004, 6, 12),
+        cuff ? gold : slate, ...horn.getPointAt(t));
+      binding.quaternion.setFromUnitVectors(new V(0, 0, 1), horn.getTangentAt(t));
+    }
     part(saddle, new THREE.SphereGeometry(0.084, 8, 6), ice, s * 0.39, 1.96, 1.75);
   }
   bakeStatic(saddle);

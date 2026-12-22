@@ -12,17 +12,27 @@ const SKINS = ['#f1c6a2', '#d99d78', '#b9785e', '#f4d4b8'];
 // 伞缘、伞骨、伞杆锚在左手，右手独立招呼游客。
 function parasol() {
   const canopy = new THREE.Group();
-  const cane = new THREE.MeshStandardMaterial({color:'#70442b'});
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.012,.016,1.181,6),cane);
-  pole.position.y=.493;
-  const cloth = new THREE.Mesh(new THREE.LatheGeometry(
-    [[.482,.924],[.47,.946],[.318,1.018],[.135,1.064],[.012,1.073]].map(p=>new THREE.Vector2(...p)),16),
-    new THREE.MeshStandardMaterial({side:THREE.DoubleSide}));
-  const trim = new THREE.Mesh(new THREE.TorusGeometry(.478,.009,4,16),cane);
-  trim.position.y=.929;
-  trim.rotation.x=Math.PI/2;
-  canopy.add(pole,cloth,trim);
-  canopy.position.set(-.271,.689,.074);
+  const cane = new THREE.MeshStandardMaterial({ color: '#70442b' });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 1.181, 6), cane);
+  pole.position.y = 0.493;
+  const cloth = new THREE.Mesh(
+    new THREE.LatheGeometry(
+      [
+        [0.482, 0.924],
+        [0.47, 0.946],
+        [0.318, 1.018],
+        [0.135, 1.064],
+        [0.012, 1.073],
+      ].map((p) => new THREE.Vector2(...p)),
+      16,
+    ),
+    new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }),
+  );
+  const trim = new THREE.Mesh(new THREE.TorusGeometry(0.478, 0.009, 4, 16), cane);
+  trim.position.y = 0.929;
+  trim.rotation.x = Math.PI / 2;
+  canopy.add(pole, cloth, trim);
+  canopy.position.set(-0.271, 0.689, 0.074);
   return canopy;
 }
 
@@ -46,8 +56,8 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
   const player = { x: 1e6, z: 1e6, active: false };
   const scratch = new THREE.Vector3();
   const count = 36;
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .81 });
-  const models = SHIRTS.map((shirt,i)=>visitorModel(i,shirt,SKINS[i%4],PANTS[i%4],'#f5cf82',true));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.81 });
+  const models = SHIRTS.map((shirt, i) => visitorModel(i, shirt, SKINS[i % 4], PANTS[i % 4], '#f5cf82', true));
   const umbrella = parasol();
 
   for (let i = 0; i < count; i++) {
@@ -56,15 +66,15 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
       [12, 9],
       [16, 8],
     ];
-    const person = stand(models[i%models.length],mat);
-    person.group.name = `cloudveil-tourist-${i+1}`;
+    const person = stand(models[i % models.length], mat);
+    person.group.name = `cloudveil-tourist-${i + 1}`;
     const canopy = umbrella.clone();
     canopy.children[1].material = canopy.children[1].material.clone();
-    canopy.children[1].material.color.set(i%2?'#c95a4b':'#e4b65f');
+    canopy.children[1].material.color.set(i % 2 ? '#c95a4b' : '#e4b65f');
     person.group.add(canopy);
-    person.group.scale.setScalar(.92 + rng() * .18);
-    person.phase = rng()*TAU;
-    person.speed = .32 + rng()*.18;
+    person.group.scale.setScalar(0.92 + rng() * 0.18);
+    person.phase = rng() * TAU;
+    person.speed = 0.32 + rng() * 0.18;
     person.route = route;
     person.u = (i / count + rng() * 0.23) % 1;
     person.distance = route.reduce(
@@ -86,20 +96,21 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
 
   // 每种身体部件一次实例绘制，碰撞和招手动画仍使用各自的局部骨架。
   const batches = new Map();
-  for (const p of people) for (const part of p.parts) {
-    const geometry = part.geometry;
-    if (!batches.has(geometry)) batches.set(geometry, []);
-    batches.get(geometry).push(part);
-  }
+  for (const p of people)
+    for (const part of p.parts) {
+      const geometry = part.geometry;
+      if (!batches.has(geometry)) batches.set(geometry, []);
+      batches.get(geometry).push(part);
+    }
   for (const [geometry, parts] of batches) {
-    const mesh = new THREE.InstancedMesh(geometry,parts[0].material.clone(),parts.length);
+    const mesh = new THREE.InstancedMesh(geometry, parts[0].material.clone(), parts.length);
     mesh.material.color.set('#ffffff');
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
-    parts.forEach((part,i)=>mesh.setColorAt(i,part.material.color));
+    parts.forEach((part, i) => mesh.setColorAt(i, part.material.color));
     group.add(mesh);
-    batches.set(geometry,{mesh,parts});
+    batches.set(geometry, { mesh, parts });
   }
   function update(t, dt = 1 / 60) {
     for (const p of people) {
@@ -127,9 +138,9 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
       }
       p.group.updateMatrixWorld(true);
     }
-    for (const {mesh,parts} of batches.values()) {
-      parts.forEach((part,i)=>mesh.setMatrixAt(i,part.matrixWorld));
-      mesh.instanceMatrix.needsUpdate=true;
+    for (const { mesh, parts } of batches.values()) {
+      parts.forEach((part, i) => mesh.setMatrixAt(i, part.matrixWorld));
+      mesh.instanceMatrix.needsUpdate = true;
     }
   }
   update(0, 0);

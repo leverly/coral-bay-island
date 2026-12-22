@@ -1,3 +1,5 @@
+import { applySurface } from '../../../shared/core/realMaterials.js';
+import { batchStaticParts } from '../world/props.js';
 import * as THREE from 'three';
 import { mergeStatic } from '../../../shared/core/mergeStatic.js';
 import { LAYOUT } from '../layout.js';
@@ -237,6 +239,7 @@ function buildCar(color, lead = false) {
     g.add(star);
   }
 
+  batchStaticParts(g, arms);
   g.userData.arms = arms;
   return g;
 }
@@ -470,6 +473,10 @@ export function createCoaster() {
   const postGeo = new THREE.CylinderGeometry(0.115, 0.165, 1, 8);
   const padGeo = new THREE.CylinderGeometry(0.4, 0.55, 0.28, 12);
   const capGeo = new THREE.BoxGeometry(1.3, 0.16, 0.3);
+  const flangeGeo = new THREE.CylinderGeometry(0.32, 0.33, 0.064, 16);
+  const nutGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.055, 6);
+  applySurface(supportMat, 'metal', { repeat: [1, 4], strength: 0.6 });
+  applySurface(padMat, 'stone');
   const supportStep = 4.4;
   const nSupports = Math.floor(LEN / supportStep);
   const colliders = [];
@@ -497,15 +504,27 @@ export function createCoaster() {
     pad.receiveShadow = true;
     pad.castShadow = true;
     group.add(pad);
+    const flange = new THREE.Mesh(flangeGeo, capMat);
+    flange.position.set(s.p.x, gy + 0.27, s.p.z);
+    group.add(flange);
+    for (let j = 0; j < 6; j++) {
+      const angle = j * Math.PI / 3;
+      const nut = new THREE.Mesh(nutGeo, supportMat);
+      nut.position.set(s.p.x + 0.25 * Math.cos(angle), gy + 0.325, s.p.z + 0.25 * Math.sin(angle));
+      group.add(nut);
+    }
     // 支撑柱碰撞体（底座半径）
     colliders.push({ t: 'c', x: s.p.x, z: s.p.z, r: 0.5 });
   }
+
+  batchStaticParts(group);
 
   /* ---------- 站台 ---------- */
   const p0 = curve.getPointAt(0);
   const t0 = curve.getTangentAt(0).normalize();
   const stationYaw = Math.atan2(t0.x, t0.z);
   const station = buildStation(p0, stationYaw);
+  batchStaticParts(station);
   group.add(station);
   // 站台木甲板碰撞体（局部 platX=-1.5, 宽 1.5×长 7.4）
   {

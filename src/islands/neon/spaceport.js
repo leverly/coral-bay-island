@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { bakeStatic, cylBetween } from '../../shared/island-kit/kit.js';
+import { bakeStatic, cylBetween, canvasTex } from '../../shared/island-kit/kit.js';
 import { makeLabelTexture } from '../../shared/island-kit/index.js';
 
 const tau = Math.PI * 2;
@@ -26,6 +26,43 @@ export function buildSpaceport(root, experiences, updates, steel, shell) {
     roughness: 0.16,
     emissive: '#081a36',
   });
+  // 同一张幕墙图沿每层一米展开。每座塔楼偏移采样，发光窗后可辨认顶灯、百叶和隔间。
+  const facade = canvasTex(
+    'orbital-facade',
+    768,
+    512,
+    (ctx) => {
+      ctx.fillStyle = '#091326';
+      ctx.fillRect(0, 0, 768, 512);
+      for (let row = 0; row < 16; row++)
+        for (let col = 0; col < 24; col++) {
+          const x = col * 32,
+            y = row * 32;
+          const u = Math.sin(17 * col + row * 191.35) * 9173.1;
+          const f = u - Math.floor(u);
+          ctx.fillStyle = f < 0.54 ? '#183459' : f < 0.72 ? '#24577e' : f < 0.91 ? '#90c9ec' : '#fad597';
+          ctx.fillRect(x + 1, y + 4, 30, 25);
+          ctx.fillStyle = 'rgba(7,20,41,.6)';
+          ctx.fillRect(x + 1, y + 22, 30, 7);
+          if (f > 0.72) {
+            ctx.fillRect(x + 3, y + 17, 14, 6);
+            ctx.fillRect(x + 24, y + 9, 3, 16);
+            ctx.fillStyle = '#e1f6ff';
+            ctx.fillRect(x + 5, y + 5, 22, 2);
+          }
+        }
+    },
+    { repeat: [1, 1] },
+  );
+  const curtain = new T.MeshStandardMaterial({
+    map: facade,
+    emissiveMap: facade,
+    emissive: '#dbedff',
+    emissiveIntensity: 0.58,
+    roughness: 0.21,
+    metalness: 0.48,
+    envMapIntensity: 1.45,
+  });
   const blocks = [];
   // Split spires carry the orbital truss above the air corridor.
   for (let i = 0; i < 16; i++) {
@@ -39,30 +76,40 @@ export function buildSpaceport(root, experiences, updates, steel, shell) {
     blocks.push({ t: 'c', x: g.position.x, z: g.position.z, r: 4 });
     drum(g, steel, 1.45, 3.7, 4.2, 1.4, 12);
     drum(g, neon, 2.18, 3.6, 3.6, 0.12, 12);
-    drum(g, glass, h / 2 + 2.2, 2, 3.45, h, 12);
+    const skin = new T.CylinderGeometry(2, 3.45, h, 12, 1, true);
+    const uv = skin.attributes.uv;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) + i / 12, (uv.getY(k) * h + i * 3) / 16);
+    part(g, skin, curtain, 0, h / 2 + 2.2, 0);
     for (let j = 1; j < h; j++) {
       const r = 3.5 - (1.45 * j) / h;
-      drum(g, j % 6 ? steel : neon, 2.2 + j, r, r, 0.1, 12);
+      part(g, new T.CylinderGeometry(r, r, 0.107, 12, 1, true), j % 6 ? steel : neon, 0, 2.2 + j, 0);
     }
     for (let k = 0; k < 6; k++) {
       const fin = put(g, new T.Group());
       fin.rotation.y = (k * tau) / 6;
       const length = h + (k % 2 ? 1 : 4);
-      box(fin, shell, 0, 2 + length / 2, 2.85, 0.62, length, 0.56).rotation.x = -1.45 / h;
-      box(fin, neon, 0, 2 + length / 2, 3.14, 0.12, length, 0.06).rotation.x = -1.45 / h;
+      box(fin, shell, 0, 2 + length / 2, 2.85, 0.51, length, 0.56).rotation.x = -1.45 / h;
+      box(fin, steel, 0, 2 + length / 2, 3.124, 0.31, length, 0.036).rotation.x = -1.45 / h;
+      for (let j = 3; j < length; j += 4) {
+        box(fin, steel, 0, 2 + j, 2.85 + ((length / 2 - j) * 1.45) / h, 0.64, 0.177, 0.68);
+      }
+      box(fin, neon, 0, 2 + length / 2, 3.152, 0.09, length, 0.06).rotation.x = -1.45 / h;
     }
     drum(g, shell, h + 2.4, 2.45, 2.6, 0.45);
     drum(g, glass, h + 3, 1.4, 1.8, 0.9);
     drum(g, steel, h + 4.8, 0.06, 0.25, 3);
     drum(g, gold, h + 6.3, 0.11, 0.11, 0.24);
     if (i === 3) {
-      for (const [r,y] of [[12,h*.69],[9,h*.72]]) {
-        hoop(g,steel,y,r,.73).rotation.x=Math.PI/2;
-        hoop(g,cyan,y+.5,r+.41,.23).rotation.x=Math.PI/2;
-        for(let j=0;j<8;j++){
-          const arm=put(g,new T.Group(),0,y,0);
-          arm.rotation.y=j*tau/8;
-          box(arm,steel,r/2,0,0,r,.56,.43);
+      for (const [r, y] of [
+        [12, h * 0.69],
+        [9, h * 0.72],
+      ]) {
+        hoop(g, steel, y, r, 0.73).rotation.x = Math.PI / 2;
+        hoop(g, cyan, y + 0.5, r + 0.41, 0.23).rotation.x = Math.PI / 2;
+        for (let j = 0; j < 8; j++) {
+          const arm = put(g, new T.Group(), 0, y, 0);
+          arm.rotation.y = (j * tau) / 8;
+          box(arm, steel, r / 2, 0, 0, r, 0.56, 0.43);
         }
       }
     }
@@ -167,12 +214,7 @@ function flight(root, fixed, steel, shell, cyan, glass) {
         const input = Number(left) - Number(right);
         lane = T.MathUtils.damp(lane, input * 2, 3.4, dt);
         polar(ship.position, a, 36 + lane, y);
-        ship.rotation.set(
-          -Math.atan2(8 * Math.cos(2 * a), 36 + lane),
-          -a,
-          0.14 + input * 0.32 - lane * 0.13,
-          'YXZ',
-        );
+        ship.rotation.set(-Math.atan2(8 * Math.cos(2 * a), 36 + lane), -a, 0.14 + input * 0.32 - lane * 0.13, 'YXZ');
         polar(eye, a - 0.145, 36 + lane * 0.86, y + 1.36 - 1.16 * Math.cos(2 * a));
         polar(target, a + 0.08, 36 + lane, y + 0.62 * Math.cos(2 * a));
         if (end) return t > end;
@@ -256,10 +298,10 @@ function launch(root, fixed, steel, shell, gold, cyan) {
         if (start === null) {
           const cycle = Math.floor(t);
           needle.position.x = 1.58 * Math.cos(Math.PI * t);
-          green.scale.x = 1 - locks*.15;
+          green.scale.x = 1 - locks * 0.15;
           if (action && cycle !== last) {
-            last=cycle;
-            if (Math.abs(needle.position.x) > .48*green.scale.x) {
+            last = cycle;
+            if (Math.abs(needle.position.x) > 0.48 * green.scale.x) {
               cue('rumble');
               hint('本次校准错过 · 等下次过线');
             } else {

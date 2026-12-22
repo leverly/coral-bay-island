@@ -1,3 +1,5 @@
+import { turrets, frontispiece } from './keep.js';
+import { broadleafGeometry, leafMaterial } from '../../shared/island-kit/foliage.js';
 import { highSky } from './highSky.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -49,6 +51,7 @@ import { buildInstruments } from './instruments.js';
 const h = (x, z) => islandHeightAt('dream', x, z);
 
 /* 漂浮小岛与王城使用同一套下锥岩层。 */
+const sapling = broadleafGeometry(1.53,.814,3);
 function makeFloatingIsle(rng, minerals, { radius, depth, crystals, crystalColors, tree = false }) {
   const g = new THREE.Group();
   const rock = minerals.bedrock(radius, depth, rng.int(1, 100000));
@@ -79,17 +82,9 @@ function makeFloatingIsle(rng, minerals, { radius, depth, crystals, crystalColor
     g.add(c);
   }
   if (tree) {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.2, 1.5, 6), M('#5a4a7a', { roughness: 0.9 }));
-    trunk.position.set(radius * 0.3, 1.1, -radius * 0.2);
+    const trunk = new THREE.Mesh(sapling.trunk.clone(), M('#52354a',{roughness:.85}));
+    trunk.position.set(radius*.48,.35,-radius*.317);
     g.add(trunk);
-    for (let i = 0; i < 3; i++) {
-      const crown = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(0.72 - i * 0.14, 1),
-        M(['#4d8c5e', '#5ea06c', '#3f7c52'][i], { roughness: 0.85, flatShading: true }),
-      );
-      crown.position.set(radius * 0.3 + (rng() - 0.5) * 0.4, 1.9 + i * 0.45, -radius * 0.2 + (rng() - 0.5) * 0.4);
-      g.add(crown);
-    }
   }
   // 浮礁整座运动。把小树与草甸合成一层顶点色，把晶簇色调写入共享的石英贴图。
   const batches = [[], []];
@@ -112,6 +107,17 @@ function makeFloatingIsle(rng, minerals, { radius, depth, crystals, crystalColor
     const layer = new THREE.Mesh(mergeGeometries(geos), mat);
     layer.castShadow = layer.receiveShadow = true;
     g.add(layer);
+  }
+  if (tree) {
+    // 苗木的透明叶片独立于石英合批，沿用每棵树原来的六次采样。
+    const crown = new THREE.Mesh(sapling.crowns[rng.int(0,2)], leafMaterial({
+      color:rng.pick(['#bd72be','#da88c6','#84b6a8']),
+    }));
+    crown.position.set(radius*.48,.35,-radius*.317);
+    crown.rotation.set(rng.range(-.12,.12),rng()*6.28,rng.range(-.12,.12));
+    crown.scale.setScalar(rng.range(.91,1.12));
+    crown.receiveShadow=true;
+    g.add(crown);
   }
   return g;
 }
@@ -547,15 +553,16 @@ export function buildDream() {
       map: plasterTexture('castleWall', { base: '#e9defa', stain: '#b8a6d8' }),
       roughness: 0.78,
     });
+    applySurface(wallMat, 'rock', {strength:.36,repeat:[2.5,3]});
     const roofMats = [
       new THREE.MeshStandardMaterial({
-        map: roofTileTexture('castleRoof1', { base: '#5a4aa0', light: '#8878d8', dark: '#30286a' }),
+        map: roofTileTexture('castleRoof1', { base: '#5a4aa0', light: '#8878d8', dark: '#30286a', cols:32,rows:18 }),
         roughness: 0.55,
         color: '#e8e0ff',
         metalness: 0.15,
       }),
       new THREE.MeshStandardMaterial({
-        map: roofTileTexture('castleRoof2', { base: '#8a4fa8', light: '#c47fd8', dark: '#4a2868' }),
+        map: roofTileTexture('castleRoof2', { base: '#8a4fa8', light: '#c47fd8', dark: '#4a2868', cols:32,rows:18 }),
         roughness: 0.5,
         color: '#f0e4ff',
         metalness: 0.15,
@@ -621,49 +628,9 @@ export function buildDream() {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.4, 5), goldM);
     pole.position.y = 12.3;
     g.add(pole);
-    // 四角塔楼（圆柱 + 尖锥顶 + 长窗 + 金旗）
-    for (const [dx, dz, th, tr] of [
-      [-2.7, -2.6, 8.6, 1.05],
-      [2.7, -2.6, 9.6, 1.12],
-      [-2.7, 2.5, 8.2, 1.0],
-      [2.7, 2.5, 9.0, 1.05],
-    ]) {
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(tr * 0.9, tr * 1.04, th, 12), wallMat);
-      tower.position.set(dx, 1.6 + th / 2, dz);
-      tower.castShadow = true;
-      tower.receiveShadow = true;
-      g.add(tower);
-      // 塔身箍环
-      const belt = new THREE.Mesh(new THREE.TorusGeometry(tr * 0.98, 0.09, 6, 12), stoneMat);
-      belt.rotation.x = Math.PI / 2;
-      belt.position.set(dx, 1.6 + th - 0.15, dz);
-      g.add(belt);
-      const trRoof = new THREE.Mesh(new THREE.ConeGeometry(tr * 1.32, 3.1, 12), roofMats[dx * dz > 0 ? 1 : 0]);
-      trRoof.position.set(dx, 1.6 + th + 1.55, dz);
-      trRoof.castShadow = true;
-      g.add(trRoof);
-      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), goldM);
-      finial.position.set(dx, 1.6 + th + 3.2, dz);
-      g.add(finial);
-      const fp = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.1, 5), goldM);
-      fp.position.set(dx, 1.6 + th + 3.85, dz);
-      g.add(fp);
-    }
+    turrets(g,roofMats);
     decorateCastle(ctx, g, wallMat, roofMats, winMat);
-    // 主楼正面窗
-    for (const [dx, dy2] of [
-      [-1.48, 4.6],
-      [1.48, 4.6],
-      [-0.68, 8.0],
-      [0.68, 8.0],
-    ]) {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.07, 0.04), stoneMat);
-      frame.position.set(dx, dy2, dy2 > 6.2 ? 1.51 : 2.01);
-      g.add(frame);
-      const w2 = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.86), winMat);
-      w2.position.set(dx, dy2, dy2 > 6.2 ? 1.54 : 2.04);
-      g.add(w2);
-    }
+    frontispiece(g);
     // 塔楼间连桥（悬浮小拱桥）
     for (const [x0, z0, x1, z1, yy] of [
       [-2.7, -2.6, 0, -2.2, 7.6],
@@ -678,17 +645,18 @@ export function buildDream() {
     bakeStatic(g);
     root.add(g);
     // 光环（独立动画）
-    const haloMat = uniqueMat('#ffd6f8', { emissive: '#ff8ad8', emissiveIntensity: 1.5, roughness: 0.3 });
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(12.3, 0.07, 8, 56), haloMat);
+    const haloMat = uniqueMat('#ffd6f8', { emissive: '#ff8ad8', emissiveIntensity: .86, roughness: .3,
+      transparent:true,opacity:.48,depthWrite:false });
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(12.3, 0.036, 6, 96), haloMat);
     halo.rotation.x = Math.PI / 2;
-    halo.position.set(x, y + 6.0, z);
+    halo.position.set(x, y - 2.6, z);
     root.add(halo);
     const halo2 = new THREE.Mesh(
-      new THREE.TorusGeometry(13.2, 0.054, 6, 56),
+      new THREE.TorusGeometry(13.2, 0.023, 6, 96),
       uniqueMat('#8fe4ff', { emissive: '#6fd4ff', emissiveIntensity: 1.2, roughness: 0.3 }),
     );
     halo2.rotation.x = Math.PI / 2 + 0.14;
-    halo2.position.set(x, y + 6.0, z);
+    halo2.position.set(x, y - 2.75, z);
     root.add(halo2);
     // 王城底部垂落的浮石（绕城缓慢漂浮的小石块）
     const floatRocks = [];
@@ -737,7 +705,7 @@ export function buildDream() {
     updatables.push((t) => {
       halo.rotation.z = t * 0.25;
       halo2.rotation.z = -t * 0.18;
-      halo.position.y = y + 6.0 + Math.sin(t * 0.9) * 0.18;
+      halo.position.y = y - 2.6 + Math.sin(t * 0.9) * 0.18;
       for (const rk of floatRocks) {
         const u = rk.userData;
         rk.position.y = u.y0 + Math.sin(t * 0.5 + u.ph) * 0.55;

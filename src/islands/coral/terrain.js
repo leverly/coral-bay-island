@@ -63,7 +63,8 @@ export function heightAt(x, z) {
   // 沙滩缓坡入海
   const beach = -0.46 * smoothstep(0.95, 1.3, t);
   // 浅滩泄湖 → 深海
-  const seaFloor = -3.6 * smoothstep(1.12, 2.1, t);
+  // 岸线以内的行走高度不变。近岸按实际米数下潜，宽阔岬角的低潮也能容下艇底。
+  const seaFloor = -0.96 * smoothstep(0, 1.5, r - edge) - 2.64 * smoothstep(1.12, 2.1, t);
 
   // 五岛世界：在原点外的远处海域整体下沉为深海，避免珊瑚湾地形覆盖远处岛屿
   const farSea = smoothstep(94.0, 136.0, r);

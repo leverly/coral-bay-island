@@ -1,3 +1,4 @@
+import { batchStaticParts, board } from '../world/props.js';
 import { stand, visitorModel } from '../../../shared/island-kit/visitorModel.js';
 import { applySurface } from '../../../shared/core/realMaterials.js';
 import * as THREE from 'three';
@@ -22,6 +23,7 @@ export const RACE = {
   ],
 };
 
+const DIAL_MAX_KMH = 180;
 const RACER_DEFS = [
   { id: 1, name: '你',       short: '你', color: '#ffd23f', accent: '#ff8f1f', isPlayer: true,  base: 1.0,  phase: 0.0 },
   { id: 2, name: '阿浪',     short: '浪', color: '#ff5d5d', accent: '#fff6e6', isPlayer: false, base: 0.90, phase: 1.3 },
@@ -44,9 +46,9 @@ export function waveHeightAt(x, z, t) {
     Math.sin(x * 0.31 + z * 0.26 + t * 1.25) * 0.22 +
     Math.sin(x * 0.55 - z * 0.48 + t * 1.9) * 0.10;
   const d = Math.hypot(x, z);
-  let o = Math.min(1, Math.max(0, (d - 42) / 64));
+  let o = Math.min(1, Math.max(0, (d - 56) / 70));
   o = o * o * (3 - 2 * o);
-  return h * (0.5 + 0.62 * o);
+  return h * (0.45 + 0.67 * o);
 }
 
 /* ------------------------------------------------------------------ */
@@ -120,25 +122,72 @@ function buildJetSki(color, accent, number, isPlayer) {
     const dash = new THREE.Group();
     dash.position.set(0, 1.075, 0.68);
     dash.rotation.set(-0.50, Math.PI, 0, 'YXZ');
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.215, 0.10), darkMat);
-    dash.add(panel);
+    const hood = new THREE.Shape();
+    hood.moveTo(-0.238, -0.088);
+    hood.lineTo(-0.26, 0.032);
+    hood.quadraticCurveTo(-0.258, 0.067, -0.143, 0.091);
+    hood.quadraticCurveTo(0, 0.149, 0.143, 0.091);
+    hood.quadraticCurveTo(0.258, 0.067, 0.26, 0.032);
+    hood.lineTo(0.238, -0.088);
+    hood.lineTo(0, -0.114);
+    hood.closePath();
+    const panel = new THREE.ExtrudeGeometry(hood, {
+      depth: 0.071, bevelSegments: 2, bevelThickness: 0.017, bevelSize: 0.011, curveSegments: 7,
+    });
+    dash.add(new THREE.Mesh(panel.translate(0, 0, -0.047), darkMat));
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.087, 0.009, 6, 28), hullMat);
     rim.position.z = 0.055;
     dash.add(rim);
     const aqua = std('#a4fff2', { emissive: '#2dbfb8', emissiveIntensity: 0.6 });
-    for (let i = 0; i <= 12; i++) {
-      const a = 2.25 - i * 4.5 / 12;
-      const tick = new THREE.Mesh(new THREE.BoxGeometry(0.005, i % 3 ? 0.009 : 0.018, 0.004), i > 9 ? accentMat : aqua);
-      tick.rotation.z = a;
-      tick.position.set(-Math.sin(a) * 0.066, Math.cos(a) * 0.066, 0.053);
-      dash.add(tick);
-    }
-    for (const x of [-0.17, 0.17]) {
-      const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.022, 12), x < 0 ? aqua : accentMat);
-      lamp.position.set(x, 0, 0.052);
-      dash.add(lamp);
+    for (const side of [-1, 1]) {
+      const surround = new THREE.Mesh(new THREE.BoxGeometry(0.099, 0.073, 0.015), accentMat);
+      surround.position.set(side * 0.164, -0.006, 0.046);
+      const gauge = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.064, 0.012), darkMat);
+      gauge.position.set(side * 0.164, -0.006, 0.051);
+      dash.add(surround, gauge);
+      for (let j = 0; j < 5; j++) {
+        const h = 0.016 + 0.007 * j;
+        const led = new THREE.Mesh(new THREE.BoxGeometry(0.01, h, 0.005), j === 4 ? accentMat : aqua);
+        led.position.set(side * 0.164 + 0.015 * (j - 2), h / 2 - 0.029, 0.059);
+        dash.add(led);
+      }
+      for (const y of [-0.06, 0.031]) {
+        const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.014, 6), aqua);
+        bolt.rotation.x = Math.PI / 2;
+        bolt.position.set(side * 0.225, y, 0.044);
+        dash.add(bolt);
+      }
     }
     mergeStatic(dash, { singleMaterial: true });
+    // 独立保留表盘贴图和动态指针，刻度与指针共用 4.5 弧度的扫角。
+    const face = document.createElement('canvas');
+    face.width = face.height = 256;
+    const clock = face.getContext('2d');
+    clock.fillStyle = '#091626';
+    clock.fillRect(0, 0, 256, 256);
+    clock.textAlign = 'center';
+    clock.textBaseline = 'middle';
+    clock.font = 'bold 21px Arial, sans-serif';
+    for (let i = 0; i <= 24; i++) {
+      const a = 2.25 - i * 4.5 / 24;
+      const dx = -Math.sin(a), dy = -Math.cos(a);
+      clock.fillStyle = i > 19 ? '#ff724d' : '#c0fcff';
+      for (let j = i % 4 ? 109 : 99; j < 119; j += 2) {
+        clock.fillRect(126 + dx * j, 126 + dy * j, 4, 4);
+      }
+      if (i % 4 === 0) clock.fillText(String(DIAL_MAX_KMH * i / 24), 128 + 78 * dx, 128 + 78 * dy);
+    }
+    clock.fillStyle = '#9bd6de';
+    clock.font = 'bold 18px Arial, sans-serif';
+    clock.fillText('km/h', 128, 192);
+    const dialMap = new THREE.CanvasTexture(face);
+    dialMap.colorSpace = THREE.SRGBColorSpace;
+    const dial = new THREE.Mesh(new THREE.CircleGeometry(0.084, 36), new THREE.MeshBasicMaterial({ map: dialMap }));
+    dial.position.z = 0.055;
+    dash.add(dial);
+    const boss = new THREE.Mesh(new THREE.CircleGeometry(0.012, 12), hullMat);
+    boss.position.z = 0.069;
+    dash.add(boss);
     const needle = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.058, 0.005).translate(0, 0.023, 0), std('#ff5732'));
     needle.position.z = 0.061;
     dash.add(needle);
@@ -168,7 +217,7 @@ function buildJetSki(color, accent, number, isPlayer) {
     new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(canvas), roughness: 0.5, side: THREE.DoubleSide })
   );
   plate.scale.setScalar(.73);
-  plate.position.set(0, 0.684, 1.39);
+  plate.position.set(0, 0.678, 1.39);
   plate.rotation.x = -Math.PI / 2 + 0.39;
   g.add(plate);
 
@@ -241,41 +290,66 @@ function buildCourseDecor(curve, LEN) {
   }
 
   /* ---- 浮标：内外成对，彩色 + 小旗 ---- */
-  const buoyBallGeo = new THREE.SphereGeometry(0.36, 12, 10);
-  const buoyRingGeo = new THREE.TorusGeometry(0.38, 0.11, 6, 14);
-  const poleGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.9, 5);
-  const flagGeo = new THREE.ConeGeometry(0.16, 0.42, 3);
-  const poleMat = std('#f6f6f6', { roughness: 0.5 });
-  const colors = ['#ff6b5e', '#ffd166', '#2ec4b6', '#63c7ff', '#ff7aa2'];
-  const buoyMats = colors.map((c) => std(c, { roughness: 0.5, emissive: c, emissiveIntensity: 0.15 }));
+  const colors = ['#ff6b5e', '#ffd166', '#2ec4b6', '#63c7ff', '#ff7aa2'].map(c => new THREE.Color(c));
   const buoys = [];
   const tmp = new THREE.Vector3();
   const nBuoys = 44;
   for (let i = 0; i < nBuoys; i++) {
-    const u = (i + 0.5) / nBuoys;
-    const mi = i % colors.length;
     for (const side of [-1, 1]) {
+      const u = (i + 0.5) / nBuoys;
       const pos = pointAt(u, side * 3.3, tmp);
-      const g = new THREE.Group();
-      const ball = new THREE.Mesh(buoyBallGeo, buoyMats[mi]);
-      ball.castShadow = true;
-      g.add(ball);
-      const ring = new THREE.Mesh(buoyRingGeo, buoyMats[mi]);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = -0.05;
-      g.add(ring);
-      const pole = new THREE.Mesh(poleGeo, poleMat);
-      pole.position.y = 0.42;
-      g.add(pole);
-      const flag = new THREE.Mesh(flagGeo, std(colors[mi], { roughness: 0.5, side: THREE.DoubleSide }));
-      flag.rotation.z = -Math.PI / 2;
-      flag.position.set(0.18, 0.78, 0);
-      g.add(flag);
-      g.position.copy(pos);
-      g.userData = { baseX: pos.x, baseZ: pos.z, phase: rng() * TAU, flag };
-      group.add(g);
-      buoys.push(g);
+      // 突出的沙嘴旁沿同一侧浮标线寻找更深的位置，不让旗杆伸进航道。
+      if (side > 0 && Math.hypot(pos.x, pos.z) - coastEdge(pos.x, pos.z) < 1.25) {
+        for (const shift of [-0.16, 0.16, -0.31, 0.31]) {
+          const next = pointAt(u + shift / nBuoys, side * 3.3, new THREE.Vector3());
+          if (Math.hypot(next.x, next.z) - coastEdge(next.x, next.z) > Math.hypot(pos.x, pos.z) - coastEdge(pos.x, pos.z))
+            pos.copy(next);
+          if (Math.hypot(pos.x, pos.z) - coastEdge(pos.x, pos.z) >= 1.25) break;
+        }
+      }
+      buoys.push({ x: pos.x, z: pos.z, color: colors[i % colors.length], phase: rng() * TAU });
     }
+  }
+
+  // 整圈浮筒只提交四次。反光带与旗杆跟随筒身，旗面另绕旗杆偏转。
+  const parts = [];
+  function repeatBuoy(geometry, material, tinted = false) {
+    const mesh = new THREE.InstancedMesh(geometry, material, buoys.length);
+    if (tinted) buoys.forEach((b, i) => mesh.setColorAt(i, b.color));
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    parts.push(mesh);
+    group.add(mesh);
+    return mesh;
+  }
+  const profile = [[0,-0.28],[0.35,-0.18],[0.435,-0.07],[0.44,0.05],[0.39,0.09],
+    [0.28,0.13],[0.18,0.4],[0.14,0.44],[0,0.44]].map(([r,y]) => new THREE.Vector2(r,y));
+  const buoy = repeatBuoy(new THREE.LatheGeometry(profile, 14), std('#ffffff', { roughness: 0.35 }), true);
+  buoy.castShadow = true;
+  const white = std('#fff9e9', { roughness: 0.34 });
+  repeatBuoy(new THREE.CylinderGeometry(0.215, 0.247, 0.086, 14, 1, true).translate(0, 0.273, 0), white);
+  repeatBuoy(new THREE.CylinderGeometry(0.018, 0.033, 0.62, 6).translate(0, 0.73, 0), white);
+  const pennant = new THREE.BufferGeometry();
+  pennant.setAttribute('position', new THREE.Float32BufferAttribute([
+    0,0,0, 0,0.255,0, 0.21,0.052,0.065, 0.21,0.21,0.065, 0.51,0.102,-0.02,
+  ], 3));
+  pennant.setIndex([0,2,1, 1,2,3, 2,4,3]);
+  pennant.computeVertexNormals();
+  const flags = repeatBuoy(pennant, std('#ffffff', { side: THREE.DoubleSide }), true);
+  const bob = new THREE.Object3D(), flag = new THREE.Object3D();
+  flag.position.y = 0.76;
+  function updateBuoys(t) {
+    for (let i = 0; i < buoys.length; i++) {
+      const { x, z, phase } = buoys[i];
+      bob.position.set(x, waveHeightAt(x, z, t) + Math.sin(t * 1.5 + phase) * 0.04, z);
+      bob.rotation.set(Math.cos(t * 1.1 + phase) * 0.1, 0, Math.sin(t * 1.3 + phase) * 0.12);
+      bob.updateMatrix();
+      flag.rotation.y = Math.sin(t * 2.4 + phase) * 0.4;
+      flag.updateMatrix();
+      flag.matrix.premultiply(bob.matrix);
+      for (const part of parts) part.setMatrixAt(i, part === flags ? flag.matrix : bob.matrix);
+    }
+    for (const part of parts) part.instanceMatrix.needsUpdate = true;
   }
 
   /* ---- 起点/终点：双塔拱门 + 横幅 + 浮台 ---- */
@@ -342,17 +416,30 @@ function buildCourseDecor(curve, LEN) {
   }
 
   // 起点旁浮台（木台 + 浮筒 + 观众）
-  const pontoon = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.36, 4.6), applySurface(std('#c9a16c', { roughness: 0.85 }), 'wood', {repeat:[2,3]}));
-  pontoon.position.set(-5.8, 0.25, 0.4);
-  pontoon.castShadow = true;
-  pontoon.receiveShadow = true;
-  gate.add(pontoon);
-  for (let i = 0; i < 4; i++) {
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.62, 12), std(i % 2 ? '#ff6b5e' : '#fff6e6', { roughness: 0.6 }));
-    drum.rotation.z = Math.PI / 2;
-    drum.position.set(-5.8, 0.0, -1.5 + i * 1.3);
-    gate.add(drum);
+  const deck = new THREE.Group();
+  gate.add(deck);
+  const planks = ['#c19973', '#cfaa80', '#b5906d'].map(color =>
+    applySurface(std(color, { roughness: 0.85 }), 'wood'));
+  for (let i = 0; i < 20; i++) {
+    board(deck, planks[i % 3], [2.2, 0.112, 0.223], [-5.8, 0.374, -1.785 + i * 0.23]);
   }
+  const iron = applySurface(std('#395562', { metalness: 0.44 }), 'metal');
+  for (const x of [-6.66, -4.94]) {
+    board(deck, iron, [0.136, 0.195, 4.53], [x, 0.221, 0.4]);
+  }
+  for (let i = 0; i < 4; i++) {
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 2, 16), i % 2 ? stripeMat : towerMat);
+    drum.rotation.z = Math.PI / 2;
+    drum.position.set(-5.8, -0.012, -1.34 + i * 1.16);
+    deck.add(drum);
+    for (const x of [-6.56, -5.04]) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.026, 5, 16), iron);
+      band.rotation.y = Math.PI / 2;
+      band.position.set(x, -0.012, drum.position.z);
+      deck.add(band);
+    }
+  }
+  batchStaticParts(deck);
   for (let i = 0; i < 3; i++) {
     const person = buildSpectator(['#3d8bff', '#ff8a5b', '#6fe6a3'][i], i);
     person.position.set(-5.5 + (i - 1) * 0.25, 0.43, -0.9 + i * 1.05);
@@ -362,7 +449,15 @@ function buildCourseDecor(curve, LEN) {
   group.add(gate);
 
   /* ---- 赛道中线水纹点 ---- */
-  const markerGeo = new THREE.CircleGeometry(0.5, 16);
+  const chevron = new THREE.Shape();
+  chevron.moveTo(-0.38, 0.12);
+  chevron.lineTo(0, -0.21);
+  chevron.lineTo(0.38, 0.12);
+  chevron.lineTo(0.38, 0.26);
+  chevron.lineTo(0, -0.05);
+  chevron.lineTo(-0.38, 0.26);
+  chevron.closePath();
+  const markerGeo = new THREE.ShapeGeometry(chevron);
   markerGeo.rotateX(-Math.PI / 2);
   const markerMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.22, depthWrite: false });
   const MARKERS = 72;
@@ -371,11 +466,12 @@ function buildCourseDecor(curve, LEN) {
   for (let i = 0; i < MARKERS; i++) {
     const p = curve.getPointAt((i + 0.5) / MARKERS);
     dummy.position.set(p.x, 0.1, p.z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
+    const dir = curve.getTangentAt((i + 0.5) / MARKERS);
+    dummy.rotation.set(0, Math.atan2(dir.x, dir.z), 0);
     dummy.updateMatrix();
     markers.setMatrixAt(i, dummy.matrix);
   }
+  markers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   markers.frustumCulled = false;
   markers.renderOrder = 3;
   group.add(markers);
@@ -394,18 +490,34 @@ function buildCourseDecor(curve, LEN) {
   }
 
   /* ---- 格子起跑线（贴水面） ---- */
-  const lineGeo = new THREE.PlaneGeometry(6.6, 0.95);
+  const lineGeo = new THREE.PlaneGeometry(6.6, 0.95, 16, 2);
   lineGeo.rotateX(-Math.PI / 2);
   const startLine = new THREE.Mesh(
     lineGeo,
     new THREE.MeshBasicMaterial({ map: makeCheckerTexture(), transparent: true, opacity: 0.88, depthWrite: false })
   );
-  startLine.position.set(start.x, 0.12, start.z);
-  startLine.rotation.y = Math.atan2(-startRight.z, startRight.x);
+  lineGeo.rotateY(Math.atan2(-startRight.z, startRight.x));
+  lineGeo.translate(start.x, 0, start.z);
+  startLine.name = 'race-start-line';
+  const stripe = lineGeo.attributes.position;
+  stripe.setUsage(THREE.DynamicDrawUsage);
   startLine.renderOrder = 3;
   group.add(startLine);
 
-  return { group, buoys, start, startRight, startLine };
+  function updateWaterline(t) {
+    updateBuoys(t);
+    // 横跨两条航道的格旗逐顶点跟随波面，避免波峰切断格纹。
+    for (let i = 0; i < stripe.count; i++) {
+      stripe.setY(i, waveHeightAt(stripe.getX(i), stripe.getZ(i), t) + 0.048);
+    }
+    stripe.needsUpdate = true;
+    const data = markers.instanceMatrix.array;
+    for (let i = 12; i < data.length; i += 16) {
+      data[i + 1] = waveHeightAt(data[i], data[i + 2], t) + 0.066;
+    }
+    markers.instanceMatrix.needsUpdate = true;
+  }
+  return { group, updateWaterline, start, startRight };
 }
 
 function makeCheckerTexture() {
@@ -535,7 +647,7 @@ export function createJetSkiRace() {
 
   /* ---- 发车格：起跑线（u=0）后方错开排列 ---- */
   const GRID_U = [0.004, 0.972, 0.972, 0.940, 0.940, 0.908];
-  const GRID_LANE = [0.9, -1.3, 1.3, -0.4, 0.5, 2.0];
+  const GRID_LANE = [0.9, -1.3, 1.3, -1.02, 1.02, 2.0];
   racers.forEach((r, i) => {
     r.gridU = GRID_U[i];
     r.gridLane = GRID_LANE[i];
@@ -724,7 +836,7 @@ export function createJetSkiRace() {
       sampleAt(r.u, r.lane, _p, _t);
       const wave = waveHeightAt(_p.x, _p.z, t);
       const speedNorm = Math.min(1, r.speedNow / RACE.cruise);
-      const bob = Math.sin(t * 2.6 + i * 1.7) * 0.05;
+      const bob = Math.sin(t * 2.6 + i * 1.7) * 0.021;
 
       if (r.riding) {
         // 手动驾驶时艇身已由座位控制器定位，倒艇和转向时尾迹也按艇首朝向生成。
@@ -742,7 +854,7 @@ export function createJetSkiRace() {
           const live = k < r.trail.length ? Math.max(0, pt.life) : 0;
           const wdt = (0.26 + (1 - live) * 1.15) * 1.0 * (live > 0 ? 1 : 0);
           const nx = _t.z, nz = -_t.x;
-          const wy = 0.16 + waveHeightAt(pt.x, pt.z, t) * 0.6;
+          const wy = 0.067 + waveHeightAt(pt.x, pt.z, t);
           pa.setXYZ(k * 2, pt.x + nx * wdt, wy, pt.z + nz * wdt);
           pa.setXYZ(k * 2 + 1, pt.x - nx * wdt, wy, pt.z - nz * wdt);
           const c = live * 0.9;
@@ -753,13 +865,15 @@ export function createJetSkiRace() {
         continue;
       }
 
-      r.model.position.set(_p.x, wave + 0.08 + bob + speedNorm * 0.04, _p.z);
+      r.model.position.set(_p.x, wave - 0.025 + bob + speedNorm * 0.04, _p.z);
       r.model.rotation.set(
         // 俯仰：随浪起伏 + 加速抬艏
-        Math.cos(t * 2.1 + i) * 0.03 - speedNorm * 0.05,
+        -Math.atan2(waveHeightAt(_p.x+_t.x, _p.z+_t.z, t) - waveHeightAt(_p.x-_t.x, _p.z-_t.z, t), 2)
+          - speedNorm * .05,
         Math.atan2(_t.x, _t.z),
         // 横摇 + 转向侧倾
-        Math.sin(t * 2.3 + i * 2.2) * 0.06 + (r.steer || 0) * -0.2
+        Math.sin(t * 2.3 + i * 2.2) * 0.06 + (r.steer || 0) * -0.2,
+        'YXZ'
       );
       const sc = 1 + Math.sin(t * 24 + i * 3) * 0.004 * speedNorm;
       r.model.scale.setScalar(sc);
@@ -786,7 +900,7 @@ export function createJetSkiRace() {
         const live = k < count ? Math.max(0, pt.life) : 0;
         const age = 1 - live; // 0 新 → 1 旧
         const width = (0.26 + age * 1.15) * (0.35 + 0.65 * speedNorm) * (live > 0 ? 1 : 0);
-        const wy = 0.16 + waveHeightAt(pt.x, pt.z, t) * 0.6;
+        const wy = 0.067 + waveHeightAt(pt.x, pt.z, t);
         posAttr.setXYZ(k * 2, pt.x + nx * width, wy, pt.z + nz * width);
         posAttr.setXYZ(k * 2 + 1, pt.x - nx * width, wy, pt.z - nz * width);
         const c = live * (0.72 + 0.28 * smooth01(age));
@@ -834,15 +948,7 @@ export function createJetSkiRace() {
     sprayIM.instanceMatrix.needsUpdate = true;
 
     // --- 浮标随浪起伏 + 小旗摆动 ---
-    for (const b of decor.buoys) {
-      const d = b.userData;
-      b.position.y = waveHeightAt(d.baseX, d.baseZ, t) * 0.85 + Math.sin(t * 1.5 + d.phase) * 0.05;
-      b.rotation.z = Math.sin(t * 1.3 + d.phase) * 0.12;
-      b.rotation.x = Math.cos(t * 1.1 + d.phase) * 0.1;
-      d.flag.rotation.y = Math.sin(t * 2.4 + d.phase) * 0.4;
-    }
-    // 起跑线随浪起伏
-    decor.startLine.position.y = waveHeightAt(decor.start.x, decor.start.z, t) + 0.1;
+    decor.updateWaterline(t);
   }
 
   // 初始摆放
@@ -867,7 +973,7 @@ export function createJetSkiRace() {
       model.position.set(x, y, z);
       model.rotation.set(pitch, yaw, -roll, 'YXZ');
       model.userData.steering.rotation.y = steer * 0.19;
-      model.userData.needle.rotation.z = 2.25 - Math.min(1, speed * 0.75) * 4.5;
+      model.userData.needle.rotation.z = 2.25 - Math.min(1, speed * RACE.cruise * 3.6 / DIAL_MAX_KMH) * 4.5;
       return model;
     },
     /** 登艇时只隐藏骑士，保留真实船体和驾驶台。 */

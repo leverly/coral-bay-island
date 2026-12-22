@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { applySurface } from '../../shared/core/realMaterials.js';
 import { getSharedNoise } from '../../shared/core/noiseTexture.js';
 import { bakeStatic, M, cylBetween } from '../../shared/island-kit/kit.js';
 import { CANAL as C, BRIDGES, bridgeHeight } from './terrain.js';
@@ -73,7 +74,33 @@ function waterSurface({ root, updatables }, quay) {
   root.add(surface);
 }
 
-function bridge({ m, block, root, colliders, walkDecks, rect, paperLantern }, quay, x) {
+// 石券沿内外两条椭圆分块，收分和倒角在低机位、倒影里也能看到。
+function voussoirs(frame, materials, a, sign) {
+  const n = 33,
+    step = Math.PI / n;
+  for (let i = 0; i < n; i++) {
+    const key = i === 16;
+    const left = i * step + 0.005,
+      right = (i + 1) * step - 0.005;
+    const arc = (angle, r) => new V(-(5.22 + r) * Math.cos(angle), 0.3 + (3.63 + r) * Math.sin(angle), 0);
+    const h = key ? 0.54 : 0.359 + 0.016 * Math.sin(4 * i);
+    const shape = new THREE.Shape(
+      [arc(left, 0.018), arc(right, 0.018), arc(right, h), arc(left, h)].map((p) => new THREE.Vector2(p.x, p.y)),
+    );
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: key ? 0.208 : 0.125,
+      bevelSize: 0.013,
+      bevelThickness: 0.014,
+      bevelSegments: 1,
+    });
+    const stone = new THREE.Mesh(geo, materials[i % materials.length]);
+    stone.rotation.y = -Math.PI / 2;
+    stone.position.x = a + (sign === 1 ? (key ? 0.18 : 0.107) : -0.012);
+    frame.add(stone);
+  }
+}
+
+function bridge({ m, block, part, colliders, walkDecks, rect, paperLantern }, quay, x, ashlar) {
   const w = x === 0 ? 4 : 3;
   const frame = new THREE.Group();
   frame.position.set(x, 0, C.z);
@@ -109,12 +136,53 @@ function bridge({ m, block, root, colliders, walkDecks, rect, paperLantern }, qu
       const z = 1.5 * i;
       block(frame, m.stone, a, y(z) + 0.41, z, 0.2, 0.97, 0.21);
       block(frame, m.bronze, a, y(z) + 0.92, z, 0.22, 0.08, 0.23);
+      block(frame, m.stone, a, y(z) + 0.143, z, 0.277, 0.216, 0.29);
+      block(frame, m.stone, a, y(z) + 0.848, z, 0.264, 0.086, 0.276);
+      if (Math.abs(i) < 6) {
+        part(
+          frame,
+          new THREE.LatheGeometry(
+            [
+              [0.121, 0],
+              [0.132, 0.046],
+              [0.101, 0.131],
+              [0.046, 0.168],
+              [0, 0.203],
+            ].map((p) => new THREE.Vector2(...p)),
+            8,
+          ),
+          m.stone,
+          a,
+          y(z) + 0.958,
+          z,
+        );
+      }
+      if (Math.abs(i) === 3) {
+        const yy = y(z) + 0.84;
+        block(frame, m.red, a + s * 0.321, yy, z, 0.802, 0.104, 0.115);
+        block(frame, m.bronze, a + s * 0.643, yy, z, 0.08, 0.143, 0.148);
+        paperLantern(frame, m, m.scarlet, a + s * 0.584, yy - 0.527, z, 0.256, 0.216);
+        part(frame, new THREE.CylinderGeometry(0.029, 0.052, 0.235, 7), m.bronze, a + s * 0.584, yy - 0.961, z);
+      }
       if (Math.abs(i) === 6) {
         block(frame, m.red, a, y(z) + 1.53, z, 0.14, 1.45, 0.14);
         block(frame, m.tile, a, y(z) + 2.32, z, 0.48, 0.14, 0.48);
         paperLantern(frame, m, m.scarlet, a, y(z) + 1.78, z, 0.25, 0.18);
       }
       if (i === 6) continue;
+      const slant = Math.atan((4.76 * (z + 0.75)) / 81);
+      const fret = new THREE.Group();
+      frame.add(fret);
+      fret.position.set(a, y(z + 0.75) + 0.48, z + 0.75);
+      fret.rotation.x = slant;
+      for (const side of [-1, 1]) {
+        block(fret, m.stone, 0, 0, side * 0.461, 0.077, 0.421, 0.067);
+        block(fret, m.red, 0, 0, side * 0.321, 0.069, 0.394, 0.05);
+        for (const k of [-1, 1])
+          block(fret, m.bronze, 0, k * 0.092, side * 0.108, 0.062, 0.044, 0.288).rotation.x = k * side * 0.699;
+      }
+      block(fret, m.dark, 0, -0.163, 0, 0.115, 0.048, 0.964);
+      block(fret, m.dark, 0, 0.163, 0, 0.115, 0.048, 0.964);
       for (const h of [0.24, 0.72]) {
         const rail = block(
           frame,
@@ -129,18 +197,26 @@ function bridge({ m, block, root, colliders, walkDecks, rect, paperLantern }, qu
         rail.rotation.x = Math.atan((4.76 * (z + 0.75)) / 81);
       }
     }
-    for (let i = 0; i < 32; i++) {
-      const t = (Math.PI * (i + 0.5)) / 32;
-      block(
-        frame,
-        m.stone,
-        a,
-        0.3 + 3.77 * Math.sin(t),
-        -5.35 * Math.cos(t),
-        0.14,
-        0.27,
-        0.096 * Math.hypot(5.35 * Math.sin(t), 3.77 * Math.cos(t)),
-      ).rotation.x = -Math.atan2(3.77 * Math.cos(t), 5.35 * Math.sin(t));
+    voussoirs(frame, ashlar, a, s);
+    for (const [r, t, mat] of [
+      [0.202, 0.031, m.dark],
+      [0.157, 0.018, m.bronze],
+    ]) {
+      part(frame, new THREE.TorusGeometry(r, t, 6, 24), mat, a + s * 0.212, 4.228, 0).rotation.y = Math.PI / 2;
+    }
+    part(frame, new THREE.BoxGeometry(0.036, 0.132, 0.132), m.bronze, a + s * 0.224, 4.228, 0).rotation.x = Math.PI / 4;
+    for (const end of [-1, 1]) {
+      const zz = end * 4.64;
+      for (const [r, depth, mat] of [
+        [0.38, 0.127, m.stone],
+        [0.279, 0.16, m.dark],
+        [0.209, 0.183, m.bronze],
+      ]) {
+        part(frame, new THREE.CylinderGeometry(r, r, depth, 16), mat, a + s * depth * 0.44, 3.065, zz).rotation.z =
+          Math.PI / 2;
+      }
+      part(frame, new THREE.TorusGeometry(0.157, 0.026, 6, 16), m.dark, a + s * 0.195, 3.065, zz).rotation.y =
+        Math.PI / 2;
     }
   }
   quay.add(frame);
@@ -159,16 +235,8 @@ function boat({ m, part, block, paperLantern }) {
     block(hull, planks, 2.32 * u, y, 0, 0.235, 0.23, half * 2);
     block(hull, m.dark, 2.32 * u, 0.154, 0, 0.234, 0.306, half * 1.82);
     for (const s of [-1, 1]) {
-      block(
-        hull,
-        m.dark,
-        2.32 * u,
-        y + 0.14,
-        s * half,
-        0.244 * Math.hypot(1, 1.18 * u ** 3),
-        0.32,
-        0.094,
-      ).rotation.y = s * Math.atan(1.16 * u ** 3);
+      block(hull, m.dark, 2.32 * u, y + 0.14, s * half, 0.244 * Math.hypot(1, 1.18 * u ** 3), 0.32, 0.094).rotation.y =
+        s * Math.atan(1.16 * u ** 3);
       block(
         hull,
         m.bronze,
@@ -210,19 +278,36 @@ function boat({ m, part, block, paperLantern }) {
 export function buildCanal(ctx) {
   const { root, m, block, part, updatables, experiences, walkDecks } = ctx;
   const quay = new THREE.Group();
+  const ashlar = ['#c9bca2', '#e4d5ba', '#c5baa9'].map((color) =>
+    applySurface(new THREE.MeshStandardMaterial({ color, roughness: 0.87 }), 'rock', { strength: 0.68 }),
+  );
+  const dampStone = applySurface(new THREE.MeshStandardMaterial({ color: '#656851', roughness: 0.54 }), 'rock', {
+    strength: 0.7,
+  });
   for (const s of [-1, 1]) {
     for (let i = -16; i < 16; i++) {
       const x = i * 4 + 2,
         z = C.z + s * 5.71;
       block(quay, m.masonry, x, 1.07, z, 4, 2.19, 0.59);
-      block(quay, m.stone, x, 2.182, z, 3.99, 0.142, 0.73);
+      for (let j = 0; j < 4; j++) {
+        const k = i * 4 + j,
+          dx = x + j - 1.5;
+        block(quay, ashlar[Math.abs(k) % 3], dx, 2.18, z, 0.986, 0.138, 0.762);
+        block(quay, dampStone, dx, 0.75, z, 0.993, 0.354 + 0.072 * Math.sin(k * 1.43), 0.644);
+      }
+      block(quay, m.dark, x, 2.088, z, 3.99, 0.045, 0.704);
       if (BRIDGES.some((a) => Math.abs(x - a) < 3) || Math.abs(x + 51) < 4) continue;
       block(quay, m.dark, x, 2.48, z, 0.16, 0.81, 0.16);
       block(quay, m.bronze, x, 2.914, z, 0.21, 0.094, 0.21);
+      const iz = z - s * 0.384;
+      block(quay, m.stone, x, 1.507, iz, 0.315, 0.326, 0.185);
+      part(quay, new THREE.TorusGeometry(0.139, 0.024, 6, 16), m.bronze, x, 1.414, iz - s * 0.114);
+      part(quay, new THREE.CylinderGeometry(0.05, 0.059, 0.191, 8), m.dark, x, 1.548, iz - s * 0.09).rotation.x =
+        Math.PI / 2;
     }
     block(quay, m.masonry, 64 * s, 1.05, C.z, 0.55, 2.25, 11.6);
   }
-  for (const x of BRIDGES) bridge(ctx, quay, x);
+  for (const x of BRIDGES) bridge(ctx, quay, x, ashlar);
   bakeStatic(quay);
   root.add(quay);
   waterSurface(ctx, quay);
@@ -336,10 +421,22 @@ export function buildCanal(ctx) {
       score = 0,
       finish = 0;
     return {
-      get gauge() { return '莲灯 '+score+'/4   ·   '+(next===4?'靠岸':(lamps[next].position.z<C.z?'左舷 ':'右舷 ')+Math.ceil(lamps[next].position.x-x-1.75)+' m'); },
+      get gauge() {
+        return (
+          '莲灯 ' +
+          score +
+          '/4   ·   ' +
+          (next === 4
+            ? '靠岸'
+            : (lamps[next].position.z < C.z ? '左舷 ' : '右舷 ') + Math.ceil(lamps[next].position.x - x - 1.75) + ' m')
+        );
+      },
       hint: '穿过三座拱桥，拾取至少三盏莲灯',
       get result() {
-        return { success: score>=3, message:'拾灯 '+score+'/4'+(score<3?' · 减速靠灯，集齐三盏再靠岸':' · 灯船归埠') };
+        return {
+          success: score >= 3,
+          message: '拾灯 ' + score + '/4' + (score < 3 ? ' · 减速靠灯，集齐三盏再靠岸' : ' · 灯船归埠'),
+        };
       },
       update({ dt, t, action, up, down, left, right, eye, target, cue, hint }) {
         if (action && !started) {
@@ -351,8 +448,8 @@ export function buildCanal(ctx) {
           x = Math.min(57, x + dt * speed);
           // Passing under each bridge constricts the channel, with a short
           // eddy just downstream. The long oar cannot reverse instantaneously.
-          const eddy = .46*Math.sin((x-2)*Math.PI/19);
-          v = damp(v, (Number(right)-Number(left))*2.6 + eddy, 3.6, dt);
+          const eddy = 0.46 * Math.sin(((x - 2) * Math.PI) / 19);
+          v = damp(v, (Number(right) - Number(left)) * 2.6 + eddy, 3.6, dt);
           // 靠近泊位时平滑收窄航道。右舷的长橹需要比左舷更多的摆动空间。
           const leftLimit = 2 + 0.33 * smoothstep(Math.abs(x - northBerth), 5, 10);
           const rightLimit = 1 + 1.33 * smoothstep(Math.abs(x - southBerth), 5, 12);

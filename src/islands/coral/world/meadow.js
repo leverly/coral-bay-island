@@ -1,3 +1,4 @@
+import { batchStaticParts } from './props.js';
 import * as THREE from 'three';
 import { TAU } from '../../../config.js';
 import { heightAt } from '../terrain.js';
@@ -55,6 +56,7 @@ function buildGazebo(x, z) {
   );
   lamp.position.y = 2.72;
   g.add(lamp);
+  batchStaticParts(g);
   return { group: g, collider: { t: 'c', x, z, r: R + 0.12 } };
 }
 
@@ -154,6 +156,7 @@ function buildSwingBench(x, z, rot, colliders) {
     g.add(chain);
   }
   colliders.push({ t: 'r', x, z, hx: 1.2, hz: 0.6, rot });
+  batchStaticParts(g);
   return g;
 }
 
@@ -189,6 +192,7 @@ function buildPicnicTable(x, z, rot, colliders) {
     g.add(cup);
   }
   colliders.push({ t: 'r', x, z, hx: 0.9, hz: 0.78, rot });
+  batchStaticParts(g);
   return g;
 }
 
@@ -214,6 +218,7 @@ function buildBench(x, z, rot, colliders) {
     g.add(leg);
   }
   colliders.push({ t: 'r', x, z, hx: 0.85, hz: 0.34, rot });
+  batchStaticParts(g);
   return g;
 }
 

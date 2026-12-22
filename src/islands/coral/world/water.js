@@ -3,6 +3,7 @@ import { cloudGLSL, skyUniforms } from '../../../shared/core/realMaterials.js';
 import { getSharedNoise } from '../../../shared/core/noiseTexture.js';
 import { createOceanGrid, waveGLSL } from '../../../shared/core/waterSurface.js';
 
+const boatCount = 6;
 const vertexShader = /* glsl */ `
   uniform float uTime;
   uniform float uWaveAmp;
@@ -38,6 +39,7 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uSunColor;
   uniform float uSunIntensity;
   uniform vec3 uFoamColor;
+  uniform vec4 uBoats[${boatCount}];
   uniform vec3 uFogColor;
   uniform float uFogDensity;
   uniform vec3 uSkyTint;
@@ -151,6 +153,18 @@ const fragmentShader = /* glsl */ `
     vec3 foamCol = mix(uFoamColor, uSunColor * 1.05, 0.30);
     col = mix(col, foamCol, foam * 0.80);
 
+    // 船底与水线的接触阴影。仅在近岸赛道内计算，沿艇身方向缩放。
+    if (dCam < 65.0 && dist < 90.0) {
+      float hull = 0.0;
+      for (int i = 0; i < ${boatCount}; i++) {
+        vec4 b = uBoats[i];
+        vec2 delta = xz - b.xy;
+        vec2 local = vec2(dot(delta, b.zw), dot(delta, vec2(b.w, -b.z))) / vec2(1.63, 0.69);
+        hull = max(hull, 1.0 - smoothstep(0.2, 1.52, dot(local, local) + 0.22 * g.x));
+      }
+      col *= 1.0 - hull * 0.56 * (1.0 - smoothstep(42.0, 65.0, dCam));
+    }
+
     // 距离雾（与场景 FogExp2 近似一致）
     float fog = 1.0 - exp(-pow(dCam * uFogDensity, 2.0));
     col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
@@ -176,6 +190,7 @@ export function createWater() {
     uSunDir: { value: new THREE.Vector3(-0.76, 0.255, 0.48).normalize() },
     uSunColor: { value: new THREE.Color('#ffd08a') },
     uSunIntensity: { value: 2.15 },
+    uBoats: { value: Array.from({ length: boatCount }, () => new THREE.Vector4(1000, 1000, 0, 1)) },
     uFoamColor: { value: new THREE.Color('#fff7ea') },
     uFogColor: { value: new THREE.Color('#eeb48c') },
     uFogDensity: { value: 0.0034 },
@@ -197,5 +212,15 @@ export function createWater() {
   mesh.name = 'ocean';
   mesh.frustumCulled = false;
   mesh.renderOrder = 1;
-  return { mesh, uniforms };
+  function setRacers(racers) {
+    mesh.onBeforeRender = () => {
+      const boats = uniforms.uBoats.value;
+      for (let i = 0; i < boats.length; i++) {
+        const model = racers[i]?.model;
+        if (!model || !model.visible) boats[i].set(1000, 1000, 0, 1);
+        else boats[i].set(model.position.x, model.position.z, Math.sin(model.rotation.y), Math.cos(model.rotation.y));
+      }
+    };
+  }
+  return { mesh, uniforms, setRacers };
 }

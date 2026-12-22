@@ -1,3 +1,6 @@
+import { flowerGeometry, shrubGeometry } from './palms.js';
+import { applySurface } from '../../../shared/core/realMaterials.js';
+import { batchStaticParts } from './props.js';
 import * as THREE from 'three';
 import { TAU } from '../../../config.js';
 import { heightAt } from '../terrain.js';
@@ -295,11 +298,13 @@ function createFlowerBeds(cx, cz, plazaR) {
   const colliders = [];
   const bedMat = new THREE.MeshStandardMaterial({ color: '#e9d2a2', roughness: 0.85 });
   const soilMat = new THREE.MeshStandardMaterial({ color: '#7a5a3a', roughness: 1 });
-  const flowerGeo = new THREE.SphereGeometry(0.11, 8, 6);
+  applySurface(bedMat, 'stone');
+  const flowerGeo = flowerGeometry();
+  const bushGeo = shrubGeometry(715, 7);
   const flowerMats = ['#ff6b8b', '#ffd166', '#ff8a5b', '#ffffff', '#c58bff', '#ff5e5e'].map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, emissive: c, emissiveIntensity: 0.12 })
+    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, vertexColors: true, side: THREE.DoubleSide, emissive: c, emissiveIntensity: 0.05 })
   );
-  const leafMat = new THREE.MeshStandardMaterial({ color: '#3f9b4f', roughness: 0.85 });
+  const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 });
 
   const arcs = [
     [-2.25, -1.35],
@@ -347,19 +352,22 @@ function createFlowerBeds(cx, cz, plazaR) {
         const fo = rng.range(-arcLen / segs / 2, arcLen / segs / 2);
         const fx = px + Math.cos(a + Math.PI / 2) * fo + Math.cos(a) * off;
         const fz = pz + Math.sin(a + Math.PI / 2) * fo + Math.sin(a) * off;
-        const bush = new THREE.Mesh(new THREE.SphereGeometry(rng.range(0.16, 0.24), 8, 6), leafMat);
+        const bush = new THREE.Mesh(bushGeo, leafMat);
         bush.position.set(fx, gy + 0.6, fz);
-        bush.scale.y = 0.75;
+        bush.scale.setScalar(rng.range(0.238, 0.326));
+        bush.rotation.y = k * 2.4 + fo;
         bush.castShadow = true;
         g.add(bush);
         for (let f = 0; f < 3; f++) {
           const fl = new THREE.Mesh(flowerGeo, rng.pick(flowerMats));
           fl.position.set(fx + rng.range(-0.17, 0.17), gy + 0.72 + rng.range(0, 0.1), fz + rng.range(-0.17, 0.17));
+          fl.rotation.set(0.28 * Math.sin(k + f), f * 2.4 + fo, 0);
           g.add(fl);
         }
       }
     }
   }
+  batchStaticParts(g);
   g.userData.colliders = colliders;
   return g;
 }
@@ -446,6 +454,10 @@ function createFountain(x, z, y) {
   finial.position.y = 3.5;
   finial.castShadow = true;
   g.add(finial);
+
+  applySurface(stone, 'stone', { repeat: [3, 1], strength: 0.45 });
+  applySurface(stoneWarm, 'stone', { repeat: [2, 1], strength: 0.5 });
+  batchStaticParts(g, [poolWater, water1, water2]);
 
   // 动态水柱（InstancedMesh，抛物线循环）
   const dropGeo = new THREE.SphereGeometry(0.06, 6, 5);

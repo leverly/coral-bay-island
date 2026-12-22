@@ -1,4 +1,4 @@
-"""Capture live Three.js views for comparison with public/home/*.webp."""
+"""Capture Three.js views. Use URL DEST --models [island ...] for close-ups and per-frame counters."""
 import base64
 from pathlib import Path
 import sys
@@ -48,7 +48,7 @@ with sync_playwright() as pw:
             if view == 'phone':
                 page.set_viewport_size({'width': 390, 'height': 844})
                 page.wait_for_function('Math.abs(__park.camera.aspect - 390/844) < 0.01')
-            data = page.evaluate('''t => {
+            data = page.evaluate('''([t, models]) => {
               const p=__park, c=p.camera;
               if(typeof t === 'string') {
                 const vec=(...v)=>new p.THREE.Vector3(...v);
@@ -69,12 +69,14 @@ with sync_playwright() as pw:
                 c.fov=fov;
                 c.updateProjectionMatrix();
               } else if(t!==null) p.openingShot.seekSeconds(t,c);
-              p.renderer.info.autoReset=false;
-              p.renderer.info.reset();
-              p.renderer.shadowMap.needsUpdate=true;
+              if (models) {
+                p.renderer.info.autoReset=false;
+                p.renderer.info.reset();
+                p.renderer.shadowMap.needsUpdate=true;
+              }
               window.drawView(0,0,p.atmosphere);
               return p.renderer.domElement.toDataURL('image/jpeg',0.92).split(',')[1];
-            }''', t)
+            }''', [t, models])
             if models:
                 print(name, view, page.evaluate('() => __park.renderer.info.render'), flush=True)
             (out / f'{name}-{view}.jpg').write_bytes(base64.b64decode(data))

@@ -256,7 +256,7 @@ export function createJetSkiRide(race) {
       state.pitchLook = damp(state.pitchLook, 0, 1.6, dt);
     }
     const wave = waveHeightAt(state.x, state.z, t);
-    const y = wave + 0.08 + Math.sin(t * 3.4) * 0.025 * speed;
+    const y = wave - 0.025 + Math.sin(t * 3.4) * 0.025 * speed;
     const roll = state.bank + Math.sin(t * 1.7) * 0.015;
     const dx = Math.sin(state.yaw), dz = Math.cos(state.yaw);
     const rise = waveHeightAt(state.x + dx, state.z + dz, t) - waveHeightAt(state.x - dx, state.z - dz, t);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { buildRibbon } from '../../shared/core/pathBuilder.js';
 import { applySurface } from '../../shared/core/realMaterials.js';
-import { M, bakeStatic, cylBetween, groundPathTexture } from '../../shared/island-kit/kit.js';
+import { M, bakeStatic, canvasTex, cylBetween, groundPathTexture } from '../../shared/island-kit/kit.js';
 import { BRIDGES, height } from './terrain.js';
 
 import { sampled } from './trailProfile.js';
@@ -13,7 +13,22 @@ function suspensionBridge(root, bridge, walkDecks, colliders) {
   group.name = 'emerald-river-bridge';
   group.position.set(x, y, z);
   const wood = applySurface(new THREE.MeshStandardMaterial({ color: '#996339' }), 'wood');
-  const rope = applySurface(new THREE.MeshStandardMaterial({ color: '#a47c47' }), 'bark', {
+  const plait = canvasTex(
+    'emerald-hemp',
+    512,
+    128,
+    (ctx, w, h) => {
+      for (let i = 0; i < w; i++)
+        for (let j = 0; j < h; j++) {
+          const twist = ((i / w) * 5 + (j / h) * 3) * Math.PI * 2;
+          const light = 0.78 + 0.21 * Math.sin(twist) + 0.07 * Math.cos(2 * twist) + 0.052 * Math.sin(twist * 9);
+          ctx.fillStyle = 'rgb(' + [192, 147, 92].map((c) => Math.round(c * light)).join(',') + ')';
+          ctx.fillRect(i, j, 1, 1);
+        }
+    },
+    { repeat: [38, 1] },
+  );
+  const rope = applySurface(new THREE.MeshStandardMaterial({ map: plait, roughness: 0.94 }), 'fabric', {
       repeat: [23, 1],
       strength: 0.61,
     }),
@@ -36,9 +51,19 @@ function suspensionBridge(root, bridge, walkDecks, colliders) {
   const n = Math.round(span / 0.29);
   for (let i = 0; i < n; i++) {
     const dx = span * ((i + 0.5) / n - 0.5);
-    box(span / n - 0.012, 0.13, 2.25 + 0.05 * Math.sin(i * 4), wood, dx, dip(dx) - 0.065, 0).rotation.z = Math.atan(
-      (8 * sag * dx) / (span * span),
-    );
+    const plank = box(span / n - 0.013, 0.13, 2.25 + 0.051 * Math.sin(i * 4), wood, dx, dip(dx) - 0.065, 0);
+    plank.rotation.z = Math.atan((8 * sag * dx) / (span * span));
+    // 每块板从不同位置截取原木，沿长轴铺纹，避免相同横纹在主视线内连成条带。
+    const uv = plank.geometry.attributes.uv;
+    for (let k = 0; k < uv.count; k++) {
+      const u = uv.getX(k),
+        v = uv.getY(k);
+      uv.setXY(k, i * 0.237 + u * 0.134, v * 0.95 + Math.sin(i * 5));
+    }
+    if (i % 3 === 0)
+      for (const s of [-1, 1]) {
+        box(0.062, 0.016, 0.063, iron, dx, dip(dx) + 0.003, s * 0.892).rotation.z = plank.rotation.z;
+      }
   }
   for (const side of [-1, 1]) {
     colliders.push({ t: 'r', x, z: z + side * 1.035, hx: span / 2, hz: 0.055, rot: 0 });
@@ -66,7 +91,25 @@ function suspensionBridge(root, bridge, walkDecks, colliders) {
       const dx = span * (i / 32 - 0.5);
       const p = new V(dx, dip(dx) - 0.24, side * 1.035);
       group.add(cylBetween(p, p.clone().setY(top(dx)), 0.02, 0.025, rope, 5));
-      if (i % 4 === 0) box(0.105, 1.32, 0.103, dark, dx, dip(dx) + 0.42, side * 1.035);
+      const level = dip(dx),
+        dz = side * 1.035;
+      // 吊索夹、桥下横枕与扶手绑绳跟随同一悬链线。
+      const clamp = box(0.135, 0.165, 0.181, iron, dx, top(dx), dz);
+      clamp.rotation.z = Math.atan((8 * (sag + 2.45) * dx) / (span * span));
+      box(0.064, 0.06, 0.205, wood, dx, top(dx), dz);
+      if (i % 4 === 0) {
+        box(0.114, 1.33, 0.113, dark, dx, level + 0.42, dz);
+        box(0.183, 0.167, 0.199, iron, dx, level + 0.09, dz);
+        box(0.162, 0.144, 1.27, wood, dx, level - 0.218, side * 0.635);
+        for (const h of [0.5, 1.03]) {
+          for (const dy of [-0.042, 0, 0.042]) {
+            const knot = new THREE.Mesh(new THREE.TorusGeometry(0.084, 0.023, 4, 8), rope);
+            knot.position.set(dx, level + h + dy, dz);
+            knot.rotation.x = Math.PI / 2 + 0.116;
+            group.add(knot);
+          }
+        }
+      }
     }
   }
   bakeStatic(group, { except: [deck] });

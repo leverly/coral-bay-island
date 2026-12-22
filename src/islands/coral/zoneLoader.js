@@ -244,6 +244,7 @@ export function createZoneLoader({ scene, world, sharedInter, onMarkerAction, on
         const race = createJetSkiRace();
         track(rec.objects, race.group);
         rec.rides.jetski = race;
+        world?.water?.setRacers(race.racers);
       }
       if (zoneId === 'carousel') {
         const carousel = createCarousel();

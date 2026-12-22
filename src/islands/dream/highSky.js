@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { bakeStatic, M } from '../../shared/island-kit/kit.js';
+import { bakeStatic, M, canvasTex } from '../../shared/island-kit/kit.js';
 import { mistBanks } from '../../shared/island-kit/horizon.js';
 import { whaleSkin } from './skyWhale.js';
 
@@ -8,7 +8,32 @@ import { whaleSkin } from './skyWhale.js';
 export function highSky({ root, minerals, updatables }) {
   const court = new T.Group();
   court.name = 'dream-high-court';
-  const alabaster = M('#c7b9e6'),
+  const stone = canvasTex('high-court', 384, 512, (ctx) => {
+    ctx.fillStyle = '#b8a3ce';
+    ctx.fillRect(0, 0, 384, 512);
+    for (let j = 0; j < 4; j++) {
+      const y = j * 128;
+      ctx.fillStyle = '#625487';
+      ctx.fillRect(0, y, 384, 12);
+      ctx.fillStyle = '#efc687';
+      ctx.fillRect(0, y + 12, 384, 5);
+      for (let i = 0; i < 12; i++) {
+        const x = i * 32;
+        ctx.fillStyle = '#3f3463';
+        ctx.fillRect(x + 7, y + 34, 18, 74);
+        ctx.fillStyle = (i + j) % 3 ? '#ffdfa5' : '#7fcfe1';
+        ctx.fillRect(x + 10, y + 39, 12, 64);
+        ctx.fillStyle = '#81608c';
+        ctx.fillRect(x + 15, y + 38, 2, 66);
+      }
+    }
+  });
+  const alabaster = new T.MeshStandardMaterial({
+      map: stone,
+      emissiveMap: stone,
+      emissive: '#ffb377',
+      emissiveIntensity: 0.12,
+    }),
     slate = M('#453284'),
     brass = M('#f9bf61');
   const window = new T.MeshBasicMaterial({ color: '#fff3b9' });
@@ -44,6 +69,11 @@ export function highSky({ root, minerals, updatables }) {
       drum(brass, dx, y + h + 0.78, dz, a * 1.36, a * 1.13, 0.44);
       drum(slate, dx, y + h + 1 + a * 1.45, dz, 0.13, a * 1.39, a * 2.9);
       drum(brass, dx, y + h + 1 + a * 2.9, dz, 0.02, 0.31, 1.84);
+      if (!i || h > r * 0.56) {
+        drum(slate, dx, y + h * 0.66, dz, a * 1.21, a * 1.11, 0.61);
+        drum(brass, dx, y + h * 0.66 + 0.36, dz, a * 1.22, a * 1.21, 0.15);
+        drum(brass, dx, y + h + 1 + a * 1.34, dz, a * 0.79, a * 0.816, 0.175);
+      }
     }
   }
   for (const i of [0, 2, 5]) {
@@ -57,7 +87,7 @@ export function highSky({ root, minerals, updatables }) {
     court.add(bridge);
     bridge.position.copy(mid);
     bridge.lookAt(b);
-    const deck = new T.Mesh(new T.BoxGeometry(2, 0.86, span), alabaster);
+    const deck = new T.Mesh(new T.BoxGeometry(2, 0.86, span), slate);
     bridge.add(deck);
     for (const side of [-1, 1]) {
       const rail = new T.Mesh(new T.BoxGeometry(0.17, 0.18, span), brass);
@@ -86,7 +116,7 @@ export function highSky({ root, minerals, updatables }) {
   whale.material.emissive.set('#374da3');
   root.add(whale);
   let first;
-  updatables.push(t => {
+  updatables.push((t) => {
     first ??= t;
     const a = (t - first) * 0.055 - 0.32,
       beat = t * 1.63;

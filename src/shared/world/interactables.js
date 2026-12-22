@@ -73,8 +73,9 @@ export function createMarker({
 
   // 铸铁底座、锥形杆与固定环一体车削，避免在斜坡上悬空。
   const poleMat = applySurface(new THREE.MeshStandardMaterial({ color: '#46524f', roughness: 0.54, metalness: 0.52 }), 'metal', { repeat: [1, 4], strength: 0.58 });
+  const socket = height - .3 * signScale;
   const profile = [[0.145,-0.32],[0.145,0.065],[0.118,0.09],[0.085,0.105],[0.073,0.24],
-    [0.08,0.25],[0.08,0.28],[0.058,0.3],[0.044,height-0.44],[0.065,height-0.43],[0.065,height-0.38],[0.048,height-0.37],[0.048,height]];
+    [0.08,0.25],[0.08,0.28],[0.058,0.3],[0.044,socket-0.11],[0.065,socket-0.10],[0.065,socket-0.05],[0.048,socket-0.04],[0.048,socket+.026]];
   const pole = new THREE.Mesh(new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(...p)), 14), poleMat);
   pole.castShadow = true;
   group.add(pole);
@@ -119,7 +120,7 @@ export function createMarker({
   recordTex.anisotropy = 4;
   const recordMat = new THREE.MeshBasicMaterial({ map: recordTex, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const recordPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.02 * signScale, 0.26 * signScale), recordMat);
-  recordPlane.position.set(0, -0.86 * signScale, 0.03);
+  recordPlane.position.set(0, -0.86 * signScale, 0.076);
   recordPlane.visible = false;
   signPivot.add(recordPlane);
   function drawRecord(lines) {

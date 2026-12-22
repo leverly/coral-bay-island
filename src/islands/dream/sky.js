@@ -3,6 +3,7 @@ import { bakeStatic, M } from '../../shared/island-kit/kit.js';
 import { getSharedNoise } from '../../shared/core/noiseTexture.js';
 import { CASTLE, LAKE } from './terrain.js';
 import { part, box, glow, gold, slate, ice, ivory, warm } from './paths.js';
+import { lancet } from './keep.js';
 import { moonLake } from './experiences.js';
 
 const tau = Math.PI * 2,
@@ -106,20 +107,10 @@ export function decorateCastle(ctx, g, wall, roofs, win) {
   for (const s of [-1, 1])
     for (const d of [-2.6, 2.5]) {
       colliders.push({ t: 'c', x: s * 4.05, z: -9 + d * 1.5, r: 1.65 });
-      for (const k of [2.6, 5.4, 8.3]) {
-        band(g, gold, s * 2.7, k, d, 1.075, 0.052).rotation.x = Math.PI / 2;
-        for (let i = 0; i < 7; i++) {
-          const winGroup = new THREE.Group();
-          winGroup.position.set(s * 2.7, k + 1, d);
-          winGroup.rotation.y = (tau * i) / 7;
-          g.add(winGroup);
-          box(winGroup, slate, 0, 0, 1.058, 0.276, 0.72, 0.064);
-          box(winGroup, win, 0, 0, 1.1, 0.173, 0.59, 0.018);
-          box(winGroup, gold, 0, 0, 1.12, 0.022, 0.66, 0.02);
-        }
-      }
     }
-  // 由多段内凹的锥顶、圆窗和飞扶壁勾出王城后方的高塔。
+  // 后排尖塔沿用前塔的尖拱券，每圈留出石柱之间的间隔。
+  const arch = new THREE.ExtrudeGeometry(lancet(0.325, 1.56), {depth: 0.075, bevelEnabled: false, curveSegments: 4});
+  const pane = new THREE.ShapeGeometry(lancet(0.234, 1.394), 4);
   for (const [x, z, h, r] of [
     [0, -2.25, 14, 1.52],
     [-1.51, -3.45, 10.2, 0.73],
@@ -162,10 +153,12 @@ export function decorateCastle(ctx, g, wall, roofs, win) {
       frame.position.set(x, h - 1.26, z);
       frame.rotation.y = a;
       g.add(frame);
-      box(frame, slate, 0, 0, r * 0.915, 0.34, 1.56, 0.066);
-      box(frame, win, 0, 0, r * 0.918 + 0.043, 0.23, 1.39, 0.04);
-      box(frame, gold, 0, -0.14, r * 0.918 + 0.077, 0.26, 0.038, 0.02);
-      box(frame, gold, 0, 0, r * 0.918 + 0.077, 0.025, 1.42, 0.02);
+      const surface = r * (0.91 + 0.09 * 1.26 / (h - 2));
+      part(frame, arch, slate, 0, -0.78, surface - 0.048);
+      part(frame, pane, win, 0, -0.70, surface + 0.036);
+      box(frame, gold, 0, -0.14, surface + 0.046, 0.249, 0.038, 0.02);
+      box(frame, gold, 0, -0.022, surface + 0.046, 0.022, 1.32, 0.02);
+      box(frame, ivory, 0, -0.786, surface, 0.373, 0.093, 0.159);
     }
     part(g, new THREE.OctahedronGeometry(0.178), warm, x, h + 3.7 * r, z).scale.y = 2;
     part(g, new THREE.CylinderGeometry(0.023, 0.041, 1.59, 6), gold, x, h + 4 * r, z);
