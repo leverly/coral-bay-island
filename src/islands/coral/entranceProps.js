@@ -1,3 +1,4 @@
+import { hasModel, model, batchModels } from '../../shared/island-kit/library.js';
 import { stand, visitorModel } from '../../shared/island-kit/visitorModel.js';
 import { applySurface } from '../../shared/core/realMaterials.js';
 import { bakeStatic } from '../../shared/island-kit/kit.js';
@@ -384,29 +385,38 @@ function buildFenceAndGates() {
     gateGroup.rotation.y = LAYOUT.entrance.rot;
 
     // 两根门柱（局部 x 沿横梁方向）
-    const pillarGeo = new THREE.CylinderGeometry(0.14, 0.17, 1.55, 12);
-    const capBallGeo = new THREE.SphereGeometry(0.2, 12, 10);
-    for (const s of [-1, 1]) {
-      const p = new THREE.Mesh(pillarGeo, gatePostMat);
-      p.position.set(s * half, 0.775, 0);
-      p.castShadow = true;
-      gateGroup.add(p);
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.16, 12), gateTrimMat);
-      band.position.set(s * half, 1.24, 0);
-      gateGroup.add(band);
-      const ball = new THREE.Mesh(capBallGeo, gateTrimMat);
-      ball.position.set(s * half, 1.66, 0);
-      ball.castShadow = true;
-      gateGroup.add(ball);
+    if (hasModel('MarinaPost')) {
+      for (const side of [-1, 1]) {
+        const post = model('MarinaPost');
+        post.position.x = side * half;
+        post.scale.set(.53, .42, .53);
+        gateGroup.add(post);
+      }
+      batchModels(gateGroup);
+    } else {
+      const pillarGeo = new THREE.CylinderGeometry(0.14, 0.17, 1.55, 12);
+      const capBallGeo = new THREE.SphereGeometry(0.2, 12, 10);
+      for (const s of [-1, 1]) {
+        const p = new THREE.Mesh(pillarGeo, gatePostMat);
+        p.position.set(s * half, 0.775, 0);
+        p.castShadow = true;
+        gateGroup.add(p);
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.16, 12), gateTrimMat);
+        band.position.set(s * half, 1.24, 0);
+        gateGroup.add(band);
+        const ball = new THREE.Mesh(capBallGeo, gateTrimMat);
+        ball.position.set(s * half, 1.66, 0);
+        ball.castShadow = true;
+        gateGroup.add(ball);
+      }
     }
-
     // 小标牌（朝向入口外侧 +z）
     const labelTex = makeGateLabel('检票口');
     const label = new THREE.Mesh(
-      new THREE.PlaneGeometry(Math.min(1.7, half * 2 + 0.4), Math.min(0.44, half * 2 + 0.4) * 0.26),
+      new THREE.PlaneGeometry(Math.min(1.7, half * 2 + 0.4), 0.354),
       new THREE.MeshStandardMaterial({ map: labelTex, transparent: true, side: THREE.DoubleSide, roughness: 0.5 })
     );
-    label.position.set(0, 2.02, 0.04);
+    label.position.set(0, 2.02, 0.048);
     gateGroup.add(label);
     const bar = new THREE.Mesh(new THREE.BoxGeometry(Math.min(1.7, half * 2 + 0.4), 0.36, 0.07), gatePostMat);
     bar.position.set(0, 2.02, 0);

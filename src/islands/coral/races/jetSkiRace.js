@@ -1,3 +1,4 @@
+import { model, batchModels } from '../../../shared/island-kit/library.js';
 import { batchStaticParts, board } from '../world/props.js';
 import { stand, visitorModel } from '../../../shared/island-kit/visitorModel.js';
 import { applySurface } from '../../../shared/core/realMaterials.js';
@@ -80,10 +81,11 @@ function buildCourseControlPoints() {
 
 function buildJetSki(color, accent, number, isPlayer) {
   const g = new THREE.Group();
-  const hullMat = std(color, { roughness: 0.3 });
+  const hullMat = new THREE.MeshPhysicalMaterial({
+    color, roughness: .32, metalness: .18, clearcoat: .86, clearcoatRoughness: .14,
+  });
   const accentMat = std(accent, { roughness: 0.4 });
   const darkMat = std('#222b38', { roughness: 0.55, metalness: 0.2 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: '#8fe0ff', roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.9 });
   fairing(g, hullMat, accentMat, darkMat);
 
   // 车把、风挡
@@ -111,12 +113,6 @@ function buildJetSki(color, accent, number, isPlayer) {
       }
     }
   }
-  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.29, 0.035), glassMat);
-  screen.position.set(0, 1.035, 0.895);
-  screen.rotation.x = -0.38;
-  glassMat.opacity = 0.38;
-  glassMat.depthWrite = false;
-  g.add(screen);
   if (isPlayer) {
     mergeStatic(steering, { singleMaterial: true });
     const dash = new THREE.Group();
@@ -212,9 +208,11 @@ function buildJetSki(color, accent, number, isPlayer) {
   ctx.font = 'bold 74px "SF Pro Display", Arial, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(String(number), 64, 68);
+  const plateMap = new THREE.CanvasTexture(canvas);
+  plateMap.colorSpace = THREE.SRGBColorSpace;
   const plate = new THREE.Mesh(
     new THREE.CircleGeometry(0.2, 16),
-    new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(canvas), roughness: 0.5, side: THREE.DoubleSide })
+    new THREE.MeshStandardMaterial({ map: plateMap, roughness: 0.5, side: THREE.DoubleSide })
   );
   plate.scale.setScalar(.73);
   plate.position.set(0, 0.678, 1.39);
@@ -362,38 +360,56 @@ function buildCourseDecor(curve, LEN) {
 
   const towerMat = std('#fff6e6', { roughness: 0.55 });
   const stripeMat = std('#ff6b5e', { roughness: 0.5 });
-  const tealMat = std('#2ec4b6', { roughness: 0.5 });
-  for (const sx of [-1, 1]) {
-    // 浮筒底座
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.8, 1.5, 14), std('#ffd166', { roughness: 0.5 }));
-    base.position.set(sx * 4.0, 0.05, 0);
-    base.castShadow = true;
-    gate.add(base);
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 4.2, 12), towerMat);
-    tower.position.set(sx * 4.0, 3.0, 0);
-    tower.castShadow = true;
-    gate.add(tower);
-    for (let k = 0; k < 3; k++) {
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.36, 0.32, 12), k % 2 === 0 ? stripeMat : tealMat);
-      band.position.set(sx * 4.0, 2.0 + k * 0.95, 0);
-      gate.add(band);
+  const crest = model('ShellArch');
+  if (crest) {
+    crest.position.y = 5.25;
+    crest.scale.set(4 / 2.6, 1.35, 1.5);
+    gate.add(crest);
+    for (const sx of [-1, 1]) {
+      const post = model('MarinaPost');
+      post.position.set(sx * 4, -.32, 0);
+      post.scale.set(1.72, 1.36, 1.72);
+      gate.add(post);
+      const float = new THREE.Mesh(new THREE.LatheGeometry(
+        [[.46,-.87],[.73,-.28],[.78,.11],[.73,.41],[.61,.56],[.42,.57]].map(p => new THREE.Vector2(...p)),24),
+        std('#dc8b32', { metalness: .24, roughness: .36 }));
+      float.position.x = sx * 4;
+      gate.add(float);
     }
-    const ball = new THREE.Mesh(
-      new THREE.SphereGeometry(0.42, 14, 10),
-      new THREE.MeshStandardMaterial({ color: '#ffd166', roughness: 0.25, metalness: 0.4, emissive: '#ffb300', emissiveIntensity: 0.3 })
-    );
-    ball.position.set(sx * 4.0, 5.55, 0);
-    ball.castShadow = true;
-    gate.add(ball);
+    batchModels(gate);
+  } else {
+    const tealMat = std('#2ec4b6', { roughness: 0.5 });
+    for (const sx of [-1, 1]) {
+      // 浮筒底座
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.8, 1.5, 14), std('#ffd166', { roughness: 0.5 }));
+      base.position.set(sx * 4.0, 0.05, 0);
+      base.castShadow = true;
+      gate.add(base);
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 4.2, 12), towerMat);
+      tower.position.set(sx * 4.0, 3.0, 0);
+      tower.castShadow = true;
+      gate.add(tower);
+      for (let k = 0; k < 3; k++) {
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.36, 0.32, 12), k % 2 === 0 ? stripeMat : tealMat);
+        band.position.set(sx * 4.0, 2.0 + k * 0.95, 0);
+        gate.add(band);
+      }
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.42, 14, 10),
+        new THREE.MeshStandardMaterial({ color: '#ffd166', roughness: 0.25, metalness: 0.4, emissive: '#ffb300', emissiveIntensity: 0.3 })
+      );
+      ball.position.set(sx * 4.0, 5.55, 0);
+      ball.castShadow = true;
+      gate.add(ball);
+    }
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(4.0, 0.22, 10, 40, Math.PI), tealMat);
+    arch.position.y = 5.25;
+    arch.castShadow = true;
+    gate.add(arch);
+    const arch2 = new THREE.Mesh(new THREE.TorusGeometry(4.0, 0.1, 8, 40, Math.PI), stripeMat);
+    arch2.position.y = 5.62;
+    gate.add(arch2);
   }
-  const arch = new THREE.Mesh(new THREE.TorusGeometry(4.0, 0.22, 10, 40, Math.PI), tealMat);
-  arch.position.y = 5.25;
-  arch.castShadow = true;
-  gate.add(arch);
-  const arch2 = new THREE.Mesh(new THREE.TorusGeometry(4.0, 0.1, 8, 40, Math.PI), stripeMat);
-  arch2.position.y = 5.62;
-  gate.add(arch2);
-
   const bannerTex = makeBannerTexture('摩托艇环岛大奖赛', 'CORAL BAY JET SKI GRAND PRIX · 3 LAPS · 6 RIDERS');
   const banner = new THREE.Mesh(
     new THREE.PlaneGeometry(7.6, 1.5),

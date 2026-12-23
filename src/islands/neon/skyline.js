@@ -1,3 +1,4 @@
+import { model, batchModels } from '../../shared/island-kit/library.js';
 import * as THREE from 'three';
 import { canvasTex, uniqueMat } from '../../shared/island-kit/kit.js';
 import { makeLabelTexture } from '../../shared/island-kit/index.js';
@@ -104,6 +105,13 @@ export function createSkyline(city, heightAt, rng, accents, beacons) {
       place(frame, beacons[rng.int(0, 2)], '#ffffff', 0, roof + 0.36 + antenna, -d * 0.12, 1, 1, 1, beacon);
     }
     if (rng() > 0.45) place(frame, accent, '#ffffff', -w * 0.5, roof + 0.056, 0, 0.128, 0.035, d * 0.9);
+    const crown = h > 8 && !opts.billboard ? model('Crown') : null;
+    if (crown) {
+      crown.position.set(0, roof, 0).applyMatrix4(frame);
+      crown.scale.set(w * .93, Math.min(8, h * (.24 + .11 * style)), d * .93);
+      crown.rotation.y = opts.yaw;
+      city.add(crown);
+    }
     if (opts.billboard) {
       const { billboard, bbBg: bg, bbFg: fg, bbIcon: icon, bbBorder: border } = opts;
       const map = makeLabelTexture(billboard, { bg, fg, icon, border, w: 512, h: 128 });
@@ -128,6 +136,7 @@ export function createSkyline(city, heightAt, rng, accents, beacons) {
       mesh.receiveShadow = true;
       city.add(mesh);
     }
+    batchModels(city);
     batches.clear();
   }
   return { tower, finish };

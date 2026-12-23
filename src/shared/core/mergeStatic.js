@@ -1,3 +1,4 @@
+import { profile } from './profiles.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -20,10 +21,10 @@ export function mergeStatic(root, { except = [], singleMaterial = false } = {}) 
     const mat = obj.material;
     if (Array.isArray(mat)) return;
     if (mat.map) return; // 带贴图的（条纹顶棚/旗帜等）保留原样，避免丢失花纹
-    let g = obj.geometry.clone();
+    let g = profile(obj).clone();
     const m = new THREE.Matrix4().multiplyMatrices(inv, obj.matrixWorld);
     g.applyMatrix4(m);
-    if (g.index) g = g.toNonIndexed();
+    if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
     for (const name of Object.keys(g.attributes)) {
       if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
     }

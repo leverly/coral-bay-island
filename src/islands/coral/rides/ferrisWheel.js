@@ -1,3 +1,5 @@
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { visitorModel, SHOULDER } from '../../../shared/island-kit/visitorModel.js';
 import { batchStaticParts } from '../world/props.js';
 import * as THREE from 'three';
 import { TAU } from '../../../config.js';
@@ -300,10 +302,11 @@ export function createFerrisWheel() {
   const cabinZ = 2.25;
   const pins = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.065, 0.065, cabinZ - faceZ, 10), axleMat, cabinN);
   wheel.add(pins);
+  const seats = { near: seatedPair(false), far: seatedPair(true) };
   for (let i = 0; i < cabinN; i++) {
     const a = (i / cabinN) * TAU + 0.196;
     const color = CABIN_COLORS[i % CABIN_COLORS.length];
-    const cabin = buildCabin(color);
+    const cabin = buildCabin(color, seats);
     // pivot 位于轮盘局部坐标系中的吊点；吊舱自身反转保持竖直
     cabin.position.set(Math.cos(a) * cabinR, Math.sin(a) * cabinR, cabinZ);
     dummy.position.copy(cabin.position);
@@ -350,7 +353,7 @@ export function createFerrisWheel() {
 }
 
 /** 吊舱：挂架 + 彩条顶棚 + 圆润舱体 + 环窗 + 舱底灯 + 座位上的小人 */
-function buildCabin(color) {
+function buildCabin(color, seats) {
   const g = new THREE.Group();
   const bodyMat = std(color, { roughness: 0.48 });
   const creamMat = std('#fff6e6', { roughness: 0.55 });
@@ -471,34 +474,34 @@ function buildCabin(color) {
 
   // 登乘时仅隐藏当前舱内的游客，其他吊舱保留乘客。
   const passengers = new THREE.Group();
-  // 舱内两位小乘客（圆脑袋 + 上衣 + 举起的小手）
-  for (const sx of [-0.22, 0.22]) {
-    const skin = sx < 0 ? '#ffd9b8' : '#f2b98d';
-    const shirtCol = sx < 0 ? '#3d8bff' : '#ffd166';
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 12, 10), std(skin, { roughness: 0.7 }));
-    head.position.set(sx, -1.36, 0.14);
-    passengers.add(head);
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.132, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), std(sx < 0 ? '#3a2a20' : '#7a4b2a', { roughness: 0.8 }));
-    hair.position.set(sx, -1.37, 0.14);
-    passengers.add(hair);
-    for (const ex of [-0.045, 0.045]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 5), std('#2b2f3a'));
-      eye.position.set(sx + ex, -1.35, 0.255);
-      passengers.add(eye);
-    }
-    const shirt = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.16, 4, 10), std(shirtCol, { roughness: 0.72 }));
-    shirt.position.set(sx, -1.58, 0.14);
-    passengers.add(shirt);
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.14, 3, 6), std(shirtCol, { roughness: 0.72 }));
-    arm.position.set(sx + (sx < 0 ? 0.15 : -0.15), -1.5, 0.2);
-    arm.rotation.z = sx < 0 ? -0.7 : 0.7;
-    passengers.add(arm);
-  }
-
-  passengers.position.y = -0.13;
-  mergeStatic(passengers, { singleMaterial: true });
+  const pair = new THREE.LOD();
+  pair.addLevel(seats.near.clone(), 0);
+  pair.addLevel(seats.far.clone(), 15, .18);
+  passengers.add(pair);
   mergeStatic(g, { singleMaterial: true, except: [win] });
   g.userData.passengers = passengers;
   g.add(passengers);
   return g;
+}
+
+// 共用乘客网格，吊舱独立控制可见性。腰部在窗台下方，两条前臂向前伸。
+function seatedPair(distant) {
+  const pair = [];
+  for (const s of [-1,1]) {
+    const model = visitorModel(s < 0 ? 3 : 2, s < 0 ? '#568fcc' : '#eda746',
+      s < 0 ? '#ffdbb8' : '#d69b76', '#303e5a', '#fff1d3', false, distant);
+    const pieces = [model.body];
+    for (const side of [-1,1]) {
+      const raised = side === s;
+      pieces.push(model.arm.clone().rotateX(raised ? -1.25 : -.84)
+        .rotateZ(side * (raised ? 1.83 : .12)).translate(.191 * side, SHOULDER, 0));
+      pieces.push(model.leg.clone().rotateX(-1.42).translate(.083 * side, .735, 0));
+    }
+    pair.push(mergeGeometries(pieces).scale(.693,.693,.693).rotateY(s*.15)
+      .translate(s*.212,-2.438,-.111));
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(pair),
+    new THREE.MeshStandardMaterial({vertexColors:true, roughness:.76}));
+  mesh.receiveShadow = true;
+  return mesh;
 }

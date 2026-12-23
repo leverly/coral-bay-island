@@ -1,3 +1,4 @@
+import { reflectCoast } from '../../shared/core/coastalLight.js';
 import { buildBay } from './world/bay.js';
 import { createTerrain } from './terrain.js';
 import { createSky } from './world/sky.js';
@@ -19,6 +20,7 @@ export function buildWorld(scene) {
 
   // ---- 地形 / 天空 / 海（共享底座，全岛常驻）----
   const terrain = createTerrain();
+  reflectCoast(terrain.mesh);
   add(terrain.mesh);
 
   const sky = createSky();
@@ -26,6 +28,7 @@ export function buildWorld(scene) {
   sky.mesh.onBeforeRender = (_renderer, _scene, camera) => {
     sky.mesh.matrixWorld.copyPosition(camera.matrixWorld);
   };
+  reflectCoast(sky.mesh);
   add(sky.mesh);
 
   const water = createWater();

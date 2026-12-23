@@ -1,6 +1,8 @@
+import { model } from '../../shared/island-kit/library.js';
 import { expressCar, guideway } from './express.js';
 import { karstRange } from '../../shared/island-kit/horizon.js';
 import { buildSpaceport } from './spaceport.js';
+import { reflectCoast } from '../../shared/core/coastalLight.js';
 import * as THREE from 'three';
 import { createMaglevWorld } from './extreme.js';
 import { maglevCurve, maglevPoint, MAGLEV_SCALE } from './sport.js';
@@ -55,13 +57,17 @@ export function buildNeon() {
     top: '#0a1436', mid: '#254580', horizon: '#bb739c', sun: '#9fe8ff', sunDir: [0.4, 0.3, 0.5],
     clouds: 0.42, cloudColor: '#b8d8ff', stars: 0.85, aurora: 0.19, auroraColor: '#3fe0ff',
   });
+  reflectCoast(sky.mesh);
+  reflectCoast(root.getObjectByName('neon-terrain'));
   root.add(sky.mesh);
   updatables.push((t) => sky.update(t));
 
-  root.add(karstRange([
+  const reefs = karstRange([
     [-185,105,29,22],[-199,10,47,34],[-123,-85,23,29],[-154,-103,44,57],
     [60,-166,40,32],[105,-120,26,18],[90,152,29,27],[-52,166,30,37],
-  ], 1361,{rock:'#203450',canopy:'#1f3554',haze:'#664979'}));
+  ], 1361,{rock:'#203450',canopy:'#1f3554',haze:'#664979'});
+  reflectCoast(reefs);
+  root.add(reefs);
 
   // ---------------- 关键点 ----------------
   const P = {
@@ -121,7 +127,11 @@ export function buildNeon() {
     // 巨型悬浮全息核心：线框二十面体 + 三道倾斜光环 + 中央光柱
     const coreGeo = new THREE.IcosahedronGeometry(4.6, 1);
     const coreMat = new THREE.MeshBasicMaterial({ color: '#5ff0ff', wireframe: true, transparent: true, opacity: 0.55 });
-    const core = new THREE.Mesh(coreGeo, coreMat);
+    const core = model('Reactor') ?? new THREE.Mesh(coreGeo, coreMat);
+    if (core.userData.prefab) {
+      core.scale.setScalar(1.59);
+      core.rotation.z = .38;
+    }
     core.position.y = 5.2;
     g.add(core);
     const solidCore = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 0), uniqueMat('#bfeaff', { emissive: '#5fe6ff', emissiveIntensity: 1.8, roughness: 0.2, transparent: true, opacity: 0.85 }));
@@ -130,7 +140,7 @@ export function buildNeon() {
     const rings = [];
     for (let i = 0; i < 3; i++) {
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(6.2 + i * 1.2, 0.11, 6, 64),
+        new THREE.TorusGeometry(6.2 + i * 1.2, 0.034, 6, 64),
         new THREE.MeshBasicMaterial({ color: [MAGENTA, CYAN, AMBER][i], transparent: true, opacity: 0.7 })
       );
       ring.position.y = 4.4 + i * 0.7;
@@ -179,16 +189,22 @@ export function buildNeon() {
       map: spark, color: '#8ff4ff', size: .41, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
     }));
     g.add(particles);
+    const coreLight = new THREE.PointLight('#31eaff', 30, 12, 2);
+    coreLight.position.copy(core.position);
+    g.add(coreLight);
+    reflectCoast(g);
     root.add(g);
     lagoonBits.core = core; lagoonBits.solid = solidCore; lagoonBits.rings = rings; lagoonBits.beam = beam; lagoonBits.buoys = buoys; lagoonBits.particles = particles; lagoonBits.coreMat = coreMat;
     updatables.push((t) => {
-      core.rotation.y = t * 0.16;
+      core.rotation.y = Math.PI / 2 + .48 * Math.sin(t * .32);
+      core.rotation.z = t * .141;
       core.rotation.x = Math.sin(t * 0.2) * 0.15;
       solidCore.rotation.y = -t * 0.4;
       solidCore.position.y = 5.2 + Math.sin(t * 0.8) * 0.35;
+      coreLight.position.copy(solidCore.position);
       coreMat.opacity = 0.45 + 0.12 * Math.sin(t * 1.7);
       rings.forEach((r, i) => { r.rotation.z = t * (0.16 + i * 0.07) * (i % 2 ? -1 : 1); });
-      beamMat.opacity = 0.1 + 0.05 * Math.sin(t * 1.2);
+      beamMat.opacity = 0.035 + 0.022 * Math.sin(t * 1.2);
       for (const b of buoys) {
         b.position.y = 0.32 + Math.sin(t * 1.4 + b.userData.ph) * 0.12;
       }
@@ -262,6 +278,7 @@ export function buildNeon() {
       trackG.add(tie);
     }
     bakeStatic(trackG);
+    reflectCoast(trackG);
     root.add(trackG);
     // All 28 piers are sampled on the same varying-height curve as the deck.
     const piers = new THREE.Group();
@@ -272,24 +289,31 @@ export function buildNeon() {
       const pillar=new THREE.Group();
       pillar.position.set(p.x,baseY,p.z);
       pillar.rotation.y=Math.atan2(t.x,t.z);
-      const shaft=new THREE.Mesh(new THREE.CylinderGeometry(.59,.89,height,10),darkMetal);
-      shaft.position.y=height/2;
-      pillar.add(shaft);
-      for(const side of [-1,1]){
-        pillar.add(cylBetween(new THREE.Vector3(0,height-2.7,0),
-          new THREE.Vector3(side*2.84,height+.57,0),.18,.36,darkMetal));
+      const pier = model('GuidePier');
+      if (pier) {
+        pier.scale.y = height / 8;
+        pillar.add(pier);
+      } else {
+        const shaft=new THREE.Mesh(new THREE.CylinderGeometry(.59,.89,height,10),darkMetal);
+        shaft.position.y=height/2;
+        pillar.add(shaft);
+        for(const side of [-1,1]){
+          pillar.add(cylBetween(new THREE.Vector3(0,height-2.7,0),
+            new THREE.Vector3(side*2.84,height+.57,0),.18,.36,darkMetal));
+        }
+        const lamp = i % 2 ? glowMatL : glowMatR;
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(.79,.81,.24,10), lamp);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(.16, height * .64, .23), lamp);
+        strip.position.set(-.73, height * .49, 0);
+        pillar.add(strip);
+        band.position.y=height-1.26;
+        pillar.add(band);
       }
-      const lamp = i % 2 ? glowMatL : glowMatR;
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(.79,.81,.24,10), lamp);
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(.16, height * .64, .23), lamp);
-      strip.position.set(-.73, height * .49, 0);
-      pillar.add(strip);
-      band.position.y=height-1.26;
-      pillar.add(band);
       piers.add(pillar);
       maglev.supports.push({t:'c',x:p.x,z:p.z,r:.9});
     }
     bakeStatic(piers);
+    reflectCoast(piers);
     root.add(piers);
     // 加速带（5 个，与模拟 boostPads 的 s 对齐：沿曲线放置）
     const padMat = uniqueMat('#ffffff', { emissive: MAGENTA, emissiveIntensity: 1.7, roughness: 0.3 });
@@ -333,7 +357,11 @@ export function buildNeon() {
     for (let i = 0; i < 3; i++) {
       express.add(expressCar(i, lightMetal, darkMetal, i === 2 ? glowMatR : glowMatL));
     }
+    const headlights = new THREE.PointLight('#8fe5ff', 11, 7, 2);
+    headlights.position.set(0,1.33,4.73);
+    express.children[0].add(headlights);
     maglev.express=express;
+    reflectCoast(express);
     root.add(express);
     let startTime;
     updatables.push(t=>{
@@ -443,6 +471,7 @@ export function buildNeon() {
       addTower(x, z, 1.35, 1.25, 2.2 + rng() * 2.6, { yaw: -ang + Math.PI / 2, trim: rng() > 0.5 ? 1 : 0 });
     }
     skyline.finish();
+    reflectCoast(city);
     root.add(city);
     // 保存塔楼碰撞体（并入返回 colliders）
     maglev.towerColliders = colliders;
@@ -1231,9 +1260,9 @@ export function buildNeon() {
       ...harbor.colliders, ...outer,
     ],
     env: {
-      sunColor: '#a8e8ff', sunIntensity: 2.0, sunDir: [0.4, 0.35, 0.5],
-      hemiSky: '#8ad8f0', hemiGround: '#1a2a48', hemiIntensity: 0.9,
-      fogColor: '#7a6aa8', fogDensity: 0.0036, exposure: 0.96,
+      sunColor: '#a8e8ff', sunIntensity: 2.65, sunDir: [0.62, 0.28, -0.15], bloom: .23, aerosol: .0048,
+      hemiSky: '#8ad8f0', hemiGround: '#1a2a48', hemiIntensity: .36,
+      fogColor: '#575995', fogDensity: .0049, exposure: .82,
     },
     sport: { kind: 'maglev', maglev },
     snapshots: () => ({}),

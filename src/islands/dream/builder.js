@@ -631,6 +631,9 @@ export function buildDream() {
     turrets(g,roofMats);
     decorateCastle(ctx, g, wallMat, roofMats, winMat);
     frontispiece(g);
+    const roseLight = new THREE.PointLight('#ffc087', 8.5, 7.2, 2);
+    roseLight.position.set(0,7.64,2.68);
+    g.add(roseLight);
     // 塔楼间连桥（悬浮小拱桥）
     for (const [x0, z0, x1, z1, yy] of [
       [-2.7, -2.6, 0, -2.2, 7.6],
@@ -991,14 +994,14 @@ export function buildDream() {
     markerHeight: (x, z) => (Math.hypot(x, z - CASTLE.z) <= CASTLE.r ? CASTLE.y : h(x, z)),
     env: {
       sunColor: '#ffd9f0',
-      sunIntensity: 2.2,
-      sunDir: [-0.32, 0.45, 0.55],
+      sunIntensity: 3.68, bloom: .205, aerosol: .0058, scaleHeight: 18,
+      sunDir: [-0.76, 0.38, 0.22],
       hemiSky: '#e1d6ff',
       hemiGround: '#8d79b6',
-      hemiIntensity: 1.38,
-      fogColor: '#b99ad8',
+      hemiIntensity: .51,
+      fogColor: '#9483cf',
       fogDensity: 0.0031,
-      exposure: 1.02,
+      exposure: .87,
     },
     sport: { kind: 'skyglider', glide },
     snapshots: () => ({}),

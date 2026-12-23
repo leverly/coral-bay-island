@@ -1,3 +1,4 @@
+import { model } from '../../shared/island-kit/library.js';
 import * as THREE from 'three';
 import { buildRibbon } from '../../shared/core/pathBuilder.js';
 import { applySurface } from '../../shared/core/realMaterials.js';
@@ -69,10 +70,16 @@ function suspensionBridge(root, bridge, walkDecks, colliders) {
     colliders.push({ t: 'r', x, z: z + side * 1.035, hx: span / 2, hz: 0.055, rot: 0 });
     for (const end of [-1, 1]) {
       const dx = end * (span * 0.5 - 0.28);
-      box(0.29, 6.1, 0.3, wood, dx, 0.95, side * 1.04);
-      for (const h of [0.29, 1.1, 3.58, 3.92]) box(0.34, 0.114, 0.34, iron, dx, h, side * 1.04);
-      box(0.3, 0.38, 0.3, M('#ffcf73', { emissive: '#ff9b38', emissiveIntensity: 1.2 }), dx, 4.19, side * 1.04);
-      box(0.44, 0.075, 0.44, dark, dx, 4.4, side * 1.04);
+      const post = model('TrailLantern');
+      if (post) {
+        post.position.set(dx, 0, side * 1.04);
+        group.add(post);
+      } else {
+        box(0.29, 6.1, 0.3, wood, dx, 0.95, side * 1.04);
+        for (const h of [0.29, 1.1, 3.58, 3.92]) box(0.34, 0.114, 0.34, iron, dx, h, side * 1.04);
+        box(0.3, 0.38, 0.3, M('#ffcf73', { emissive: '#ff9b38', emissiveIntensity: 1.2 }), dx, 4.19, side * 1.04);
+        box(0.44, 0.075, 0.44, dark, dx, 4.4, side * 1.04);
+      }
     }
     const top = (dx) => 3.83 + dip(dx) * (1 + 2.45 / sag);
     for (const [level, radius] of [

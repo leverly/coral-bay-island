@@ -35,3 +35,39 @@ export function loft(sections, exponent = 0.62, sides = 20) {
   geo.computeVertexNormals();
   return geo;
 }
+
+// A raised, tapered inlay bonded to the side of a loft. Its coordinates are
+// [z, bottom, top] where both heights are fractions of the local half-height.
+// Split at every station so a stripe cannot cut through the curved shoulder.
+export function inlay(sections, exponent, outline, side, lift = .008) {
+  const position = [], uv = [], index = [];
+  function at(rows, z) {
+    let j = 1;
+    while (j < rows.length - 1 && rows[j][0] < z) j++;
+    const a = rows[j - 1], b = rows[j], u = (z - a[0]) / (b[0] - a[0]);
+    return a.slice(1).map((val, i) => T.MathUtils.lerp(val, b[i + 1], u));
+  }
+  const start = outline[0][0], end = outline.at(-1)[0];
+  const stations = new Set([...sections, ...outline].map(row => row[0]).filter(z => z >= start && z <= end));
+  for (const z of [...stations].sort((a,b) => a - b)) {
+    const [center, w, h] = at(sections, z);
+    const [bottom, top] = at(outline, z);
+    for (let j = 0; j <= 4; j++) {
+      const v = j / 4, t = T.MathUtils.lerp(bottom, top, v);
+      const x = w * Math.max(0, 1 - Math.abs(t) ** (2 / exponent)) ** (exponent / 2);
+      const i = position.length / 3;
+      position.push(side * (x + lift), center + t * h, z);
+      uv.push((z - start) / (end - start), v);
+      if (i >= 5 && j > 0) {
+        if (side > 0) index.push(i-6,i-5,i, i-6,i,i-1);
+        else index.push(i-6,i,i-5, i-6,i-1,i);
+      }
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(position, 3));
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}

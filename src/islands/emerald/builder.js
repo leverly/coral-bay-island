@@ -1197,9 +1197,10 @@ export function buildEmerald() {
       ...signPosts,
     ],
     env: {
-      sunColor: '#fff1cf', sunIntensity: 2.7, sunDir: [-0.44, 0.62, 0.5],
-      hemiSky: '#cdeeff', hemiGround: '#395c3a', hemiIntensity: 0.85,
-      fogColor: '#9ac6c4', fogDensity: 0.00285, exposure: 1.01,
+      sunColor: '#ffe5ad', sunIntensity: 5.95, sunDir: [-0.57, 0.76, -0.52],
+      hemiSky: '#a9e0ff', hemiGround: '#3e835c', hemiIntensity: .48,
+      fogColor: '#71bdbc', fogDensity: .0064, exposure: .91,
+      aerosol: .0128, scaleHeight: 26, bloom: .22,
     },
     sport: {
       kind: 'zipline', zipline,

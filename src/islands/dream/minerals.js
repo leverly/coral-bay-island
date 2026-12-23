@@ -1,3 +1,4 @@
+import { model } from '../../shared/island-kit/library.js';
 import * as THREE from 'three';
 import { createRng } from '../../shared/core/rng.js';
 import { applySurface } from '../../shared/core/realMaterials.js';
@@ -10,6 +11,12 @@ export function createMinerals() {
   const quartz = new Map();
   return {
     bedrock(radius, depth, seed) {
+      const rock = model('AetherRock' + (seed & 1));
+      if (rock) {
+        rock.rotation.y = seed * 2.4;
+        rock.scale.set(radius, depth, radius);
+        return rock;
+      }
       const mesh = new THREE.Mesh(strata(radius, depth, seed), stone);
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.noBake = true; // 岩层色保存在顶点上，通用合批只保留位置、法线、UV。

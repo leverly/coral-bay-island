@@ -37,7 +37,8 @@ setup = """trips => {
   const spots = {};
   // Flood-fill the player's walkable surface from spawn, not isolated spots inside walls.
   const q = [[0,0]], visited = new Set([0]);
-  const todo = new Set(keys);
+  const services = ['hotel', 'energy-shop'];
+  const todo = new Set([...keys, ...services]);
   for (let i=0; i<q.length && todo.size; i++) {
     const [ix,iz] = q[i], x = spawn.x + ix*0.35, z = spawn.z + iz*0.35;
     const here = inter.update({x:x-origin.x,z:z-origin.z});
@@ -94,7 +95,7 @@ setup = """trips => {
     if (island && p.getMode()===name) advance(20);
     return offset.toArray().map(n=>+n.toFixed(1));
   }};
-  return {keys, unreachable:[...todo], nodes:q.length};
+  return {keys, services:services.filter(k => spots[k]), unreachable:[...todo], nodes:q.length};
 }"""
 finish = """name => {
   const {p, G, advance, key, press, origin} = check;

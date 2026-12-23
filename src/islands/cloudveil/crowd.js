@@ -58,6 +58,11 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
   const count = 36;
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.81 });
   const models = SHIRTS.map((shirt, i) => visitorModel(i, shirt, SKINS[i % 4], PANTS[i % 4], '#f5cf82', true));
+  const simplified = new Map();
+  models.forEach((near, i) => {
+    const far = visitorModel(i, SHIRTS[i], SKINS[i%4], PANTS[i%4], '#f5cf82', true, true);
+    for (const k of ['body','arm','leg']) simplified.set(near[k], far[k]);
+  });
   const umbrella = parasol();
 
   for (let i = 0; i < count; i++) {
@@ -110,7 +115,16 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
     mesh.frustumCulled = false;
     parts.forEach((part, i) => mesh.setColorAt(i, part.material.color));
     group.add(mesh);
-    batches.set(geometry, { mesh, parts });
+    let far;
+    if (simplified.has(geometry)) {
+      far = new THREE.InstancedMesh(simplified.get(geometry), mesh.material, parts.length);
+      far.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      far.castShadow = far.receiveShadow = true;
+      far.frustumCulled = false;
+      far.count = 0;
+      group.add(far);
+    }
+    batches.set(geometry, { mesh, parts, far });
   }
   function update(t, dt = 1 / 60) {
     for (const p of people) {
@@ -138,11 +152,32 @@ export function createCloudveilCrowd({ paths = [] } = {}) {
       }
       p.group.updateMatrixWorld(true);
     }
-    for (const { mesh, parts } of batches.values()) {
-      parts.forEach((part, i) => mesh.setMatrixAt(i, part.matrixWorld));
+    updateDetail(group.userData.camera);
+  }
+
+  // 在岛屿局部坐标中按人决定距离，手脚跟随同一个身体，伞面保留原配色。
+  function updateDetail(camera) {
+    if (camera) group.worldToLocal(scratch.copy(camera.position));
+    for (const person of people) {
+      person.group.userData.far = !!camera &&
+        scratch.distanceTo(person.group.position) > (person.group.userData.far ? 19 : 23);
+    }
+    for (const { mesh, parts, far } of batches.values()) {
+      mesh.count = 0;
+      if (far) far.count = 0;
+      for (const part of parts) {
+        const target = far && part.parent.userData.far ? far : mesh;
+        target.setMatrixAt(target.count++, part.matrixWorld);
+      }
+      mesh.visible = mesh.count > 0;
       mesh.instanceMatrix.needsUpdate = true;
+      if (far) {
+        far.visible = far.count > 0;
+        far.instanceMatrix.needsUpdate = true;
+      }
     }
   }
+  group.userData.updateDetail = updateDetail;
   update(0, 0);
 
   group.userData.people = people;

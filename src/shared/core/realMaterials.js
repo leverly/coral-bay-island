@@ -54,7 +54,11 @@ export function applySurface(material, name, { repeat = [1, 1], strength = 0.8 }
       vec2 scanUV = vNormalMapUv * uTile;
       vec3 pigment = texture2D(uScan, scanUV).rgb;
       vec3 scanSample = texture2D(normalMap, scanUV).rgb;
-      float reliefGain = uFinish.x * 0.74;
+      float reliefGain = uFinish.x * .93;
+      // A second frequency breaks up large walls while retaining their painted hue.
+      vec3 detail = texture2D(uScan, scanUV * 3.17 + vec2(.49,.13)).rgb;
+      float micro = clamp(dot(detail,vec3(.24,.58,.18)) / uFinish.y,.38,1.75);
+      pigment *= mix(1.,micro,.27);
       vec3 grain = clamp(pigment / uFinish.y, vec3(0.16), vec3(2.35));
       vec3 observed = mix(diffuseColor.rgb * grain, pigment, uFinish.z);
       diffuseColor.rgb = mix(diffuseColor.rgb, observed, uFinish.x);`);
@@ -100,6 +104,11 @@ export function applyLandscape(material, geo, id) {
     const patch = material.onBeforeCompile;
     material.onBeforeCompile = shader => {
       patch(shader);
+      // Wet sand absorbs more light and the shallow film reflects the sky at
+      // grazing angles. Keep grass and higher rock ledges dry.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <metalnessmap_fragment>', `
+        roughnessFactor = mix(roughnessFactor, .175 + scanSample.b*.11, wet);
+        #include <metalnessmap_fragment>`);
       shader.vertexShader = 'varying vec2 vLand;\n' + shader.vertexShader.replace('#include <begin_vertex>',
         `#include <begin_vertex>\n vLand = vec2(position.y, normal.y);`);
     };
@@ -131,3 +140,17 @@ export const cloudGLSL = /* glsl */ `
     return mix(base, tinted, uCloudMix * strength * smoothstep(0.006,0.12,h));
   }
 `;
+
+// Secondary finishes on opaque, unpainted meshes. Custom shaders, cloth animations,
+// emissive signs and the terrain all own their shader hooks and are left intact.
+export function finishPlainMaterial(m) {
+  if (!m?.isMeshStandardMaterial || m.transparent || m.map || m.normalMap || m.alphaMap ||
+      m.emissive.getHex() || assigned.has(m) || m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return;
+  if (m.metalness >= .14 || m.roughness <= .53) {
+    if (m.roughness > .145) applySurface(m, 'metal', { strength: .24, repeat: [1.3, 1.3] });
+  } else if (!m.vertexColors && m.roughness >= .74) {
+    const { r, g, b } = m.color;
+    if (r > g * 1.32 && g > b * 1.27) applySurface(m, 'wood', { strength: .34 });
+    else if (Math.max(r, g, b) - Math.min(r, g, b) < .11) applySurface(m, 'rock', { strength: .34 });
+  }
+}

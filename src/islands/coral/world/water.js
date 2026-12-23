@@ -1,3 +1,4 @@
+import { coastalUniforms, coastalLightGLSL, lightOcean } from '../../../shared/core/coastalLight.js';
 import * as THREE from 'three';
 import { cloudGLSL, skyUniforms } from '../../../shared/core/realMaterials.js';
 import { getSharedNoise } from '../../../shared/core/noiseTexture.js';
@@ -48,6 +49,7 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uHorizon;
   uniform sampler2D uNoise;
   ${cloudGLSL}
+  ${coastalLightGLSL}
 
   varying vec3 vWorldPos;
   varying vec3 vNormalW;
@@ -97,7 +99,7 @@ const fragmentShader = /* glsl */ `
     vec2 g = (nA.rg - 0.5) * 0.72 + (nB.rg - 0.5) * 0.55 + (nC.rg - 0.5) * 0.34;
     float dCam = distance(cameraPosition, vWorldPos);
     float farT = smoothstep(45.0, 240.0, dCam);
-    g *= mix(1.0, 0.35, farT);
+    g *= mix(.34, .085, farT);
 
     vec3 N = normalize(vNormalW);
     N = normalize(N + vec3(g.x, 0.0, g.y) * (0.55 + 0.4 * farT));
@@ -112,46 +114,31 @@ const fragmentShader = /* glsl */ `
     vec3 col = mix(uDeep, uShallow, pow(shallowT, 1.3));
     col = mix(col, uLagoon, pow(lagoonT, 2.0) * 0.92);
 
-    // 浅水焦散光斑（只用近处）
-    float caustic = texture2D(uNoise, xz * 0.11 + vec2(t * 0.021, -t * 0.017)).g;
-    caustic = smoothstep(0.58, 0.82, caustic);
-    col += uLagoon * caustic * 0.18 * (0.35 + lagoonT) * (1.0 - farT);
+    float light = sunAtWater(vWorldPos);
+    float caustic = causticLace(uNoise, xz + g * 2.7, t);
+    float diff = max(dot(N,L),0.);
+    col *= (.24 + light * (.35 + .55*diff)) * (.87 + .13*nA.g);
+    col += uLagoon * caustic * .56 * lagoonT * light * (1. - farT);
+    vec3 reflection = coastReflection(skyForReflect(normalize(R)), vec3(xz.x,0.,xz.y), N, dCam);
+    float fres = .027 + .973 * pow(1.0 - clamp(dot(N,V),0.,1.), 5.0);
+    col = mix(col, reflection, clamp(.10 + .84*fres, .0, .93));
 
-    // 浪面受光
-    float diff = max(dot(N, L), 0.0);
-    col *= 0.68 + 0.46 * diff;
-
-    // 菲涅尔：掠射角映出天空
-    float ndv = max(dot(N, V), 0.0);
-    float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-    vec3 reflSky = skyForReflect(normalize(R));
-    col = mix(col, reflSky, clamp(fres * 0.72 + 0.05, 0.0, 0.84));
-
-    // 朝太阳方位的长条波光带（Low Sun 的核心水面特征）
-    vec2 R2 = normalize(R.xz + 1e-5);
-    vec2 sunH = normalize(uSunDir.xz + 1e-5);
-    float heading = max(dot(R2, sunH), 0.0);
-    float shimmer = 0.55 * nB.g + 0.45 * nC.a;
-    float streak = pow(heading, 48.0) * (0.25 + 0.85 * smoothstep(0.48, 0.86, shimmer));
-    float band = pow(heading, 480.0) * 1.1;
-    // 闪烁碎光：只在高光带附近
-    float sparkle = smoothstep(0.86, 0.98, nC.a * 0.6 + nB.a * 0.4) * smoothstep(0.62, 0.96, heading);
-    float spec = pow(max(dot(N, normalize(V + L)), 0.0), 280.0);
-    float sunScale = clamp(uSunIntensity / 2.2, 0.45, 1.3);
-    float nearK = 1.0 - smoothstep(60.0, 220.0, dCam) * 0.8;
-    col += uSunColor * sunScale * nearK * (streak * 0.40 + band + spec * 1.2 + sparkle * 1.1);
+    // Reflection of the solar disk is limited by the actual wave slope.
+    float spec = max(dot(N,normalize(V + L)),0.);
+    float gloss = pow(spec, 260.) * .86 + pow(spec, 1460.) * 10.;
+    col += uSunColor * uSunIntensity * light * gloss * (.17 + .63*fres);
 
     // 浪峰泡沫
     float micro = nC.b - 0.5;
     float crest = smoothstep(0.64, 1.30, vCrest + micro * 0.4);
     // 岸线浪花带（贴岸薄沫 + 外侧碎浪线，收窄并加噪声打散）
-    float shore = smoothstep(edge - 2.4, edge + 1.0, dist) * (1.0 - smoothstep(edge + 1.4, edge + 9.0, dist));
+    float shore = smoothstep(edge - 2.4, edge + 1.0, dist) * (1.0 - smoothstep(edge + .8, edge + 5.4, dist));
     float shoreBreak = shore * (0.26 + 0.74 * (0.5 + 0.5 * sin(t * 1.55 - dist * 0.85 + nA.r * 5.0)));
     float foamNoise = smoothstep(0.32, 0.70, nB.g * 0.6 + nC.b * 0.4 + micro * 0.5);
-    float foam = clamp(crest * 0.38 + shoreBreak * 0.86, 0.0, 1.0) * foamNoise;
+    float foam = clamp(crest * 0.38 + shoreBreak * 0.52, 0.0, 1.0) * foamNoise;
     // 泡沫被夕阳染色
     vec3 foamCol = mix(uFoamColor, uSunColor * 1.05, 0.30);
-    col = mix(col, foamCol, foam * 0.80);
+    col = mix(col, foamCol * (.24+.76*light), foam * .76);
 
     // 船底与水线的接触阴影。仅在近岸赛道内计算，沿艇身方向缩放。
     if (dCam < 65.0 && dist < 90.0) {
@@ -182,6 +169,7 @@ export function createWater() {
 
   const uniforms = {
     ...skyUniforms(),
+    ...coastalUniforms(),
     uTime: { value: 0 },
     uWaveAmp: { value: 1.0 },
     uDeep: { value: new THREE.Color('#0b4a80') },
@@ -212,8 +200,11 @@ export function createWater() {
   mesh.name = 'ocean';
   mesh.frustumCulled = false;
   mesh.renderOrder = 1;
+  lightOcean(mesh, true);
+  const illuminate = mesh.onBeforeRender;
   function setRacers(racers) {
-    mesh.onBeforeRender = () => {
+    mesh.onBeforeRender = (renderer, scene, camera) => {
+      illuminate(renderer, scene, camera);
       const boats = uniforms.uBoats.value;
       for (let i = 0; i < boats.length; i++) {
         const model = racers[i]?.model;

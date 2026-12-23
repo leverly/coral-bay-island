@@ -23,10 +23,14 @@ function sprayTexture(pine) {
       const u = ((i - x) * dx + (j - y) * dy) / (len * len);
       if (u < 0 || u > 1) continue;
       const v = ((j - y) * dx - (i - x) * dy) / len;
-      const edge = width * (blade ? Math.pow(4 * u * (1 - u), .78) * (1.15 - .32 * u) : 1 - .75 * u);
-      if (Math.abs(v) > edge) continue;
+      // 弧形中脉和微小锯齿让每个叶尖有不同的轮廓。
+      const mid = blade ? v - width * .31 * Math.sin(u * Math.PI) * Math.sin(y) : v;
+      const ridge = blade ? 1 + .048 * Math.sin(u * 61) : 1;
+      const edge = width * ridge * (blade ? Math.pow(4 * u * (1 - u), .78) * (1.15 - .32 * u) : 1 - .75 * u);
+      if (Math.abs(mid) > edge) continue;
       const k = (j * size + i) * 4;
-      const light = tone * (blade ? .85 + .16 * u + (v > 0 ? .08 : 0) + (Math.abs(v) < .85 ? .12 : 0) : 1);
+      const light = tone * (blade ? .83 + .17 * u + (mid > 0 ? .105 : 0)
+        + (Math.abs(mid) < .83 ? .17 : .056 * Math.cos(53*u - .8*Math.abs(mid))) : 1);
       data[k] = Math.min(255, light); data[k + 1] = Math.min(255, light * 1.03);
       data[k + 2] = Math.min(255, light * .89); data[k + 3] = 255;
     }
@@ -57,13 +61,35 @@ function sprayTexture(pine) {
   return map;
 }
 
+// Thin leaves transmit a fraction of the actual incident light. Inject after
+// Three has applied the current light's shadow and before its BRDF.
+export function transmitLeaf(frag) {
+  const lighting = THREE.ShaderChunk.lights_fragment_begin;
+  const marker = 'getDirectionalLightInfo( directionalLight, directLight );';
+  const at = lighting.indexOf('RE_Direct(', lighting.indexOf(marker));
+  if (at < 0 || !lighting.includes(marker)) return frag;
+  return frag.replace('#include <lights_fragment_begin>', lighting.slice(0,at) + `
+    {
+      float wrap = max(.0, .31 - dot(normal,directLight.direction));
+      float forward = pow(max(.0,dot(-geometryViewDir,directLight.direction)), 4.);
+      reflectedLight.directDiffuse += diffuseColor.rgb * directLight.color *
+        vec3(1.12,1.,.63) * wrap * (.112 + .15 * forward);
+    }
+    ` + lighting.slice(at));
+}
+
 export function leafMaterial({ pine = false, color = '#ffffff', wind } = {}) {
   const mat = new THREE.MeshStandardMaterial({
-    color, map: sprayTexture(pine), vertexColors: true, roughness: .84,
+    color, map: sprayTexture(pine), vertexColors: true, roughness: .69,
     side: THREE.DoubleSide, alphaTest: pine ? .19 : .26,
   });
-  if (wind) {
-    mat.onBeforeCompile = shader => {
+  mat.onBeforeCompile = shader => {
+      // Use the leaf's own pigment for diffuse transmission in shaded crowns.
+      shader.fragmentShader = transmitLeaf(shader.fragmentShader).replace('#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * (gl_FrontFacing ? .034 : .076)
+          * vec3(.93, 1.0, .74) * (.58 + vMapUv.y*.7);`);
+      if (!wind) return;
       shader.uniforms.uLeafTime = wind;
       shader.vertexShader = 'uniform float uLeafTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
@@ -74,9 +100,8 @@ export function leafMaterial({ pine = false, color = '#ffffff', wind } = {}) {
         float gust = dot(p, vec3(.63, .25, .49)) + uLeafTime * 1.65;
         transformed.xz += uv.y * vec2(.052 * sin(gust), .031 * cos(1.29 * gust));
       `);
-    };
-    mat.customProgramCacheKey = () => 'leaf-spray-wind';
-  }
+  };
+  mat.customProgramCacheKey = () => wind ? 'leaf-spray-wind' : 'leaf-spray';
   return mat;
 }
 
@@ -95,7 +120,7 @@ class Foliage {
         const q = p.clone().addScaledVector(cross, sign);
         this.positions.push(q.x, q.y, q.z);
         this.uvs.push((sign + 1) / 2, t);
-        const v = light * (.55 + .66 * t);
+        const v = light * (.61 + .66 * t) * (1 + .11 * sign * Math.sin(7*angle));
         this.colors.push(v * (.9 + .28 * t), v, v * (1.06 - t * .23));
       }
     }
@@ -105,7 +130,7 @@ class Foliage {
     for (let k = 0; k < count; k++) {
       const angle = a + k * 2.4 + rand.range(-.27, .27);
       this.add(point, angle, radius * rand.range(.65, 1.17), radius * rand.range(-.38, .83),
-        radius * rand.range(1.12, 1.64), rand.range(-1.35, 1.06), light * rand.range(.84, 1.23));
+        radius * rand.range(.89, 1.45), rand.range(-1.35, 1.06), light * rand.range(.84, 1.23));
     }
   }
   geometry() {
@@ -159,7 +184,7 @@ export function broadleafGeometry(height, radius, variants) {
     const leaves = new Foliage();
     tips.forEach(([point, a], i) => {
       const outer = i % 2 === 0;
-      leaves.cluster(point, a + rand(), radius * (outer ? .87 : .63), outer ? 6 : 2, rand, outer ? 1.34 : .86);
+      leaves.cluster(point, a + rand(), radius * (outer ? .87 : .63), outer ? 7 : 2, rand, outer ? 1.43 : .91);
     });
     return leaves.geometry();
   });

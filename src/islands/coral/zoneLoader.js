@@ -1,3 +1,4 @@
+import { reflectCoast } from '../../shared/core/coastalLight.js';
 import * as THREE from 'three';
 import { createPaths, createPlaza } from './world/paths.js';
 import { createPalms, createShrubsAndRocks } from './world/palms.js';
@@ -38,6 +39,7 @@ export function createZoneLoader({ scene, world, sharedInter, onMarkerAction, on
   const zoneObjs = new Map(); // zoneId -> coralObjects[] (兼容 setCoralVisible)
 
   function track(arr, obj) {
+    if (['pier','palms','jetSkiRace','lighthouse'].includes(obj.name)) reflectCoast(obj);
     scene.add(obj);
     arr.push(obj);
     return obj;

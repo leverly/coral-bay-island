@@ -187,7 +187,7 @@ export const LAYOUT = {
     { type: 'kiosk', x: -4.6, z: 14.4, rot: 0.9, color: 'blue', label: '冰淇淋' },
     { type: 'kiosk', x: -7.6, z: 8.6, rot: 1.5, color: 'teal', label: '爆米花' },
     { type: 'kiosk', x: 9.4, z: 13.2, rot: -1.1, color: 'purple', label: '甜甜圈' },
-    { type: 'tent', x: -8.6, z: -0.6, rot: 0.25, color: 'pink', pattern: 'stripe' },
+    { type: 'tent', x: -19.7, z: -1.3, rot: 0.25, color: 'pink', pattern: 'stripe' },
     { type: 'tent', x: -12.6, z: -4.8, rot: 1.9, color: 'roofTeal', pattern: 'stripe' },
     { type: 'tent', x: -7.0, z: -7.6, rot: -0.4, color: 'roofYellow', pattern: 'solid' },
     { type: 'tent', x: -13.0, z: 2.6, rot: 2.5, color: 'purple', pattern: 'stripe' },

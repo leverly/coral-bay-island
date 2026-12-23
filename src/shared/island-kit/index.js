@@ -1,3 +1,4 @@
+import { coastalUniforms, coastalLightGLSL, lightOcean } from '../core/coastalLight.js';
 import * as THREE from 'three';
 import { islandHeightAt } from '../world/fields.js';
 import { createOceanGrid, waveGLSL } from '../core/waterSurface.js';
@@ -160,6 +161,7 @@ export function createThemeWater(id, {
   const geo = createOceanGrid(size, seg, 172, 5);
   const uniforms = {
     ...skyUniforms(),
+    ...coastalUniforms(),
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(-0.45, 0.55, 0.5).normalize() },
     uFogDensity: { value: 0.0036 },
@@ -203,6 +205,7 @@ export function createThemeWater(id, {
       uniform vec3 uDeep, uShallow, uLagoon, uFoam, uSunColor, uSkyTop, uSkyMid, uHorizon;
       uniform sampler2D uNoise;
       ${cloudGLSL}
+  ${coastalLightGLSL}
       varying vec3 vW;
       varying vec3 vN;
       varying float vCrest;
@@ -222,7 +225,7 @@ export function createThemeWater(id, {
         vec4 nC=texture2D(uNoise,xz*0.52+vec2(t*0.06,t*0.045));
         vec2 g=(nA.rg-0.5)*0.7+(nB.rg-0.5)*0.5+(nC.rg-0.5)*0.32;
         float farT=smoothstep(45.0,200.0,dCam);
-        g*=mix(0.62,0.24,farT);
+        g*=mix(.175,.041,farT);
         vec3 N=normalize(vN+vec3(g.x,0.0,g.y));
         vec3 V=normalize(cameraPosition-vW);
         vec3 R=reflect(-V,N);
@@ -231,46 +234,22 @@ export function createThemeWater(id, {
         float lagoonT=1.0-smoothstep(edge-2.0,edge+12.0,dist);
         vec3 col=mix(uDeep,uShallow,pow(shallowT,1.3));
         col=mix(col,uLagoon,pow(lagoonT,2.0)*0.92);
-        // 浅水焦散
-        float caustic=texture2D(uNoise,xz*0.11+vec2(t*0.02,-t*0.017)).g;
-        caustic=smoothstep(0.58,0.82,caustic);
-        col+=uLagoon*caustic*0.18*(0.35+lagoonT)*(1.0-farT);
+        float light=sunAtWater(vW);
+        float caustic=causticLace(uNoise,xz+g*2.6,t);
         vec3 L=normalize(uSunDir);
-        float diff=max(dot(N,L),0.0);
-        col*=0.82+0.38*diff;
-        // 天空反射
-        float ndv=max(dot(N,V),0.0);
-        float fres=0.04+0.96*pow(1.0-ndv,5.0);
+        float diff=max(dot(N,L),0.);
+        col*=.28+light*(.31+.57*diff);
+        col+=uLagoon*caustic*.35*lagoonT*light*(1.-farT);
+        float fres=.027+.973*pow(1.-clamp(dot(N,V),0.,1.),5.);
         vec3 rd=normalize(R);
         vec3 sky=mix(uHorizon,mix(uSkyMid,uHorizon,0.45),smoothstep(0.0,0.22,rd.y));
         sky=mix(sky,uSkyTop,smoothstep(0.16,0.62,rd.y));
         sky=realSky(sky,rd,L,0.56);
-        ${id === 'neon' ? 'sky=mix(sky,uSkyMid,.86);' : ''}
-        col=mix(col,sky,clamp(fres*0.72+0.05,0.0,0.84));
-        ${id === 'neon' ? `
-        // Approximate alternating cyan and magenta pier lights on a ring.
-        // Project the viewing ray onto the ring, then break the streaks with wave normals.
-        vec2 ray=normalize(-V.xz+1e-5);
-        float along=dot(xz,ray);
-        float disc=along*along+65.0*65.0-dot(xz,xz);
-        float travel=-along-sqrt(max(disc,0.0));
-        vec2 hit=xz+ray*max(0.0,travel);
-        float phase=atan(hit.y,hit.x)*4.45634+g.x*0.84;
-        float bands=pow(max(0.0,-cos(phase*6.2832)),6.0);
-        float lit=smoothstep(0.0,160.0,disc)*smoothstep(0.0,3.0,travel)
-          *(1.0-smoothstep(6.0,42.0,travel))*(1.0-smoothstep(0.4,0.9,V.y));
-        vec3 color=mix(vec3(0.0,.53,1.0),vec3(1.0,.015,.37),step(1.0,mod(phase,2.0)));
-        col+=color*lit*(.045+.94*bands)*smoothstep(.15,.8,nB.g);
-        ` : ''}
-        // 太阳波光带
-        vec2 R2=normalize(R.xz+1e-5);
-        float heading=max(dot(R2,normalize(L.xz+1e-5)),0.0);
-        float shimmer=0.55*nB.g+0.45*nC.a;
-        float streak=pow(heading,48.0)*(0.25+0.85*smoothstep(0.48,0.86,shimmer));
-        float sparkle=smoothstep(0.86,0.98,nC.a*0.6+nB.a*0.4)*smoothstep(0.62,0.96,heading);
-        float spec=pow(max(dot(N,normalize(V+L)),0.0),240.0);
-        float nearK=1.0-farT*0.8;
-        col+=uSunColor*nearK*(streak*0.36+spec*1.0+sparkle*0.9);
+        ${id === 'neon' ? 'sky=mix(sky,uSkyMid,.86); sky=mix(sky,uHorizon*.74,farT);' : ''}
+        vec3 refl=coastReflection(sky,vec3(vW.x,-.02,vW.z),N,dCam);
+        col=mix(col,refl,clamp(.105+.83*fres,0.,.93));
+        float spec=max(dot(N,normalize(V+L)),0.);
+        col+=uSunColor*light*(.31+fres)*(.61*pow(spec,260.)+8.*pow(spec,1100.));
         // 岸线泡沫
         float shore=smoothstep(edge-2.2,edge+0.8,dist)*(1.0-smoothstep(edge+1.4,edge+8.0,dist));
         float period=0.5+0.5*sin(t*1.55-dist*0.85+nA.r*5.0);
@@ -278,10 +257,10 @@ export function createThemeWater(id, {
         float foamNoise=smoothstep(0.32,0.72,nB.g*0.6+nC.b*0.4+(nC.g-0.5)*0.4);
         float crest=smoothstep(0.62,1.2,vCrest);
         float foam=clamp(crest*0.34+shoreBreak*0.84,0.0,1.0)*foamNoise;
-        col=mix(col,uFoam,foam*0.78);
+        col=mix(col,uFoam*(.28+.72*light),foam*.42);
         float fog=1.0-exp(-pow(dCam*uFogDensity,2.0));
-        float rim=smoothstep(0.78,1.0,${id !== 'neon' ? 'dist' : 'max(abs(xz.x),abs(xz.y))'}/uHalfSize);
-        col=mix(col,uHorizon*0.92,max(fog,rim));
+        float rim=smoothstep(0.52,1.0,${id !== 'neon' ? 'dist' : 'max(abs(xz.x),abs(xz.y))'}/uHalfSize);
+        col=mix(col,uHorizon*.92,max(fog,rim));
         gl_FragColor=vec4(col,1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -290,6 +269,7 @@ export function createThemeWater(id, {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'theme-water';
+  lightOcean(mesh, id === 'neon');
   mesh.position.y = -0.02;
   mesh.frustumCulled = false;
   mesh.renderOrder = 1;

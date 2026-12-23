@@ -1,3 +1,5 @@
+import { profile } from '../core/profiles.js';
+import { batchModels } from './library.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRng } from '../core/rng.js';
@@ -718,6 +720,7 @@ export function bakeStatic(root, { except = [] } = {}) {
   root.updateMatrixWorld(true);
   const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const skip = new Set(except);
+  batchModels(root, skip);
   const buckets = new Map();
   const removal = [];
   root.traverse((obj) => {
@@ -733,11 +736,11 @@ export function bakeStatic(root, { except = [] } = {}) {
     if (!material || !(material.isMeshStandardMaterial || material.isMeshBasicMaterial)) return;
     if (material.transparent) return;
     if (material.isShaderMaterial) return;
-    let g = obj.geometry.clone();
+    let g = profile(obj).clone();
     try {
       const m4 = new THREE.Matrix4().multiplyMatrices(rootInv, obj.matrixWorld);
       g.applyMatrix4(m4);
-      if (g.index) g = g.toNonIndexed();
+      if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
       for (const name of Object.keys(g.attributes)) {
         if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
       }

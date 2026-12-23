@@ -1,3 +1,5 @@
+import { finishModels } from './shared/core/profiles.js';
+import { loadModels } from './shared/island-kit/library.js';
 import * as THREE from 'three';
 import { buildWorld } from './islands/coral/buildWorld.js';
 import { createAtmosphere } from './shared/scene/atmosphere.js';
@@ -273,11 +275,13 @@ starMap.onVisibilityChange = (open) => { onOverlayVisibilityChange(open); syncZo
 const coralFacilities = createServiceFacilities({
   islandId: 'coral', parent: scene, heightAt: coralHeightAt, includeHotel: true, includeEnergy: false,
 });
+baseCoralObjects.push(coralFacilities.group);
 for (const service of coralFacilities.services) {
   const marker = createMarker(service);
   marker.facility = service.facility;
   marker.onUse = () => onMarkerAction(service.key, service.facility, 'coral');
   scene.add(marker.group);
+  baseCoralObjects.push(marker.group);
   sharedInter.add(marker);
 }
 visitor.addColliders?.(coralFacilities.colliders);
@@ -984,6 +988,7 @@ function isIslandLoaded(id) {
 
 /** 按需构建一座岛屿（珊瑚湾构建全部 13 个区域；主题岛构建整岛） */
 async function loadIsland(id, onProgress = null) {
+  await loadModels(id);
   if (id === 'coral') {
     if (!zoneLoader.allLoaded()) {
       const total = ZONE_IDS.length;
@@ -1049,6 +1054,14 @@ async function enterIsland(id, { arrived = false } = {}) {
     zoneUI.setProgress(0.03);
     try {
       await loadIsland(id, p => zoneUI.setProgress(0.03 + p * 0.94));
+      if (id === 'coral') {
+        for (const key of ZONE_IDS) for (const obj of zoneLoader.objectsOf(key)) finishModels(obj);
+        finishModels(coralFacilities.group);
+      } else {
+        const mod = worldManager.getIsland(id);
+        if (mod.data.crowd) mod.data.crowd.userData.camera = camera;
+        finishModels(mod.root);
+      }
       zoneUI.setProgress(1);
       await zoneUI.end({ holdMs: 160 });
     } catch (err) {

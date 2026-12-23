@@ -1,3 +1,4 @@
+import { FACILITY_SPOTS } from '../../../shared/world/facilities.js';
 import * as THREE from 'three';
 import { visitorModel, HIP, SHOULDER } from '../../../shared/island-kit/visitorModel.js';
 import { TAU } from '../../../config.js';
@@ -32,6 +33,7 @@ export function createCrowd({ zone = null } = {}) {
   /* ---------------- 碰撞表：人群不站进建筑/设施里 ---------------- */
   // 统一格式：圆 {t:'c',x,z,r} 或旋转矩形 {t:'r',x,z,hx,hz,rot}
   const obstacles = [];
+  obstacles.push({ t: 'r', ...FACILITY_SPOTS.coral.hotel, hx: 2.33, hz: 1.94, rot: 0 });
   for (const s of LAYOUT.stalls) {
     obstacles.push(s.type === 'tent'
       ? { t: 'c', x: s.x, z: s.z, r: 2.45 }
@@ -90,9 +92,9 @@ export function createCrowd({ zone = null } = {}) {
     return !collides(x, z, NPC_RADIUS, allColliders);
   }
 
-  const shirtColors = ['#ff6b8b', '#3d8bff', '#6fe6a3', '#ffd166', '#9b6bff', '#ff8a5b', '#2ec4b6', '#f0648c', '#63c7ff', '#ffe066'];
+  const shirtColors = ['#b24c40', '#3b6495', '#349888', '#e6aa43', '#69528b', '#c56239', '#338fa4', '#b35065', '#638cab', '#eed8a1'];
   const skinColors = ['#f7cfae', '#f2b98d', '#ffd9b8', '#e0a57c', '#c98e63'];
-  const pantsColors = ['#3b4a6b', '#5a4a3a', '#2f3a45', '#7a5c9e', '#3f7a6e', '#8a5a44'];
+  const pantsColors = ['#3b4a6b', '#5a4a3a', '#2f3a45', '#485373', '#3f7a6e', '#8a5a44'];
   const hatColors = ['#fff6e6', '#ffd166', '#ff6b5e', '#2ec4b6', '#9b6bff', '#ff9f43'];
 
   const people = [];
@@ -289,8 +291,10 @@ export function createCrowd({ zone = null } = {}) {
     const members = people.filter((p) => p.variant === v);
     if (!members.length) continue;
     members.forEach((p, k) => { p.bi = k; });
-    const model = visitorModel(v % 5, shirtColors[v], skinColors[v % skinColors.length],
-      pantsColors[v % pantsColors.length], hatColors[v % hatColors.length]);
+    const palette = [v % 5, shirtColors[v], skinColors[v % skinColors.length],
+      pantsColors[v % pantsColors.length], hatColors[v % hatColors.length]];
+    const model = visitorModel(...palette);
+    const far = visitorModel(...palette, false, true);
     const bodyIM = new THREE.InstancedMesh(model.body, bodyMat, members.length);
     const armIM = new THREE.InstancedMesh(model.arm, bodyMat, members.length * 2);
     const legIM = new THREE.InstancedMesh(model.leg, bodyMat, members.length * 2);
@@ -301,7 +305,7 @@ export function createCrowd({ zone = null } = {}) {
       im.castShadow = im.receiveShadow = true;
       group.add(im);
     }
-    const vrec = { v, bodyIM, armIM, legIM, members };
+    const vrec = { v, bodyIM, armIM, legIM, members, model, far, distant: false };
     variants.push(vrec);
     variantByIndex[v] = vrec;
   }
@@ -585,7 +589,7 @@ export function createCrowd({ zone = null } = {}) {
     // side: -1 左腿, +1 右腿；绕髋关节前后摆，抬脚时微屈
     _hip.position.set(side * 0.083, HIP, 0);
     const swing = person.legSwing * (side < 0 ? 1 : -1);
-    _hip.rotation.set(swing, 0, 0);
+    _hip.rotation.set(swing, side * .085, side * .028);
     _hip.scale.set(1, 1, 1);
     _hip.updateMatrix();
 
@@ -660,8 +664,8 @@ export function createCrowd({ zone = null } = {}) {
         p.armLz = -0.55 + Math.sin(now * 6 + p.phase) * 0.12;
         p.tilt = 0.06;
       } else {
-        p.armRz += (0.3 - p.armRz) * Math.min(1, dt * 7);
-        p.armLz += (-0.3 - p.armLz) * Math.min(1, dt * 7);
+        p.armRz += (0.152 - p.armRz) * Math.min(1, dt * 7);
+        p.armLz += (-0.152 - p.armLz) * Math.min(1, dt * 7);
         if (!p.stroller) {
           p.yawTarget = p.baseRot + Math.sin(now * 0.9 + p.phase) * 0.22;
         }
@@ -704,7 +708,6 @@ export function createCrowd({ zone = null } = {}) {
     }
 
     // 气泡（跟随说话者，弹出 + 上浮 + 淡出；靠近镜头时自动缩小避免挡屏）
-    const cam = group.userData.camera;
     for (const b of bubbles) {
       if (!b.active) continue;
       const life = (now - b.start) / Math.max(0.01, b.until - b.start);
@@ -720,17 +723,11 @@ export function createCrowd({ zone = null } = {}) {
       const baseX = b.owner ? b.owner.x : b.sprite.position.x;
       const baseZ = b.owner ? b.owner.z : b.sprite.position.z;
       const by = b.baseY + 0.1 + life * 0.3;
-      let nearScale = 1;
-      if (cam) {
-        const dx = cam.position.x - baseX, dy = cam.position.y - by, dz = cam.position.z - baseZ;
-        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        nearScale = Math.max(0.34, Math.min(1.12, dist / 10));
-      }
-      b.material.opacity = Math.min(1, appear) * fade;
-      const sc = pop * (0.94 + 0.08 * appear);
-      b.sprite.scale.set(1.55 * sc * nearScale, 0.63 * sc * nearScale, 1);
+      b.alpha = Math.min(1, appear) * fade;
+      b.pulse = pop * (0.94 + 0.08 * appear);
       b.sprite.position.set(baseX, by, baseZ);
     }
+    updateDetail(group.userData.camera);
   }
 
   // 初始化矩阵（先放到地下，首帧 update 会归位）
@@ -748,6 +745,28 @@ export function createCrowd({ zone = null } = {}) {
     v.legIM.instanceMatrix.needsUpdate = true;
   }
 
+  function updateDetail(camera) {
+    for (const b of bubbles) {
+      if (!b.active) continue;
+      const distance = camera ? camera.position.distanceTo(b.sprite.position) : 10;
+      const scale = b.pulse * Math.min(1.12,distance/10);
+      b.material.opacity = b.alpha * THREE.MathUtils.smoothstep(distance,.6,1.7);
+      b.sprite.scale.set(1.55*scale,.63*scale,1);
+    }
+    for (const v of variants) {
+      const bounds = v.bodyIM.boundingSphere;
+      // 一整组游客都远离相机后才简化。两级模型共用步态和实例矩阵。
+      const distant = !!camera && camera.position.distanceTo(bounds.center) > bounds.radius + (v.distant ? 19 : 23);
+      if (v.distant !== distant) {
+        v.distant = distant;
+        const model = distant ? v.far : v.model;
+        v.bodyIM.geometry = model.body;
+        v.armIM.geometry = model.arm;
+        v.legIM.geometry = model.leg;
+      }
+    }
+  }
+  group.userData.updateDetail = updateDetail;
   group.userData.people = people;
   group.userData.update = update;
   group.userData.stats = stats;

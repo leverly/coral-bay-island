@@ -71,6 +71,18 @@ export function whaleSkin() {
     }
     return new THREE.Float32BufferAttribute(delta, 3);
   });
+  // 两组形变分别计算法线偏移，尾鳍摆动时高光也随弧度移动。
+  geometry.morphAttributes.normal = geometry.morphAttributes.position.map(delta => {
+    const bent = new THREE.BufferGeometry();
+    bent.setIndex(geometry.index);
+    const attr = geometry.attributes.position.clone();
+    for (let i=0; i<attr.array.length; i++) attr.array[i] += delta.array[i];
+    bent.setAttribute('position', attr);
+    bent.computeVertexNormals();
+    const n = bent.attributes.normal;
+    for (let i=0; i<n.array.length; i++) n.array[i] -= geometry.attributes.normal.array[i];
+    return n;
+  });
   const skin = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
     vertexColors: true, side: THREE.DoubleSide, roughness: 0.45, emissive: '#161d36',
   }));
@@ -89,6 +101,9 @@ export function whaleSkin() {
         float freckles=smoothstep(.7,.85,texture2D(skinGrain,q*2.5).b)*rim;
         diffuseColor.rgb*=.77+.38*skinTone.g+.18*skinTone.b;
         // 背上的两列珠光斑沿脊线收窄，乘坐视角也能看到皮肤细节。
+        float throat = (1.-smoothstep(-.52,-.31,vSkin.y)) * smoothstep(-1.4,.83,vSkin.x);
+        float groove = abs(fract(atan(abs(vSkin.z),-vSkin.y)*5.72 + skinTone.r*.095) - .5);
+        diffuseColor.rgb *= 1. - throat * .34 * (1.-smoothstep(.01,.087,groove));
         float crest=smoothstep(.56,.87,vSkin.y);
         vec2 spot=vec2(vSkin.x*4.7,abs(vSkin.z)*5.2+.48*sin(vSkin.x*2.9));
         float marks=(1.-smoothstep(.06,.15,length(fract(spot)-.5)))*crest;

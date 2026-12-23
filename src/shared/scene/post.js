@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SunScatterPass } from './sunScatter.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -7,7 +8,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 /* ================================================================== */
 /*  HDR 后处理链：                                                */
-/*   RenderPass → UnrealBloom(半分辨率, 阈值随时段) → 自写调色/眩光/ */
+/*   RenderPass → SunScatter → GTAO → UnrealBloom(半分辨率, 阈值随时段) → 自写调色/眩光/ */
 /*   暗角/颗粒及显示输出（GradeShader 内一次性做 ACES + sRGB）        */
 /*  所有场景材质在渲染到 render target 时自动按线性 HDR 输出。         */
 /* ================================================================== */
@@ -15,6 +16,11 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
+    uDepth: { value: null },
+    uScatter: { value: null },
+    uAir: { value: false },
+    uPlanes: { value: new THREE.Vector2() },
+    uIrradiance: { value: 1 },
     uAspect: { value: 1 },
     uTime: { value: 0 },
     uSunUv: { value: new THREE.Vector2(0.5, 0.5) },
@@ -27,7 +33,6 @@ const GradeShader = {
     uVeil: { value: 0.25 },
     uStreak: { value: 0.15 },
     uMistColor: { value: new THREE.Vector3(0.6, 0.42, 0.3) },
-    uMistK: { value: 0.8 },
     uSunColor: { value: new THREE.Color('#ffd08a') },
     uNight: { value: 0 },
     uExposure: { value: 1.0 },
@@ -43,6 +48,10 @@ const GradeShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
     uniform float uAspect;
+    uniform sampler2D uDepth, uScatter;
+    uniform bool uAir;
+    uniform vec2 uPlanes;
+    uniform float uIrradiance;
     uniform float uTime;
     uniform vec2 uSunUv;
     uniform float uSunVis;
@@ -54,7 +63,6 @@ const GradeShader = {
     uniform float uVeil;
     uniform float uStreak;
     uniform vec3 uMistColor;
-    uniform float uMistK;
     uniform vec3 uSunColor;
     uniform float uNight;
     uniform float uExposure;
@@ -88,6 +96,33 @@ const GradeShader = {
       float weight=smoothstep(.115,.37,span) * .74;
       return mix(c,aa,weight);
     }
+    // Bilateral reconstruction keeps bright shafts on the far side of a railing.
+    vec2 atmosphereAt(vec2 uv) {
+      float z = texture2D(uDepth, uv).r;
+      float eye = min(120., uPlanes.x * uPlanes.y / mix(uPlanes.y, uPlanes.x, z));
+      ivec2 dims = textureSize(uScatter, 0);
+      vec2 pixel = uv * vec2(dims) - .5;
+      vec2 f = fract(pixel);
+      vec3 sum = vec3(0.);
+      for (int i = 0; i < 4; ++i) {
+        ivec2 corner = ivec2(i % 2, i / 2);
+        vec2 blend = mix(1.-f, f, vec2(corner));
+        vec4 sampleAir = texelFetch(uScatter, clamp(ivec2(floor(pixel))+corner, ivec2(0), dims-1), 0);
+        float diff = (sampleAir.a - eye) / (.42 + .07*eye);
+        float w = (.035 + blend.x * blend.y) / (1. + diff * diff);
+        sum += vec3(sampleAir.rg, 1.) * w;
+      }
+      return sum.rg / max(sum.z, .006);
+    }
+    float sunVisibility() {
+      vec2 radius = vec2(.006 / uAspect, .006);
+      float openSky = 0.;
+      for(int i=-1; i<=1; ++i) for(int j=-1; j<=1; ++j) {
+        vec2 p = uSunUv + vec2(float(i),float(j)) * radius;
+        openSky += step(.999999, texture2D(uDepth, p).r);
+      }
+      return openSky / 9.;
+    }
     void main() {
       vec2 centered = vUv - 0.5;
       // 高速径向速度模糊（仅屏幕边缘，中心保持锐利）
@@ -109,19 +144,22 @@ const GradeShader = {
         col = smoothEdge(vUv);
       }
 
-      // ---- 低太阳大气：地平线暖雾 + 朝太阳方向的整体暖光 ----
-      float horizon = exp(-abs(vUv.y - 0.5) * 5.0);
-      col = mix(col, col * vec3(1.0, 0.96, 0.90) + uMistColor * 0.06, uMistK * horizon * 0.32);
+      if (uAir) {
+        vec2 air = atmosphereAt(vUv);
+        col *= 1. - air.x;
+        col += uMistColor * air.x + uSunColor * air.y * uIrradiance;
+      }
 
       vec2 toSun = (uSunUv - vUv) * vec2(uAspect, 1.0);
       float sunDist = length(toSun);
       // 屏幕空间面纱眩光（太阳在画面中或附近时）
       if (uSunVis > 0.001) {
-        float veil = (exp(-sunDist * 2.4) * 0.5 + exp(-sunDist * 7.0) * 0.5) * uVeil * uSunVis;
+        float visibility = uSunVis * sunVisibility();
+        float veil = (exp(-sunDist * 2.4) * 0.5 + exp(-sunDist * 7.0) * 0.5) * uVeil * visibility;
         col += uSunColor.rgb * veil * 0.28;
         // 横向镜头拉丝（anamorphic streak）
         float streakMask = exp(-abs(toSun.y) * 42.0) * exp(-abs(toSun.x) * 1.4);
-        col += uSunColor.rgb * streakMask * uStreak * 1.1 * uSunVis;
+        col += uSunColor.rgb * streakMask * uStreak * 1.1 * visibility;
       }
 
       // ---- 曝光 ----
@@ -140,9 +178,14 @@ const GradeShader = {
       // ---- 输出到显示空间前，这里按 linear→sRGB 手动做一次以支持饱和度/对比/抬黑 ----
       col = max(col, vec3(0.0));
       // ACES filmic tone mapping（与 scene 材质渲染到 RT 时 NoToneMapping 对应）
-      col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+      // Ease highly saturated lights toward white gradually while keeping the hue
+      // of painted surfaces and preserving detail above diffuse white.
+      float peak = max(max(col.r,col.g),col.b);
+      vec3 mapped = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+      float shoulder = (2.51 * peak + .03) / (peak * (2.43 * peak + .59) + .14);
+      col = mix(mapped, col * shoulder, .25 * smoothstep(.35,1.8,peak) * (1.-smoothstep(4.,12.,peak)));
       col = clamp(col, 0.0, 1.0);
-      col = pow(col, vec3(1.0 / 2.2));
+      col = sRGBTransferOETF(vec4(col,1.)).rgb;
 
       // 饱和度 / 对比 / 抬黑
       float l = dot(col, vec3(0.299, 0.587, 0.114));
@@ -174,6 +217,7 @@ export function createPost(renderer, scene, camera) {
     type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
     format: THREE.RGBAFormat,
     depthBuffer: true,
+    depthTexture: new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType),
     stencilBuffer: false,
   });
   rt.texture.name = 'HDRScene';
@@ -181,12 +225,17 @@ export function createPost(renderer, scene, camera) {
 
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
+  const grade = new ShaderPass(GradeShader);
+  const scatter = new SunScatterPass(camera, grade.uniforms);
+  if (hdr) composer.addPass(scatter);
 
   // 屏幕空间地面遮蔽（GTAO）：只处理近景，半分辨率；输出写回 HDR 缓冲
-  const gtao = new GTAOPass(scene, camera, size.x * 0.5, size.y * 0.5);
-  gtao.updateGtaoMaterial({ radius: 0.85, distanceExponent: 1.6, thickness: 1.4, scale: 1.05, samples: 12, distanceFallOff: 1.0, screenSpaceRadius: false });
+  const gtao = new GTAOPass(scene, camera, size.x * 0.5, size.y * 0.5, {
+    depthTexture: composer.readBuffer.depthTexture,
+  });
+  gtao.updateGtaoMaterial({ radius: 1.45, distanceExponent: 1.8, thickness: 1.1, scale: 1.24, samples: 12, distanceFallOff: 1.0, screenSpaceRadius: false });
   gtao.updatePdMaterial({ lumaPhi: 8, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
-  gtao.blendIntensity = 0.65;
+  gtao.blendIntensity = 0.83;
   gtao.output = GTAOPass.OUTPUT.Default;
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x * 0.5, size.y * 0.5), 0.7, 0.72, 0.8);
   // 两个 pass 内部固定申请半浮点 RT；不支持时只保留基础渲染和调色。
@@ -195,7 +244,6 @@ export function createPost(renderer, scene, camera) {
     composer.addPass(bloom);
   }
 
-  const grade = new ShaderPass(GradeShader);
   // 注意：GradeShader 自带 ACES+sRGB 输出，因此不再挂 OutputPass（否则会二次色调映射）
   grade.renderToScreen = true;
   composer.addPass(grade);
@@ -220,6 +268,12 @@ export function createPost(renderer, scene, camera) {
 
   function render(dt, elapsed, atmos, speedBlur = 0) {
     grade.uniforms.uSpeedBlur.value = speedBlur;
+    grade.uniforms.uDepth.value = composer.readBuffer.depthTexture;
+    grade.uniforms.uPlanes.value.set(camera.near,camera.far);
+    grade.uniforms.uAir.value = false;
+    scene.userData.reflectOcean = hdr && bloom.enabled && (gtao.enabled || pixelRatio > .76);
+    scatter.atmosphere = atmos;
+    scatter.enabled = hdr && bloom.enabled && !!atmos;
     if (atmos) {
       const p = atmos.params;
       const g = p.grade;
@@ -234,8 +288,8 @@ export function createPost(renderer, scene, camera) {
       u.uVig.value = g.vig;
       u.uVeil.value = g.veil;
       u.uStreak.value = g.streak;
-      u.uMistColor.value.copy(g.mist);
-      u.uMistK.value = g.mistK;
+      u.uMistColor.value.set(p.fog.r,p.fog.g,p.fog.b).multiplyScalar(.125);
+      u.uIrradiance.value = .046 * p.sunIntensity;
       u.uSunColor.value.copy(p.sunGlow);
       // golden→dusk 的过渡程度（来自 atmosphere 的插值结果）
       const nightK = atmos.getNight ? atmos.getNight() : 0;
@@ -259,8 +313,15 @@ export function createPost(renderer, scene, camera) {
         u.uSunVis.value = fade * Math.min(1, p.sunIntensity / 2.2);
       }
     }
+    // RenderPass writes to readBuffer, which can swap when GTAO is skipped on a slow GPU.
+    // Reconstruct normals from that same depth instead of redrawing the entire island.
+    if (gtao.enabled && gtao.depthTexture !== composer.readBuffer.depthTexture) {
+      const depth = composer.readBuffer.depthTexture;
+      gtao.depthTexture = depth;
+      for (const mat of [gtao.gtaoMaterial, gtao.pdMaterial, gtao.depthRenderMaterial]) mat.uniforms.tDepth.value = depth;
+    }
     composer.render();
   }
 
-  return { composer, bloom, gtao, grade, setSize, render, setGtaoEnabled: (v) => { gtao.enabled = !!v; } };
+  return { composer, bloom, gtao, scatter, grade, setSize, render, setGtaoEnabled: (v) => { gtao.enabled = hdr && !!v; } };
 }

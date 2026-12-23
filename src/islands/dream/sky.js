@@ -1,7 +1,9 @@
+import { epiphytes } from '../../shared/island-kit/epiphytes.js';
+import { createRng } from '../../shared/core/rng.js';
 import * as THREE from 'three';
 import { bakeStatic, M } from '../../shared/island-kit/kit.js';
 import { getSharedNoise } from '../../shared/core/noiseTexture.js';
-import { CASTLE, LAKE } from './terrain.js';
+import { CASTLE, LAKE, height } from './terrain.js';
 import { part, box, glow, gold, slate, ice, ivory, warm } from './paths.js';
 import { lancet } from './keep.js';
 import { moonLake } from './experiences.js';
@@ -285,6 +287,21 @@ export function decorateCastle(ctx, g, wall, roofs, win) {
 
 export function buildLake(ctx, bridges, sky) {
   const { root, walkDecks, updatables, experiences, rng } = ctx;
+  const bank = createRng(467);
+  const beds = [];
+  for (let i=0;i<28;i++) {
+    const a = i*2.4;
+    for (let j=0;j<3;j++) {
+      const r = bank.range(24.97,26.58);
+      const x = Math.cos(a)*r + bank.range(-.69,.69), z = Math.sin(a)*r + bank.range(-.69,.69);
+      if (Math.abs(x)<4 || Math.abs(z+9)<3 || Math.hypot(x+12,z-23.8)<2.8) continue;
+      beds.push([x,height(x,z)-.08,z,bank.range(.66,1.48)]);
+    }
+  }
+  const wind = {value:0};
+  const petals = epiphytes(beds,wind,true);
+  root.add(petals);
+  updatables.push(t=>{wind.value=t;});
   const shore = new THREE.Group();
   shore.position.set(-12, 3, 23.8);
   const slab = box(shore, slate, 0, -0.11, 0, 3.5, 0.22, 4.4);
@@ -413,6 +430,7 @@ export function buildLake(ctx, bridges, sky) {
   });
   experiences.dream_moon = moonLake(root, updatables, water, new V(-12, 4.64, 22.12), [
     bridges,
+    petals,
     sky,
     root.getObjectByName('dream-keep'),
     falls,

@@ -1,3 +1,5 @@
+import { transmitLeaf } from '../../../shared/island-kit/foliage.js';
+import { FACILITY_SPOTS } from '../../../shared/world/facilities.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TAU } from '../../../config.js';
@@ -138,6 +140,7 @@ export function createPalms({ zone = null } = {}) {
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
   for (const mat of [leafMat, depth]) {
     mat.onBeforeCompile = (shader) => {
+      if (mat === leafMat) shader.fragmentShader = transmitLeaf(shader.fragmentShader);
       shader.uniforms.uLeafWind = windUniform;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
@@ -302,6 +305,8 @@ export function isReservedZone(x, z, margin = 1.5) {
   if (Math.hypot(x - plaza.x, z - plaza.z) < plaza.r + 1.6 + margin) return true;
   if (Math.hypot(x - LAYOUT.wheel.x, z - LAYOUT.wheel.z) < 7.5 + margin) return true;
   if (Math.hypot(x - LAYOUT.lighthouse.x, z - LAYOUT.lighthouse.z) < 3.4 + margin) return true;
+  const hotel = FACILITY_SPOTS.coral.hotel;
+  if (Math.hypot(x - hotel.x, z - hotel.z) < 2.88 + margin) return true;
   for (const s of LAYOUT.stalls) {
     if (Math.hypot(x - s.x, z - s.z) < (s.type === 'tent' ? 2.7 : 2.3) + margin) return true;
   }

@@ -1,3 +1,4 @@
+import { model } from '../../shared/island-kit/library.js';
 import * as T from 'three';
 import { canvasTex, M, stoneBrickTexture } from '../../shared/island-kit/kit.js';
 import { applySurface } from '../../shared/core/realMaterials.js';
@@ -149,6 +150,14 @@ export function turrets(g, roofs) {
       box(rib, slate, 0, top - 0.422, radius(top) + 0.096, 0.211, 0.53, 0.276).rotation.x = 0.36;
       part(rib, new T.OctahedronGeometry(0.083), gold, 0, top - 0.437, radius(top) + 0.26).scale.y = 1.81;
     }
+    for (const a of [-1.18, -.393, .393, 1.18, 1.96, -1.96, 2.75, -2.75]) {
+      const rib = model('FlyingRib');
+      if (!rib) break;
+      rib.position.set(x + Math.sin(a) * r * .974, 2.11, z + Math.cos(a) * r * .974);
+      rib.scale.set(.76, h / 7.34, .64);
+      rib.rotation.y = a;
+      g.add(rib);
+    }
     tiledSpire(g, x, top, z, r, roofs[Number(x * z > 0)]);
   }
 }
@@ -180,23 +189,29 @@ export function frontispiece(g) {
   // 镶嵌放射形花瓣，玻璃与窗棂分层避免共面闪烁。
   const y = 7.64;
   part(g, new T.CircleGeometry(0.971, 40), slate, 0, y, 1.539);
-  for (const r of [0.24, 0.867, 0.96]) {
-    part(g, new T.TorusGeometry(r, 0.038, 6, 40), brass, 0, y, 1.591);
+  const rose = model('RoseWindow');
+  if (rose) {
+    rose.position.set(0, y, 1.563);
+    g.add(rose);
+  } else {
+    for (const r of [0.24, 0.867, 0.96]) {
+      part(g, new T.TorusGeometry(r, 0.038, 6, 40), brass, 0, y, 1.591);
+    }
+    for (let j = 0; j < 12; j++) {
+      const a = (j * tau) / 12;
+      const flower = part(
+        g,
+        new T.CircleGeometry(0.146, 12),
+        j % 2 ? ice : gold,
+        0.543 * Math.sin(a),
+        y + 0.543 * Math.cos(a),
+        1.572,
+      );
+      flower.scale.y = 1.92;
+      flower.rotation.z = -a;
+    }
+    part(g, new T.OctahedronGeometry(0.207), ice, 0, y, 1.589);
   }
-  for (let j = 0; j < 12; j++) {
-    const a = (j * tau) / 12;
-    const flower = part(
-      g,
-      new T.CircleGeometry(0.146, 12),
-      j % 2 ? ice : gold,
-      0.543 * Math.sin(a),
-      y + 0.543 * Math.cos(a),
-      1.572,
-    );
-    flower.scale.y = 1.92;
-    flower.rotation.z = -a;
-  }
-  part(g, new T.OctahedronGeometry(0.207), ice, 0, y, 1.589);
   for (const s of [-1, 1]) {
     box(g, blue, 1.276 * s, 7.544, 1.55, 0.362, 2.309, 0.073);
     for (const k of [-1, 1]) box(g, gold, 1.276 * s + k * 0.18, 7.544, 1.611, 0.027, 2.29, 0.039);

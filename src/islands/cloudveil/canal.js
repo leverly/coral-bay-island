@@ -1,3 +1,5 @@
+import { bindWaterShadow, shadowUniforms, waterShadowGLSL } from '../../shared/core/coastalLight.js';
+import { model } from '../../shared/island-kit/library.js';
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { applySurface } from '../../shared/core/realMaterials.js';
@@ -24,19 +26,28 @@ function waterSurface({ root, updatables }, quay) {
   surface.position.set(0, C.water, C.z);
   surface.rotation.x = -Math.PI / 2;
   const mat = surface.material;
+  root.getObjectByName('theme-sky')?.layers.enable(MIRROR_LAYER);
+  let sun;
+  Object.assign(mat.uniforms, shadowUniforms(), { sunVector: { value: new V() } });
   const layer = MIRROR_LAYER;
   const fill = new THREE.HemisphereLight(0xffeccd, 0x886850, 1.8);
   fill.layers.set(layer);
   root.add(fill);
   for (const group of [quay, root.getObjectByName('cloudveil-shops'), root.getObjectByName('cloudveil-lanterns')])
-    group.traverse((o) => o.layers.enable(layer));
+    group.traverse(o => {
+      if (!o.name.startsWith('LanternFrame-') && o.parent?.userData.prefab !== 'LanternFrame')
+        o.layers.enable(layer);
+    });
   mat.uniforms.waves = { value: getSharedNoise() };
   mat.uniforms.t = { value: 0 };
   mat.uniforms.strength = { value: 0 };
   mat.vertexShader = mat.vertexShader
-    .replace('void main()', 'varying vec2 p; void main()')
-    .replace('vUv = textureMatrix', 'p=position.xy; vUv = textureMatrix');
+    .replace('void main()', 'varying vec2 p; varying vec3 world; void main()')
+    .replace('vUv = textureMatrix', 'p=position.xy; world=(modelMatrix*vec4(position,1.)).xyz; vUv = textureMatrix');
   mat.fragmentShader = `
+    ${waterShadowGLSL}
+    uniform vec3 sunVector;
+    varying vec3 world;
     uniform sampler2D tDiffuse,waves;
     uniform float t,strength;
     varying vec2 p;
@@ -47,21 +58,27 @@ function waterSurface({ root, updatables }, quay) {
       vec2 uv = p*vec2(.082,.17);
       vec2 noise=texture2D(waves,uv + vec2(t*.022,t*.036)).gb
         + .6*texture2D(waves,uv*1.9-vec2(t*.048,.0)).bg-.8;
-      vec2 q=clamp(vUv.xy/max(vUv.w,.001)+vec2(.012,.044)*noise,.002,.998);
+      vec2 q=clamp(vUv.xy/max(vUv.w,.001)+vec2(.005,.022)*noise,.002,.998);
       vec3 refl=texture2D(tDiffuse,q).rgb;
       float edge=smoothstep(3.9,5.6,abs(p.y));
-      vec3 pond=mix(vec3(.086,.062,.085),vec3(.025,.019,.032),edge)+noise.x*.021;
-      // Golden path under the sun. Ripples split the reflection into short glints.
-      float path=exp(-1.45*abs(p.y+noise.x*2.6));
-      float shimmer=smoothstep(-.19,.38,noise.y+.11*sin(p.x*24.+t*2.));
-      vec3 glint=vec3(1.,.34,.067)*(path*1.55+.15*edge)*shimmer;
-      gl_FragColor=vec4(mix(pond,refl*vec3(.99,.72,.62),strength*.72)+glint,1.);
+      vec3 pond=mix(vec3(.029,.064,.071),vec3(.007,.018,.024),edge)+noise.x*.009;
+      vec3 V=normalize(cameraPosition-world);
+      vec3 N=normalize(vec3(.14*noise.x,1.,.13*noise.y));
+      float fres=.032+.968*pow(1.-clamp(dot(V,N),0.,1.),5.);
+      float sun=sunAtWater(world);
+      float spec=max(0.,dot(N,normalize(sunVector+V)));
+      vec3 glint=vec3(1.,.49,.18)*sun*(.17*pow(spec,190.)+2.74*pow(spec,1850.));
+      float amount=strength*(.24+.61*fres)*(1.-.29*edge);
+      gl_FragColor=vec4(mix(pond*(.67+.33*sun),refl*vec3(.89,.84,.79),amount)+glint,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`;
   const mirror = surface.onBeforeRender;
   surface.onBeforeRender = function (renderer, scene, camera, ...rest) {
     if (scene.overrideMaterial || !camera.isPerspectiveCamera) return;
+    sun ??= scene.children.find(o=>o.isDirectionalLight && o.castShadow);
+    if (sun) mat.uniforms.sunVector.value.subVectors(sun.position,sun.target.position).normalize();
+    bindWaterShadow(mat.uniforms,renderer,sun);
     const d = Math.hypot(camera.position.z - surface.matrixWorld.elements[14], camera.position.y);
     mat.uniforms.strength.value = 1 - smoothstep(d, 22, 42);
     if (d >= 42) return;
@@ -134,28 +151,34 @@ function bridge({ m, block, part, colliders, walkDecks, rect, paperLantern }, qu
     colliders.push(rect(x + a, C.z, 0.1, 8.5));
     for (let i = -6; i <= 6; i++) {
       const z = 1.5 * i;
-      block(frame, m.stone, a, y(z) + 0.41, z, 0.2, 0.97, 0.21);
-      block(frame, m.bronze, a, y(z) + 0.92, z, 0.22, 0.08, 0.23);
-      block(frame, m.stone, a, y(z) + 0.143, z, 0.277, 0.216, 0.29);
-      block(frame, m.stone, a, y(z) + 0.848, z, 0.264, 0.086, 0.276);
-      if (Math.abs(i) < 6) {
-        part(
-          frame,
-          new THREE.LatheGeometry(
-            [
-              [0.121, 0],
-              [0.132, 0.046],
-              [0.101, 0.131],
-              [0.046, 0.168],
-              [0, 0.203],
-            ].map((p) => new THREE.Vector2(...p)),
-            8,
-          ),
-          m.stone,
-          a,
-          y(z) + 0.958,
-          z,
-        );
+      const post = model('LotusPost');
+      if (post) {
+        post.position.set(a, y(z), z);
+        frame.add(post);
+      } else {
+        block(frame, m.stone, a, y(z) + 0.41, z, 0.2, 0.97, 0.21);
+        block(frame, m.bronze, a, y(z) + 0.92, z, 0.22, 0.08, 0.23);
+        block(frame, m.stone, a, y(z) + 0.143, z, 0.277, 0.216, 0.29);
+        block(frame, m.stone, a, y(z) + 0.848, z, 0.264, 0.086, 0.276);
+        if (Math.abs(i) < 6) {
+          part(
+            frame,
+            new THREE.LatheGeometry(
+              [
+                [0.121, 0],
+                [0.132, 0.046],
+                [0.101, 0.131],
+                [0.046, 0.168],
+                [0, 0.203],
+              ].map((p) => new THREE.Vector2(...p)),
+              8,
+            ),
+            m.stone,
+            a,
+            y(z) + 0.958,
+            z,
+          );
+        }
       }
       if (Math.abs(i) === 3) {
         const yy = y(z) + 0.84;
@@ -207,6 +230,13 @@ function bridge({ m, block, part, colliders, walkDecks, rect, paperLantern }, qu
     part(frame, new THREE.BoxGeometry(0.036, 0.132, 0.132), m.bronze, a + s * 0.224, 4.228, 0).rotation.x = Math.PI / 4;
     for (const end of [-1, 1]) {
       const zz = end * 4.64;
+      const seal = model('RiverSeal');
+      if (seal) {
+        seal.position.set(a + s * .041, 3.065, zz);
+        seal.rotation.y = s * Math.PI / 2;
+        frame.add(seal);
+        continue;
+      }
       for (const [r, depth, mat] of [
         [0.38, 0.127, m.stone],
         [0.279, 0.16, m.dark],
@@ -227,30 +257,56 @@ function bridge({ m, block, part, colliders, walkDecks, rect, paperLantern }, qu
 
 function boat({ m, part, block, paperLantern }) {
   const hull = new THREE.Group();
-  const planks = M('#9c5b32');
-  for (let i = -10; i <= 10; i++) {
-    const u = i / 10;
-    const half = 0.88 - 0.68 * u ** 4;
-    const y = 0.14 + 0.24 * u ** 4;
-    block(hull, planks, 2.32 * u, y, 0, 0.235, 0.23, half * 2);
-    block(hull, m.dark, 2.32 * u, 0.154, 0, 0.234, 0.306, half * 1.82);
-    for (const s of [-1, 1]) {
-      block(hull, m.dark, 2.32 * u, y + 0.14, s * half, 0.244 * Math.hypot(1, 1.18 * u ** 3), 0.32, 0.094).rotation.y =
-        s * Math.atan(1.16 * u ** 3);
-      block(
-        hull,
-        m.bronze,
-        2.32 * u,
-        y + 0.32,
-        s * half,
-        0.244 * Math.hypot(1, 1.18 * u ** 3),
-        0.034,
-        0.106,
-      ).rotation.y = s * Math.atan(1.16 * u ** 3);
+  const planks = applySurface(new THREE.MeshStandardMaterial({ color: '#ad6637', roughness: .69 }),
+    'wood', { repeat: [.95, 1.3], strength: .74 });
+  const breadth = u => .886 - .68 * u ** 4;
+  const sheer = u => .134 + .238 * u ** 4;
+  // 从龙骨沿弧形舷板放样到内侧压条。每道板独立法线，板缝留出一道窄阴影。
+  function strake(side, material, section) {
+    const pos = [], tex = [], idx = [];
+    const n = section.length;
+    for (let i = 0; i <= 32; i++) {
+      const u = i / 16 - 1;
+      section.forEach(([k, height, offset], j) => {
+        const a = pos.length / 3;
+        pos.push(u * 2.408, sheer(u) + height, side * (k * breadth(u) + offset));
+        tex.push(i / 16, j / (n - 1));
+        if (!j || !i) return;
+        if (side > 0) idx.push(a-n-1,a-1,a, a-n-1,a,a-n);
+        else idx.push(a-n-1,a,a-1, a-n-1,a-n,a);
+      });
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(tex, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    part(hull, geo, material, 0,0,0);
+  }
+  for (const s of [-1, 1]) {
+    strake(s, m.dark, [[0,-.45,0],[.67,-.31,0],[.89,-.093,0],[.939,.019,0]]);
+    for (let i = 0; i < 3; i++) {
+      const k = .939+i*.022, h = .019+.091*i;
+      strake(s, i===1 ? planks : m.dark, [[k,h,0],[k,h+.007,.018],[k+.022,h+.091,0]]);
+    }
+    strake(s, m.bronze, [[1.005,.292,0],[1,.298,.044],[1,.339,.038],[1,.35,-.058],[1,.307,-.061]]);
+    strake(s, m.dark, [[1,.307,-.061],[.929,-.028,-.07],[0,-.14,0]]);
+    block(hull, m.dark, 2.41*s, .422, 0, .115,.663,.471);
+    block(hull, m.bronze, 2.41*s, .747, 0, .147,.048,.506);
+    for (const x of [-1.3, -.26, .77, 1.63]) {
+      const u = x/2.408;
+      part(hull, new THREE.TorusGeometry(.057,.012,5,12), m.bronze,
+        x,sheer(u)+.18,s*(breadth(u)+.021));
     }
   }
-  for (const s of [-1, 1]) block(hull, m.dark, 2.41 * s, 0.47, 0, 0.141, 0.47, 0.52);
-  const canopy = M('#243639', { side: THREE.DoubleSide });
+  for (let i = -11; i <= 11; i++) {
+    const u = i / 12;
+    block(hull, planks, 2.4*u, .194 + .18*u**4, 0, .194, .046, 1.93*breadth(u)-.117)
+      .rotation.z = Math.atan(.3 * u**3);
+  }
+  for (const x of [-1.33,.42]) block(hull, m.timber, x,.43,0,.284,.081,1.67);
+  const canopy = applySurface(new THREE.MeshStandardMaterial({ color:'#315253', roughness:.76,
+    side: THREE.DoubleSide }), 'fabric', { repeat:[2,2], strength:.83 });
   const roof = part(
     hull,
     new THREE.CylinderGeometry(0.87, 0.87, 2.14, 22, 1, true, 0, Math.PI),
@@ -311,6 +367,13 @@ export function buildCanal(ctx) {
   bakeStatic(quay);
   root.add(quay);
   waterSurface(ctx, quay);
+  // The two lanterns on the west face illuminate the central arch.
+  for (const side of [-1,1]) {
+    const lamp = new THREE.PointLight('#ff7837', 3.6, 4.8, 2);
+    lamp.position.set(-2.59,bridgeHeight(C.z + 4.5) + .31,C.z + side*4.5);
+    lamp.layers.enable(MIRROR_LAYER);
+    root.add(lamp);
+  }
   const stairs = new THREE.Group();
   stairs.position.set(-51, 0, 31.05);
   for (let i = 0; i < 7; i++) block(stairs, m.timber, 0, 2.08 - 0.145 * i, 1.29 - 0.43 * i, 4.9, 0.22, 0.435);

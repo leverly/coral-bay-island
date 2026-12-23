@@ -325,9 +325,9 @@ export function moonLake(root, updatables, center, lookout, reflections) {
         .55*texture2D(noiseMap,p*vec2(.12,.19)-time*.031).gb-.775;
       float ripple=sin(p.y*27.+time*1.8+sin(3.*p.x+time))+sin(p.y*42.-2.*time+p.x*4.);
       float edge=smoothstep(18.,25.,length(p)+n.y);
-      vec3 color=mix(vec3(.035,.047,.29),vec3(.097,.559,.68),edge);
-      vec2 q=clamp(vUv.xy/max(.001,vUv.w)+n*vec2(.015,.034),.002,.998);
-      color=mix(color,texture2D(tDiffuse,q).rgb*vec3(.73,.82,1.),strength*(.71-.21*edge))+.07*n.y;
+      vec3 color=mix(vec3(.011,.024,.104),vec3(.057,.317,.47),edge);
+      vec2 q=clamp(vUv.xy/max(.001,vUv.w)+n*vec2(.008,.018),.002,.998);
+      color=mix(color,texture2D(tDiffuse,q).rgb*vec3(.73,.82,1.),strength*(.71-.21*edge))+.018*n.y;
       color+=moon(p-moons[0],.64,vec3(1.,.43,.75),focus.x,ripple);
       color+=moon(p-moons[1],.51,vec3(.4,.83,1.),focus.y,ripple);
       gl_FragColor=vec4(color,1.);

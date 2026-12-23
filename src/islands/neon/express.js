@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { bakeStatic, canvasTex, M } from '../../shared/island-kit/kit.js';
-import { loft } from '../../shared/island-kit/loft.js';
+import { loft, inlay } from '../../shared/island-kit/loft.js';
 import { applySurface } from '../../shared/core/realMaterials.js';
 
 // 侧窗共用一张内饰纹理，保留车厢内的顶灯、座椅和窗边反光。
@@ -85,7 +85,20 @@ export function expressCar(i, shell, frame, lights) {
         ]
       : [[4.38, 1.51, 1.23, 0.68]]),
   );
-  put(loft(waist, 0.45), ceramic);
+  put(loft(waist, 0.45, 36), ceramic);
+  const paint = M('#215798', {metalness:.53,roughness:.29});
+  const seam = M('#46556c', {metalness:.62,roughness:.26});
+  for (const s of [-1, 1]) {
+    put(inlay(waist, .45, [[-4.29,-.335,-.105],[-3.45,-.321,-.068],
+      [-1.53,-.243,.142],[last,-.19,.109],...(cab ? [[2.47,-.22,.044],[3.5,-.194,-.164]] : [])],s),paint);
+    for (const z of [-2.91,1.101]) {
+      put(inlay(waist,.45,[[z,-.968,-.41],[z+.031,-.968,-.41]],s,.026),seam);
+      for (let j=0;j<6;j++) block(seam,s*1.346,.994,z-.45+j*.09,.051,.135,.039).rotation.x=.32;
+    }
+    if (!cab) continue;
+    put(inlay(waist,.45,[[2.36,.142,.181],[3.17,-.035,.271],[4.11,-.181,.261],[4.76,.03,.094]],s,.014),frame);
+    put(inlay(waist,.45,[[3.17,.038,.142],[4.11,-.054,.093],[4.61,.059,.109]],s,.023), lights);
+  }
   put(
     loft(
       waist.map(([z, y, w, h]) => [z, y - 0.56 * h, w * 1.009, h * 0.165]),
@@ -115,7 +128,18 @@ export function expressCar(i, shell, frame, lights) {
         ]
       : [[4.36, 2, 1.28, 0.559]]),
   );
-  put(loft(cabin, 0.43, 32), glazing);
+  put(loft(cabin, 0.43, 40), glazing);
+  if (cab) {
+    const trim = M('#94b5c7',{metalness:.65,roughness:.24});
+    for (const s of [-1,1]) {
+      put(inlay(cabin,.43,[[1.29,-.79,.72],[1.46,-.719,.738],[2.11,.56,.71],[2.266,.7,.747]],s), trim);
+      put(inlay(cabin,.43,[[2.12,.74,.762],[2.76,.756,.838],[3.53,.611,.804],[4.12,.22,.498]],s),seam);
+      put(inlay(cabin,.43,[[2.26,-.682,-.673],[2.76,-.711,-.605],[3.53,-.649,-.55]],s),paint);
+      const trimLine = new T.CatmullRomCurve3([new T.Vector3(.512*s,2.571,1.917),
+        new T.Vector3(.491*s,2.296,2.76),new T.Vector3(.406*s,1.893,3.53),new T.Vector3(.21*s,1.624,4.13)]);
+      put(new T.TubeGeometry(trimLine,18,.023,6),seam);
+    }
+  }
   const roof = [
     [-4.31, 2.537, 1.183, 0.105],
     [-4.06, 2.564, 1.287, 0.143],
@@ -129,6 +153,12 @@ export function expressCar(i, shell, frame, lights) {
   ];
   put(loft(roof, 0.53), ceramic);
   block(shell, 0, 2.708, -1.4, 1.246, 0.052, 3.62);
+  for (const side of [-1,1]) {
+    block(seam,side*.61,2.742,-1.401,.024,.029,3.59);
+    for (const z of [-3.22,-1.58,-.66,.422])
+      block(seam,0,2.743,z,1.23,.024,.024);
+    for (let j=0;j<9;j++) block(seam,side*.847,2.691,-2.78+j*.155,.196,.024,.046);
+  }
   for (let k = 0; k < 11; k++) block(frame, 0, 2.743, -2.826 + 0.106 * k, 0.907, 0.023, 0.045);
   for (const side of [-1, 1]) {
     const x = side * 1.392;

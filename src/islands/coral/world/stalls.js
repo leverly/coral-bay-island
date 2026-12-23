@@ -41,19 +41,38 @@ function buildTent(cfg) {
   const wallTex = makeStripeWallTexture(mainColor, CREAM);
   wallTex.repeat.set(1, 1);
   const wall = new THREE.Mesh(
-    new THREE.CylinderGeometry(wallR, wallR, wallH, 28, 1, true),
+    new THREE.CylinderGeometry(wallR, wallR, wallH, 96, 6, true, .288, TAU - .576),
     new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.85, side: THREE.DoubleSide })
   );
+  const cloth = wall.geometry.attributes.position;
+  for (let i=0; i<cloth.count; i++) {
+    const a = Math.atan2(cloth.getX(i),cloth.getZ(i)), y = cloth.getY(i) / wallH + .5;
+    const radius = wallR - .047 * Math.sin(y*Math.PI)
+      + .046*Math.sin(14*a + .43*Math.sin(y*6)) + .017*Math.sin(39*a - y);
+    cloth.setXYZ(i,radius*Math.sin(a),cloth.getY(i),radius*Math.cos(a));
+  }
+  wall.geometry.computeVertexNormals();
+  applySurface(wall.material,'fabric',{repeat:[7,1.4],strength:.54});
   wall.position.y = wallH / 2;
   wall.castShadow = true;
   wall.receiveShadow = true;
   g.add(wall);
 
   // 布帘收束在两根门柱上，入口上方为承重横楣。
-  const door = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 1.92), std('#372d26', { roughness: 0.95 }));
-  door.position.set(0, 1.14, wallR + 0.016);
-  g.add(door);
-  const flapMat = std(CREAM, { roughness: 0.9, side: THREE.DoubleSide });
+  // 帘后留出真实的凹室。内衬沿门框向后折回，避免平面黑门。
+  const lining = applySurface(std('#57392f',{side:THREE.DoubleSide}), 'fabric');
+  const inset = new THREE.Mesh(new THREE.CylinderGeometry(1.06,1.06,wallH,16,1,true,
+    Math.PI/2, Math.PI),lining);
+  inset.position.set(0,wallH/2,wallR-.44);
+  g.add(inset);
+  for (const sign of [-1,1]) {
+    board(g,frameMat,[.61,2.27,.069],[sign*.839,1.16,wallR-.222],[0,sign*.823,0]);
+    board(g,frameMat,[.71,.108,.09],[sign*.26,.48,wallR-.784]);
+    board(g,frameMat,[.074,.304,.083],[sign*.515,.35,wallR-.784]);
+  }
+  board(g,frameMat,[1.37,.223,.26],[0,2.24,wallR-.077]);
+  const flapMat = applySurface(std(CREAM, { roughness: 0.9, side: THREE.DoubleSide }), 'fabric');
+  const knot = std('#a98747',{roughness:.42,metalness:.51});
   for (const side of [-1, 1]) {
     const flapGeo = new THREE.PlaneGeometry(0.54, 1.92, 10, 5);
     const pos = flapGeo.attributes.position;
@@ -67,6 +86,11 @@ function buildTent(cfg) {
     flap.position.set(side * 0.46, 1.14, wallR + 0.073);
     flap.castShadow = true;
     g.add(flap);
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(.087,.019,5,12),knot);
+    tie.rotation.x = Math.PI/2;
+    tie.scale.x = 1.25;
+    tie.position.set(side*.648,1.146,wallR+.071);
+    g.add(tie);
     board(g, frameMat, [0.09, 2.27, 0.1], [side * 0.67, 1.18, wallR + 0.02]);
   }
   board(g, frameMat, [1.56, 0.12, 0.11], [0, 2.13, wallR + 0.05]);
@@ -80,9 +104,17 @@ function buildTent(cfg) {
   });
   roofTex.wrapS = THREE.RepeatWrapping;
   const roof = new THREE.Mesh(
-    new THREE.ConeGeometry(roofR, roofH, 28, 1, true),
+    new THREE.CylinderGeometry(.067,roofR,roofH,84,10,true),
     new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.72, side: THREE.DoubleSide })
   );
+  const canopy = roof.geometry.attributes.position;
+  for (let i=0;i<canopy.count;i++) {
+    const u = roof.geometry.attributes.uv.getX(i), v = roof.geometry.attributes.uv.getY(i);
+    const sag = Math.sin(v*Math.PI) * (.31 + .117*Math.sin(u*14*Math.PI)**2);
+    canopy.setY(i,canopy.getY(i) - sag);
+  }
+  roof.geometry.computeVertexNormals();
+  applySurface(roof.material,'fabric',{repeat:[6,2],strength:.62});
   roof.position.y = wallH + roofH / 2;
   roof.castShadow = true;
   g.add(roof);
@@ -392,6 +424,15 @@ function makeKioskGoodies(label, color) {
       straw.position.set(-0.42 + i * 0.34, 0.4, 0.02);
       straw.rotation.z = -0.25;
       g.add(straw);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(.104,.097,.071,12),std('#f4dfb7'));
+      band.position.set(cup.position.x,.153,0);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(.11,.009,5,14),std('#fff6e8'));
+      rim.position.set(cup.position.x,.282,0);
+      rim.rotation.x = Math.PI/2;
+      const wedge = new THREE.Mesh(new THREE.CylinderGeometry(.066,.066,.024,12),std('#eda332'));
+      wedge.position.set(cup.position.x-.085,.311,.047);
+      wedge.rotation.x = 1.38;
+      g.add(band,rim,wedge);
     }
   } else if (label === '爆米花') {
     for (let i = 0; i < 3; i++) {
@@ -403,6 +444,13 @@ function makeKioskGoodies(label, color) {
       pop.position.set(-0.4 + i * 0.4, 0.36, 0);
       pop.scale.y = 0.7;
       g.add(pop);
+      for (let j=0;j<16;j++) {
+        const a=j*2.4, r=Math.sqrt(j/16)*.128;
+        const grain = new THREE.Mesh(new THREE.IcosahedronGeometry(.043,0),std(j%3 ? '#ffdc8c' : '#fdf1ca'));
+        grain.position.set(box.position.x+Math.sin(a)*r,.45-.046*j/16,Math.cos(a)*r);
+        grain.rotation.z=a;
+        g.add(grain);
+      }
     }
   } else if (label === '热狗') {
     for (let i = 0; i < 3; i++) {
@@ -414,6 +462,9 @@ function makeKioskGoodies(label, color) {
       sausage.rotation.z = Math.PI / 2;
       sausage.position.set(-0.4 + i * 0.4, 0.14, 0);
       g.add(sausage);
+      const mustard = new THREE.CatmullRomCurve3(Array.from({length:10},(_,j) =>
+        new THREE.Vector3(bun.position.x-.144+j*.032,.18,.029*(j%2?1:-1))));
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(mustard,24,.008,5),std('#ffc240')));
     }
   } else if (label === '冰淇淋') {
     board(g, std('#786348'), [1.08, 0.15, 0.22], [0, 0.075, 0]);
@@ -434,6 +485,15 @@ function makeKioskGoodies(label, color) {
       donut.rotation.x = Math.PI / 2;
       donut.position.set(-0.4 + i * 0.4, 0.07, 0);
       g.add(donut);
+      const icing = new THREE.Mesh(new THREE.TorusGeometry(.11,.051,6,16,TAU),std(i%2 ? '#ffe1b6' : '#da777a'));
+      icing.rotation.x = Math.PI/2;
+      icing.position.copy(donut.position).y+=.016;
+      g.add(icing);
+      for(let j=0;j<11;j++) {
+        const a = j*TAU/11;
+        board(g,std(j%2 ? '#fff5eb' : '#422f33'),[.028,.009,.012],
+          [donut.position.x+.11*Math.cos(a),.137,.11*Math.sin(a)],[0,a*3,0]);
+      }
     }
   }
   return g;
@@ -456,6 +516,7 @@ export function createStalls({ zone = null } = {}) {
     obj.position.set(cfg.x, y, cfg.z);
     // rot 以 +z 为正面
     obj.rotation.y = cfg.rot;
+    if (cfg.label === '冰沙') obj.name = 'coral-smoothies';
     obj.userData.type = cfg.type;
     group.add(obj);
     spinning.push(obj);

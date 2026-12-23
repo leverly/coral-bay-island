@@ -39,11 +39,14 @@ export function karstRange(peaks, seed, { rock = '#647374', canopy = '#3d7337', 
   const stone = new T.Color(rock),
     leaf = new T.Color(canopy),
     air = new T.Color(haze);
-  const n = 48;
+  const n = 64;
   for (const [x, z, radius, height] of peaks) {
     const phase = rng() * 6.28,
-      tilt = rng.range(-0.22, 0.22);
-    const shoulder = rng.range(0.66, 1.16);
+      tilt = rng.range(-.47, .47);
+    const crown = rng.range(.69,1.24);
+    const shelf = rng.range(.32,.74);
+    const slope = rng.range(-.23,.18);
+    const shoulder = rng.range(.61, 1.26);
     const profile = [
       [0, 1.24],
       [0.09, 1],
@@ -66,19 +69,24 @@ export function karstRange(peaks, seed, { rock = '#647374', canopy = '#3d7337', 
         const a = (j * 2 * Math.PI) / n;
         const fault = Math.sin(a * 3 + phase + f) + 0.44 * Math.cos(a * 7 + phase);
         const ridge = Math.sin(13 * a + phase + f * 0.91) + 0.62 * Math.sin(21 * a - f * 2.2);
+        const ledge = Math.exp(-((f-shelf)**2)/.016);
+        const width = w * (1. + slope*ledge + .084*Math.sin(f*17.+phase));
         const r =
           radius *
-          w *
+          width *
           (1 + (shoulder - 1) * f) *
           strata[j] *
           (1 + fault * 0.18 + 0.061 * ridge + rng.range(-0.035, 0.035));
         const px = x + r * Math.cos(a) + tilt * radius * f;
         const pz = z + r * Math.sin(a) * 0.89;
-        const y = (height + 4) * f - 4 + w * radius * (0.065 * fault + rng.range(-0.046, 0.046));
-        const green = i === 1 || i === 4 || i === 8 || f >= 0.9 || rng() < 0.11;
+        const high = Math.pow(f, crown);
+        const y = (height + 4) * high - 4 + w * radius *
+          (.082 * fault + .045 * ridge + rng.range(-.05, .05));
+        const richness = Math.sin(5*a+f*7+phase) + Math.sin(3*a-8*f+phase*.5);
+        const green = f > .88 || richness + .69*ledge + rng.range(-.7,.7) > .93;
         const col = (green ? leaf : stone)
           .clone()
-          .multiplyScalar(rng.range(0.71, 1.19) * (0.96 + 0.21 * ridge) * strata[j]);
+          .multiplyScalar(rng.range(.55,1.17) * (.95+.24*ridge) * (1.-.28*ledge) * strata[j]);
         col.lerp(air, 0.006 + 0.068 * (1 - f) ** 2);
         const k = positions.length / 3;
         positions.push(px, y, pz);
@@ -88,8 +96,8 @@ export function karstRange(peaks, seed, { rock = '#647374', canopy = '#3d7337', 
           const next = j === n - 1 ? k - n + 1 : k + 1;
           indices.push(k - n, k, next, k - n, next, next - n);
         }
-        if (green && w && rng() < 0.78) {
-          const s = Math.min(radius, 36) * rng.range(0.029, 0.074);
+        if (green && w && rng() < .8) {
+          const s = Math.min(radius, 36) * rng.range(.032,.097);
           shrubs.push({
             x: px,
             z: pz,
@@ -141,12 +149,14 @@ export function mistBanks(root, updates, banks, color, opacity = 0.52) {
       return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
     }
     void main(){
-      vec2 st=p*vec2(9.,3.)-vec2(time*.039,0.);
+      vec2 st=p*vec2(7.,2.7)-vec2(time*.033,0.);
+      st.y+=field(st*.7)*1.43;
       float n=field(st)*.61+field(st*2.81)*.26+field(st*7.31)*.13;
       vec2 d=p*2.-1.;
-      float m=smoothstep(.04,.81,1.-dot(d,d)+1.3*(n-.57));
+      float m=smoothstep(.11,1.27,1.-dot(d,d)+2.1*(n-.62));
+      m*=.88+.45*field(st*vec2(8.,3.));
       m*=smoothstep(.9,6.7,elevation);
-      gl_FragColor=vec4(tint*(.74+.51*n),m*alpha*(1.-smoothstep(.72,1.,max(abs(d.x),abs(d.y)))));
+      gl_FragColor=vec4(tint*(.74+.51*n),m*alpha*(1.-smoothstep(.48,1.,max(abs(d.x),abs(d.y)))));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,

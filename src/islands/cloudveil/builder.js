@@ -1,3 +1,4 @@
+import { model } from '../../shared/island-kit/library.js';
 import { buildPass } from './pass.js';
 import * as THREE from 'three';
 import { highlinePoint } from './sport.js';
@@ -108,9 +109,14 @@ const lanternShape = turned([[0.55, -1.12], [0.89, -0.8], [1, -0.34], [1, 0.34],
 const lampCap = new THREE.CylinderGeometry(0.61, 0.61, 0.21, 8);
 function paperLantern(g, m, paper, x, y, z, r, drop) {
   part(g, lanternShape, paper, x, y, z).scale.setScalar(r);
-  for (const s of [-1, 1]) part(g, lampCap, m.dark, x, y + s * r * 1.13, z).scale.setScalar(r);
+  const frame = model('LanternFrame');
+  if (frame) {
+    frame.scale.setScalar(r);
+    frame.position.set(x, y, z);
+    g.add(frame);
+  } else for (const s of [-1, 1]) part(g, lampCap, m.dark, x, y + s * r * 1.13, z).scale.setScalar(r);
   block(g, m.dark, x, y + 1.2 * r + drop / 2, z, 0.013, drop, 0.013);
-  block(g, m.red, x, y - 1.66 * r, z, 0.036, r, 0.036);
+  if (!frame) block(g, m.red, x, y - 1.66 * r, z, 0.036, r, 0.036);
 }
 
 // 檐廊内的木案和高低不同的陶器，不占用街道或门槛。
@@ -517,14 +523,15 @@ export function buildCloudveil() {
     for (const mat of [stoneBase, white]) mat.map.wrapS = mat.map.wrapT = THREE.RepeatWrapping;
     const silk = canvasTex('cvLanternSilk', 256, 128, (ctx, w, height) => {
       const grad = ctx.createLinearGradient(0, 0, 0, height);
-      grad.addColorStop(0, '#a36b4f'); grad.addColorStop(0.45, '#fff7dd'); grad.addColorStop(1, '#ab7454');
+      grad.addColorStop(0, '#6c2920'); grad.addColorStop(.28, '#ffe897');
+      grad.addColorStop(.5, '#ffffdf'); grad.addColorStop(.72, '#ffd086'); grad.addColorStop(1, '#712317');
       ctx.fillStyle = grad; ctx.fillRect(0, 0, w, height);
       ctx.fillStyle = 'rgba(69,31,11,0.35)';
       for (let j = 0; j < height; j += 8) ctx.fillRect(0, j, w, 1.5);
       for (let i = 0; i < w; i += 32) ctx.fillRect(i, 0, 2, height);
     });
     const silkMat = (color, emissive) => uniqueMat(color, { map: silk, emissiveMap: silk, emissive, emissiveIntensity: 0.8, roughness: 0.9 });
-    materials.scarlet = silkMat('#c5412b', '#ec461c');
+    materials.scarlet = silkMat('#d93716', '#ff6424');
     materials.cream = silkMat('#edc48a', '#ff9e41');
     lanternMats.push(materials.scarlet, materials.cream);
 
@@ -1283,7 +1290,7 @@ export function buildCloudveil() {
   // 动画：灯笼呼吸 + 河灯漂移 + 锦鲤游弋
   updatables.push((t) => {
     for (let i = 0; i < lanternMats.length; i++) {
-      lanternMats[i].emissiveIntensity = 0.81 + 0.13 * Math.sin(t * 1.7 + i * 0.8);
+      lanternMats[i].emissiveIntensity = 1.51 + 0.19 * Math.sin(t * 1.7 + i * 0.8);
     }
     for (const ll of riverLanterns) {
       const u = ll.group.userData;
@@ -1318,9 +1325,9 @@ export function buildCloudveil() {
     projects: points, experiences, walkDecks, crowd, routes,
     colliders: [...colliders,...crafts.flatMap(({footprint,post})=>[footprint,post]),...dockPosts],
     env: {
-      sunColor: '#ffbf89', sunIntensity: 2.1, sunDir: [1, .135, .02],
-      hemiSky: '#f4cdcf', hemiGround: '#704258', hemiIntensity: .76,
-      fogColor: '#f6ae92', fogDensity: .0033, exposure: .95,
+      sunColor: '#ffbf89', sunIntensity: 3.35, sunDir: [1, .135, .02],
+      hemiSky: '#becbe7', hemiGround: '#76444b', hemiIntensity: .68, bloom: .20, aerosol: .0042,
+      fogColor: '#e59a86', fogDensity: .0049, exposure: .85,
     },
     sport: { kind: 'highline', highline },
     snapshots: () => ({}),

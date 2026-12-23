@@ -1,3 +1,5 @@
+import { visitorModel, stand, HIP, SHOULDER } from '../../../shared/island-kit/visitorModel.js';
+import { loft, inlay } from '../../../shared/island-kit/loft.js';
 import { applySurface } from '../../../shared/core/realMaterials.js';
 import { batchStaticParts } from '../world/props.js';
 import * as THREE from 'three';
@@ -18,83 +20,41 @@ function buildCar(color, lead = false) {
   const darkMat = std('#2c3340', { roughness: 0.5, metalness: 0.3 });
   const metalMat = std('#9aa7b8', { roughness: 0.35, metalness: 0.55 });
   const glassMat = new THREE.MeshStandardMaterial({ color: '#bfeaff', roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.27, depthWrite: false });
-  const skinA = std('#ffd9b8', { roughness: 0.7 });
-  const skinB = std('#f0b98a', { roughness: 0.7 });
-
-  // 车体（长轴沿局部 X）：底壳 + 上舱 + 车头整流罩 + 车尾引擎块
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.18, 0.78), darkMat);
-  chassis.position.y = 0.3;
-  chassis.castShadow = true;
-  g.add(chassis);
-  // 底板圆角裙边
-  const skirt = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.3, 5, 12), darkMat);
-  skirt.rotation.z = Math.PI / 2;
-  skirt.scale.set(0.9, 1, 0.92);
-  skirt.position.y = 0.34;
-  g.add(skirt);
-
-  // 主车壳：圆润蛋形（沿 X 拉长）
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 0.95, 7, 16), bodyMat);
-  body.rotation.z = Math.PI / 2;
-  body.scale.set(1, 1, 0.84);
-  body.position.y = 0.7;
-  body.castShadow = true;
-  g.add(body);
-  // 车头整流罩（低矮前探的鸭嘴）
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 10), bodyMat);
-  nose.scale.set(1.35, 0.62, 0.86);
-  nose.position.set(1.02, 0.56, 0);
-  nose.castShadow = true;
-  g.add(nose);
-  const noseTip = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), trimMat);
-  noseTip.scale.set(1.4, 0.8, 1);
-  noseTip.position.set(1.42, 0.5, 0);
-  g.add(noseTip);
-  // 车尾引擎块 + 排气管
-  const engine = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.36, 0.6), darkMat);
-  engine.position.set(-1.18, 0.62, 0);
-  engine.castShadow = true;
-  g.add(engine);
-  for (const sz of [-0.18, 0.18]) {
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.34, 8), metalMat);
-    pipe.rotation.z = Math.PI / 2;
-    pipe.position.set(-1.4, 0.72, sz);
-    g.add(pipe);
-    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.08, 8), darkMat);
-    tip.rotation.z = Math.PI / 2;
-    tip.position.set(-1.58, 0.72, sz);
-    g.add(tip);
+  // 外壳沿行车方向放样。控制最大长度，联结处给前后车厢留出转弯空间。
+  const shell = [
+    [-1.126,.604,.262,.164],[-1.052,.648,.397,.263],[-.872,.676,.444,.305],
+    [-.46,.63,.47,.308],[.22,.608,.466,.275],[.663,.62,.449,.313],
+    [.842,.556,.397,.26],[1.062,.506,.319,.171],[1.176,.479,.164,.087],
+  ];
+  const cover = (geometry, material) => {
+    const mesh = new THREE.Mesh(geometry.rotateY(Math.PI/2), material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    g.add(mesh);
+  };
+  cover(loft(shell,.54,28),bodyMat);
+  cover(loft(shell.map(([x,y,w,h])=>[x,.313,w*.92,h*.36]),.48,18),darkMat);
+  for (const side of [-1,1]) {
+    cover(inlay(shell,.54,[[-1.078,.09,.19],[-.75,-.22,.23],[-.24,-.561,-.18],
+      [.33,-.407,.032],[.79,.091,.32],[1.126,.21,.32]],side),trimMat);
+    for (let i=0;i<5;i++) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(.034,.16,.014),metalMat);
+      blade.position.set(-.821+i*.068,.773,side*.448);
+      blade.rotation.z = -.334;
+      g.add(blade);
+    }
+    for (const x of [-.62,.083]) {
+      const cushion = new THREE.Mesh(new THREE.BoxGeometry(.093,.418,.376), darkMat);
+      cushion.position.set(x,1.019,side*.183);
+      cushion.rotation.z = .14;
+      g.add(cushion);
+    }
   }
-  // 尾翼
-  const spoiler = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.86), trimMat);
-  spoiler.position.set(-1.16, 0.94, 0);
-  g.add(spoiler);
-  for (const sz of [-0.3, 0.3]) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.04), trimMat);
-    fin.position.set(-1.16, 0.86, sz);
-    g.add(fin);
-  }
-
-  // 白色侧条（环绕车身的腰带 + 双细条）
-  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.515, 0.515, 0.2, 18, 1, true), trimMat);
-  stripe.rotation.z = Math.PI / 2;
-  stripe.scale.set(1, 1, 0.84);
-  stripe.position.y = 0.74;
-  stripe.material.side = THREE.DoubleSide;
-  g.add(stripe);
-  const sideDecal = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.12, 0.82), trimMat);
-  sideDecal.position.set(0.06, 0.5, 0);
-  g.add(sideDecal);
-  // 挡风玻璃（车头小风挡）
   if (lead) {
-    const shield = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), glassMat);
-    shield.scale.set(0.36, 0.8, 0.94);
-    shield.position.set(0.82, 1.09, 0);
-    g.add(shield);
-    const shieldRim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.025, 6, 16, Math.PI), trimMat);
-    shieldRim.position.set(0.82, 1.03, 0);
-    shieldRim.rotation.y = Math.PI / 2;
-    g.add(shieldRim);
+    cover(loft([[.613,.964,.329,.026],[.73,1.12,.337,.035],[.809,1.198,.267,.026]],.79),glassMat);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(.022,.022,.54,8),trimMat);
+    rim.rotation.x = Math.PI/2;
+    rim.position.set(.809,1.211,0);
+    g.add(rim);
   }
 
   // 车轮（转向架 2 组 × 2 轮，藏在车底露出下半）
@@ -109,7 +69,7 @@ function buildCar(color, lead = false) {
     g.add(hub);
   }
   // 车钩（前后连杆）
-  for (const dx of [1.34, -1.32]) {
+  for (const dx of [1.192, -1.192]) {
     const hook = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.3, 6), metalMat);
     hook.rotation.z = Math.PI / 2;
     hook.position.set(dx, 0.36, 0);
@@ -118,12 +78,12 @@ function buildCar(color, lead = false) {
 
   // 靠背（软包 + 金边）
   const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.54, 0.82), trimMat);
-  seatBack.position.set(-0.46, 1.04, 0);
+  seatBack.position.set(-0.68, 1.04, 0);
   seatBack.castShadow = true;
   g.add(seatBack);
   const seatRail = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.84, 8), trimMat);
   seatRail.rotation.x = Math.PI / 2;
-  seatRail.position.set(-0.46, 1.31, 0);
+  seatRail.position.set(-0.68, 1.31, 0);
   g.add(seatRail);
   // 保险压杆（横在乘客腿前）
   const lapBar = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.82, 4, 8), darkMat);
@@ -155,45 +115,47 @@ function buildCar(color, lead = false) {
     g.add(guard);
   }
 
-  // 乘客（两排：大人 + 小孩，戴头盔）
+  // 保留车头第一视角。后两节的乘客与站台游客共用肩部和髋部比例。
   const arms = [];
-  // 两列车头均预留给游客，舱内不放会穿入视点的头盔和手臂。
-  const riders = lead ? [] : [
-    { x: -0.1, skin: skinA, shirt: '#3d8bff', helmet: '#ff6b5e', scale: 1.0 },
-    { x: 0.34, skin: skinB, shirt: '#ff8f5e', helmet: '#ffd166', scale: 0.86 },
-  ];
-  for (const r of riders) {
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.14 * r.scale, 0.24 * r.scale, 4, 10), std(r.shirt, { roughness: 0.72 }));
-    torso.position.set(r.x, 1.02, 0);
-    torso.castShadow = true;
-    g.add(torso);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15 * r.scale, 12, 10), r.skin);
-    head.position.set(r.x, 1.32 * r.scale, 0);
-    head.castShadow = true;
-    g.add(head);
-    // 头盔（半球壳 + 帽檐）
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.168 * r.scale, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), std(r.helmet, { roughness: 0.35 }));
-    helmet.position.set(r.x, 1.34 * r.scale, 0);
-    helmet.rotation.x = -0.18;
-    g.add(helmet);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.12 * r.scale, 0.045, 0.24 * r.scale), darkMat);
-    visor.position.set(r.x + 0.13 * r.scale, 1.34 * r.scale, 0);
-    g.add(visor);
-    // 眼睛
-    for (const sz of [-0.055, 0.055]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), darkMat);
-      eye.position.set(r.x + 0.135 * r.scale, 1.33 * r.scale, sz);
-      g.add(eye);
+  if (!lead) for (const [x, style, color, skin, scale] of [
+    [-.378,3,'#356db7','#f5c799',.83],[.302,2,'#e18249','#d99569',.77],
+  ]) {
+    const model = visitorModel(style,color,skin,'#39465b','#e9be73');
+    const seat = new THREE.Group();
+    seat.scale.setScalar(scale);
+    seat.position.set(x,.874-HIP*scale,0);
+    seat.rotation.y = Math.PI/2;
+    seat.add(new THREE.Mesh(model.body, passengerPaint));
+    // 座舱围边、肩部软垫和胸前锁扣与乘客共用坐标，随轨道一起倾斜。
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(.284,.042,7,24),darkMat);
+    rim.rotation.x = Math.PI/2;
+    rim.position.set(0,.799,.04);
+    rim.scale.set(1.19,.98,1);
+    seat.add(rim);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(.139,.111,.053),metalMat);
+    buckle.position.set(0,.996,.158);
+    seat.add(buckle);
+    for (const s of [-1,1]) {
+      const path = new THREE.CatmullRomCurve3([
+        [s*.141,1.218,-.24],[s*.145,1.31,-.04],[s*.142,1.282,.098],
+        [s*.114,1.149,.147],[s*.042,.996,.149],[s*.199,.812,.113],
+      ].map(p => new THREE.Vector3(...p)));
+      const strap = new THREE.Mesh(new THREE.TubeGeometry(path,12,.027,6),darkMat);
+      seat.add(strap);
     }
-    // 举起的手臂（挥手动画对象）
-    for (const s of [-1, 1]) {
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05 * r.scale, 0.26 * r.scale, 4, 6), r.skin);
-      arm.position.set(r.x + 0.06, 1.18 * r.scale, s * 0.24 * r.scale);
-      arm.rotation.z = 0.45;
-      arm.castShadow = true;
-      g.add(arm);
+    for (const side of [-1,1]) {
+      const arm = new THREE.Mesh(model.arm, passengerPaint);
+      arm.position.set(side*.191, SHOULDER, 0);
+      arm.rotation.x = -.41;
       arms.push(arm);
+      seat.add(arm);
     }
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(.152,16,8,0,Math.PI*2,0,1.46),
+      style===3 ? bodyMat : trimMat);
+    helmet.position.y = 1.49;
+    seat.add(helmet);
+    seat.traverse(o => { if(o.isMesh) o.castShadow=o.receiveShadow=true; });
+    g.add(seat);
   }
 
   // 前灯 / 尾灯
@@ -329,9 +291,9 @@ function buildStation(p0, yaw) {
   }
 
   // 排队的小游客（站在站台上）
-  const shirtColors = ['#ff6b8b', '#3d8bff', '#6fe6a3', '#ffd166', '#9b6bff'];
+  const shirtColors = ['#b45264', '#407ab2', '#438d6b', '#e4a448', '#825d99'];
   for (let i = 0; i < 5; i++) {
-    const person = makeTinyPerson(shirtColors[i]);
+    const person = makeTinyPerson(shirtColors[i], { style:i });
     person.position.set(platX + 0.15, -floorDrop, -2.7 + i * 1.3);
     person.rotation.y = Math.PI / 2; // 面向轨道
     g.add(person);
@@ -369,33 +331,12 @@ function makeStationSign(label) {
   return tex;
 }
 
-/** 极简卡通游客（脚在 y=0） */
+const passengerPaint = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.74});
 export function makeTinyPerson(color, extra = {}) {
-  const g = new THREE.Group();
-  const skin = std(extra.skin ?? '#f7cfae', { roughness: 0.7 });
-  const shirt = std(color, { roughness: 0.75 });
-  const pants = std(extra.pants ?? '#3b4a6b', { roughness: 0.8 });
-  for (const sx of [-0.08, 0.08]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.065, 0.34, 6), pants);
-    leg.position.set(sx, 0.17, 0);
-    g.add(leg);
-  }
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.46, 9), shirt);
-  torso.position.y = 0.56;
-  torso.castShadow = true;
-  g.add(torso);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 10, 8), skin);
-  head.position.y = 0.96;
-  head.castShadow = true;
-  g.add(head);
-  // 手臂
-  for (const sx of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.24, 3, 5), shirt);
-    arm.position.set(sx * 0.22, 0.58, 0);
-    arm.rotation.z = sx * 0.28;
-    g.add(arm);
-  }
-  return g;
+  const {group} = stand(visitorModel(extra.style ?? 0, color, extra.skin ?? '#edbc9a',
+    extra.pants ?? '#3b4a6b', '#e3bb67'),passengerPaint);
+  group.scale.setScalar(.92 + (extra.style ?? 0) * .024);
+  return group;
 }
 
 /* ------------------------------------------------------------------ */
@@ -524,6 +465,7 @@ export function createCoaster() {
   const t0 = curve.getTangentAt(0).normalize();
   const stationYaw = Math.atan2(t0.x, t0.z);
   const station = buildStation(p0, stationYaw);
+  station.name = 'coaster-platform';
   batchStaticParts(station);
   group.add(station);
   // 站台木甲板碰撞体（局部 platX=-1.5, 宽 1.5×长 7.4）
@@ -618,7 +560,8 @@ export function createCoaster() {
         placeCar(c, tr.u + offsets[k] / LEN);
         // 乘客挥手
         c.userData.arms.forEach((arm, ai) => {
-          arm.rotation.z = 0.45 + Math.sin(t * 6 + ai * 2 + (tr === trains[0] ? 0 : 1.8)) * 0.35;
+          arm.rotation.z = (ai % 2 ? 1 : -1) *
+            (2.77 + Math.sin(t * 6 + ai * 2 + (tr === trains[0] ? 0 : 1.8)) * .184);
         });
       });
     }

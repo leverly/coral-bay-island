@@ -1,3 +1,5 @@
+import { profile } from '../../../shared/core/profiles.js';
+import { model, batchModels } from '../../../shared/island-kit/library.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mergeStatic } from '../../../shared/core/mergeStatic.js';
@@ -26,7 +28,7 @@ export function batchStaticParts(root, except = []) {
     if (parts.length < 2) continue;
     const indexed = parts.every(obj => obj.geometry.index);
     const geometries = parts.map(obj => {
-      const src = obj.geometry;
+      const src = profile(obj);
       const geo = !indexed && src.index ? src.toNonIndexed() : src.clone();
       return geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, obj.matrixWorld));
     });
@@ -167,14 +169,17 @@ export function createLamps({ zone = null } = {}) {
   spots.push([LAYOUT.wheel.x - 4.8, LAYOUT.wheel.z + 4.6]);
 
   const zoneSpots = zone ? spots.filter(([x, z]) => zoneIdAt(x, z) === zone) : spots;
-  const proto = makeLamp();
+  const light = model('PierLight');
+  const proto = light ?? makeLamp();
   const tips = [];
   // 每区只提交灯身与灯罩两批；保留发光材质供时段系统调节。
   if (zoneSpots.length) {
-    const lamps = mergeStatic(proto).map(({ geometry, material }) => {
+    const lamps = (light ? light.children : mergeStatic(proto)).map(({ geometry, material }) => {
       const instances = new THREE.InstancedMesh(geometry, material, zoneSpots.length);
-      instances.castShadow = material.emissiveIntensity <= 1;
-      if (instances.castShadow) applySurface(material, 'metal', { repeat: [1, 2], strength: 0.8 });
+      if (light) instances.name = 'PierLight-' + material.name;
+      instances.castShadow = light ? material.name !== 'lamp' : material.emissiveIntensity <= 1;
+      instances.receiveShadow = true;
+      if (!light && instances.castShadow) applySurface(material, 'metal', { repeat: [1, 2], strength: 0.8 });
       group.add(instances);
       return instances;
     });
@@ -293,40 +298,52 @@ export function createEntranceArch({ zone = null } = {}) {
   const halfSpan = 2.6;
   const postH = 4.1;
 
-  for (const s of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, postH, 12), postMat);
-    post.position.set(s * halfSpan, postH / 2, 0);
-    post.castShadow = true;
-    group.add(post);
-    // 柱身彩带
-    for (let k = 0; k < 3; k++) {
-      const radius = 0.31 - k * 0.017;
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.13, 12), k % 2 === 0 ? trimMat : tealMat);
-      band.position.set(s * halfSpan, 0.8 + k * 1.15, 0);
-      group.add(band);
+  const crest = model('ShellArch');
+  if (crest) {
+    for (const s of [-1, 1]) {
+      const post = model('MarinaPost');
+      post.position.x = s * halfSpan;
+      group.add(post);
+      board(group, brass, [0.055, 1.03, 0.055], [s * 1.46, postH + 1.74, -0.075]);
     }
-    const ball = new THREE.Mesh(
-      new THREE.SphereGeometry(0.245, 14, 10), brass
-    );
-    ball.position.set(s * halfSpan, postH + 0.22, 0);
-    ball.castShadow = true;
-    group.add(ball);
-    const shoe = new THREE.Mesh(new THREE.CylinderGeometry(0.325, 0.34, 0.36, 12), tealMat);
-    shoe.position.set(s * halfSpan, 0.18, 0);
-    group.add(shoe);
-    board(group, brass, [0.055, 0.94, 0.055], [s * 1.46, postH + 1.67, -0.075]);
+    crest.position.y = postH;
+    group.add(crest);
+    batchModels(group);
+  } else {
+    for (const s of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, postH, 12), postMat);
+      post.position.set(s * halfSpan, postH / 2, 0);
+      post.castShadow = true;
+      group.add(post);
+      // 柱身彩带
+      for (let k = 0; k < 3; k++) {
+        const radius = 0.31 - k * 0.017;
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.13, 12), k % 2 === 0 ? trimMat : tealMat);
+        band.position.set(s * halfSpan, 0.8 + k * 1.15, 0);
+        group.add(band);
+      }
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.245, 14, 10), brass
+      );
+      ball.position.set(s * halfSpan, postH + 0.22, 0);
+      ball.castShadow = true;
+      group.add(ball);
+      const shoe = new THREE.Mesh(new THREE.CylinderGeometry(0.325, 0.34, 0.36, 12), tealMat);
+      shoe.position.set(s * halfSpan, 0.18, 0);
+      group.add(shoe);
+      board(group, brass, [0.055, 0.94, 0.055], [s * 1.46, postH + 1.67, -0.075]);
+    }
+
+    // 弧形拱梁（半圆环）
+    const archGeo = new THREE.TorusGeometry(halfSpan, 0.16, 10, 36, Math.PI);
+    const arch = new THREE.Mesh(archGeo, tealMat);
+    arch.position.y = postH;
+    arch.castShadow = true;
+    group.add(arch);
+    const arch2 = new THREE.Mesh(new THREE.TorusGeometry(halfSpan, 0.09, 8, 36, Math.PI), trimMat);
+    arch2.position.set(0, postH + 0.32, 0);
+    group.add(arch2);
   }
-
-  // 弧形拱梁（半圆环）
-  const archGeo = new THREE.TorusGeometry(halfSpan, 0.16, 10, 36, Math.PI);
-  const arch = new THREE.Mesh(archGeo, tealMat);
-  arch.position.y = postH;
-  arch.castShadow = true;
-  group.add(arch);
-  const arch2 = new THREE.Mesh(new THREE.TorusGeometry(halfSpan, 0.09, 8, 36, Math.PI), trimMat);
-  arch2.position.set(0, postH + 0.32, 0);
-  group.add(arch2);
-
   // 顶部招牌
   const signTex = makeArchSignTexture();
   const sign = new THREE.Mesh(

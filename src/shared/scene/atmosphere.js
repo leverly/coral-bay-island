@@ -1,3 +1,4 @@
+import { COAST_LAYER } from '../core/coastalLight.js';
 import * as THREE from 'three';
 
 /* ================================================================== */
@@ -10,14 +11,14 @@ const TIME_LABELS = { day: '晴空', golden: '金色时刻', dusk: '黄昏' };
 
 const TIME_DEFS = {
   day: {
-    sunDir: [-0.46, 0.6, 0.52],
-    sunColor: '#fff3d1', sunIntensity: 2.4,
-    hemiSky: '#cfeeff', hemiGround: '#8fae86', hemiIntensity: 0.85,
+    sunDir: [-0.78, 0.52, 0.24],
+    sunColor: '#ffebc2', sunIntensity: 4.75,
+    hemiSky: '#c0e4ff', hemiGround: '#75a6a1', hemiIntensity: 0.52,
     skyTop: '#1673d9', skyMid: '#4fb4f2', horizon: '#c4ebff', horizonWarm: '#ffe3bd',
     sunGlow: '#fff0c2',
-    deep: '#0a5f9e', shallow: '#12a9c0', lagoon: '#55c9b2', skyTint: '#bfe9ff',
-    fog: '#a7cfef', fogDensity: 0.00205,
-    exposure: 0.92,
+    deep: '#043050', shallow: '#047c8c', lagoon: '#30bcab', skyTint: '#bfe9ff',
+    fog: '#83b8d5', fogDensity: .0027,
+    exposure: 0.89,
     grade: { wb: [1.03, 1.0, 0.95], sat: 0.94, contrast: 0.10, lift: 0.006, vig: 0.08, bloom: 0.11, bloomThreshold: 0.98, veil: 0.05, streak: 0.015, halation: 0.04, mist: [0.30, 0.34, 0.38], mistK: 0.0 },
   },
   golden: {
@@ -70,6 +71,7 @@ const PARAMS = { day: toParams(TIME_DEFS.day), golden: toParams(TIME_DEFS.golden
 export function createAtmosphere(scene, sky, water, renderer = null) {
   // 基准配置取自 golden（默认时段）
   const hemi = new THREE.HemisphereLight('#ffd8b4', '#7c7288', 0.66);
+  hemi.layers.enable(COAST_LAYER);
   scene.add(hemi);
 
   const sun = new THREE.DirectionalLight('#ffc282', 2.2);
@@ -84,9 +86,10 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
   sc.near = 10;
   sc.far = 230;
   sc.updateProjectionMatrix();
-  sun.shadow.bias = -0.0004;
+  sun.shadow.bias = -0.00014;
   sun.shadow.normalBias = 0.035;
-  sun.shadow.radius = 4;
+  sun.shadow.radius = 1.38;
+  sun.layers.enable(COAST_LAYER);
   scene.add(sun);
   scene.add(sun.target);
 
@@ -293,7 +296,7 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
       tex.needsUpdate = true;
       envRT = pmrem.fromEquirectangular(tex, envRT);
       scene.environment = envRT.texture;
-      scene.environmentIntensity = 0.36;
+      scene.environmentIntensity = .235;
     } catch {
       /* 环境贴图不可用时仍保留主光与补光 */
     } finally {
@@ -338,6 +341,11 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
       cur.lagoon.copy(themeWater.uLagoon.value);
     }
     cur.grade.mist.set(cur.fog.r, cur.fog.g, cur.fog.b);
+    cur.grade.bloom = e.bloom ?? .18;
+    cur.grade.bloomThreshold = .78;
+    cur.grade.vig = .145;
+    cur.grade.contrast = .18;
+    cur.grade.wb.set(1.015, 1, 1.01);
   }
 
   function update(dt, t) {
@@ -353,6 +361,8 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     cur.night = Math.max(0, Math.min(1, Math.max(k - 1, nightBlend)));
 
     // 先合成唯一的有效参数，再让灯光、反射与后处理读取同一份结果。
+    cur.aerosol = envOverride?.aerosol ?? .0036;
+    cur.scaleHeight = envOverride?.scaleHeight ?? 14;
     if (envOverride) applyTheme(envOverride);
     if (nightBlend > 0.0001) {
       const n = nightBlend;
@@ -374,9 +384,9 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     sun.position.copy(sun.target.position).addScaledVector(cur.sunDir, 95);
     sun.color.copy(cur.sunColor);
     sun.intensity = cur.sunIntensity;
-    fill.intensity = Math.max(0.10, 0.30 - 0.08 * (k - 1));
+    fill.intensity = Math.max(.03, .0768 - .0144 * (k - 1));
     fill.color.setRGB(1, Math.min(1, 0.84 - 0.06 * (k - 1)), Math.min(1, 0.62 - 0.08 * (k - 1)));
-    rim.intensity = 0.26 - 0.06 * (k - 1);
+    rim.intensity = .187 - .033 * (k - 1);
     hemi.color.copy(cur.hemiSky);
     hemi.groundColor.copy(cur.hemiGround);
     hemi.intensity = cur.hemiIntensity;

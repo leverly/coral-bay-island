@@ -1,8 +1,10 @@
+import { epiphytes } from '../../shared/island-kit/epiphytes.js';
+import { hasModel, model, batchModels } from '../../shared/island-kit/library.js';
 import * as THREE from 'three';
 import { getSharedNoise } from '../../shared/core/noiseTexture.js';
 import { createRng } from '../../shared/core/rng.js';
 import { createRockScatter, makeInstanced, rockMaterial, weatheredRock } from '../../shared/island-kit/nature.js';
-import { hangingSprays, leafMaterial } from '../../shared/island-kit/foliage.js';
+import { hangingSprays, leafMaterial, transmitLeaf } from '../../shared/island-kit/foliage.js';
 import { FALL, riverX, riverWidth, height, waterLevel } from './terrain.js';
 
 const slope = (z) => waterLevel(z - 0.5) - waterLevel(z + 0.5);
@@ -42,12 +44,14 @@ function streamMaterial(time, vertical) {
           float channels=texture2D(ripples,vec2(flow.x*.94+wave.g*.038,flow.y*.009)).g;
           float eddy=texture2D(ripples,vec2(flow.x*.65,flow.y*.27-flowTime*1.95)+grain.bg*.056).g;
           float curtain=channels*.21+stripe*.25+wave.r*.19+grain.g*.13+strands*.08+eddy*.186;
-          float mist=smoothstep(.318,.762,curtain+flow.z*.136);
-          float gaps=smoothstep(.227,.46,curtain+.065*flow.z);
+          float turbulence = texture2D(ripples, vec2(flow.x*1.7 + wave.g*.43, flow.y*.192-flowTime*.86)).g;
+          float mist=smoothstep(.39,.77,curtain + flow.z*.095 + (turbulence-.5)*.3);
+          float channelsOpen=smoothstep(.13,.51,channels+wave.g*.13+flow.z*.14);
+          float gaps=channelsOpen*smoothstep(.24,.52,curtain+.083*flow.z);
           float glint=smoothstep(.53,.89,strands)*smoothstep(.25,.69,stripe);
           diffuseColor = vec4(mix(vec3(.042,.193,.203),vec3(.855,.982,.978),mist)+glint*.15,
-            (.33+.62*mist)*gaps *
-            (1. - smoothstep(.51,.98,edge + .37*(wave.b-.5) + .21*(strands-.5))));
+            (.18+.79*mist)*gaps *
+            (1. - smoothstep(.51,.98,edge + .37*(wave.b-.5) + .27*(strands-.5) + .31*(turbulence-.5))));
         `
             : `
           float froth = smoothstep(.635,.89,grain.b*.41 + wave.g*.55 + .34*flow.z +
@@ -62,6 +66,15 @@ function streamMaterial(time, vertical) {
           `#include <normal_fragment_maps>
         normal = normalize(normal + vec3(grain.gb-.5,wave.b-.5)*(.24 + .42*flow.z));`,
         );
+    if (vertical) {
+      // Multiple scattering in foamy water is strongest along the backlit rim.
+      shader.fragmentShader = transmitLeaf(shader.fragmentShader)
+        .replace('#include <lights_fragment_end>', `
+          #include <lights_fragment_end>
+          reflectedLight.indirectDiffuse += vec3(.64,.86,1.) * (.037+.22*mist*mist)
+            * (.56+.64*eddy) * (.58+.42*flow.z);
+        `);
+    }
   };
   return mat;
 }
@@ -108,7 +121,7 @@ function addMist(root, rng, updatables) {
   const tex = new THREE.CanvasTexture(canvas);
   // 雾滴使用点精灵，避免屏幕空间遮蔽把透明四边形当作实体。
   for (const spray of [true, false]) {
-    const count = spray ? 48 : 19;
+    const count = spray ? 94 : 19;
     const geo = new THREE.BufferGeometry();
     const pos = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
     const color = new THREE.BufferAttribute(new Float32Array(count * 4), 4);
@@ -118,7 +131,7 @@ function addMist(root, rng, updatables) {
       geo,
       new THREE.PointsMaterial({
         map: tex,
-        size: spray ? 5 : 13,
+        size: spray ? 4.4 : 13,
         vertexColors: true,
         transparent: true,
         depthWrite: false,
@@ -135,8 +148,8 @@ function addMist(root, rng, updatables) {
     updatables.push((t) => {
       anchors.forEach(({ x, y, z, phase }, i) => {
         const u = (phase + t * (spray ? 0.35 : 0.042)) % 1;
-        pos.setXYZ(i, x + (u - 0.5) * (spray ? 2 : 11), y + u * 4, z + u * 2);
-        color.setXYZW(i, 0.78, 0.95, 0.92, Math.sin(u * Math.PI) * (spray ? 0.32 : 0.11));
+        pos.setXYZ(i, x + (u - 0.5) * (spray ? 3.5 : 11), y + u * (spray ? 5.1 + 2.9*Math.sin(i) : 4), z + u * 3);
+        color.setXYZW(i, 0.78, 0.95, 0.92, Math.sin(u * Math.PI) * (spray ? 0.155 : 0.09));
       });
       pos.needsUpdate = color.needsUpdate = true;
     });
@@ -160,16 +173,16 @@ export function buildRiver(root, updatables, nearPath) {
   const sheet = streamMaterial(time, true);
   for (const [offset, width, reach] of [
     [-5.31, 2.63, 4.6],
-    [-3.83, 1.68, 6.26],
+    [-3.85, 1.18, 6.26],
     [-1.42, 3.44, 6.2],
-    [0.52, 1.16, 5.37],
-    [1.95, 2.26, 5.06],
+    [0.52, .97, 5.37],
+    [1.95, 2.12, 5.06],
     [3.15, 0.85, 4.18],
     [5.25, 1.63, 4.63],
   ]) {
     surface(root, 'emerald-falls', 40, 24, sheet, (u, t) => {
       const d = u * 2 - 1;
-      const x = FALL.x + offset + d * width * (0.53 + 0.225 * t * t) + 0.18 * Math.sin(t * 5 + offset) * t;
+      const x = FALL.x + offset + d * width * (0.53 + 0.225 * t * t) + 0.29 * Math.sin(t * 5 + offset) * t;
       // 大尺度弧面保持平顺，细流交给着色器，侧看时避免水帘折返露出背面。
       const z =
         FALL.z - 1.35 + reach * t + (0.08 + 0.21 * t) * Math.sin(4 * x + offset) + 0.063 * Math.cos(10 * x + 8 * t);
@@ -279,12 +292,80 @@ export function buildRiver(root, updatables, nearPath) {
       }
     }
   }
-  root.add(makeInstanced(ledge, basalt, shelves, { receiveShadow: true }));
+  if (hasModel('Crag0')) {
+    const wall = new THREE.Group();
+    for (const [i, p] of shelves.entries()) {
+      const crag = model('Crag' + i % 3);
+      crag.position.set(p.x, p.y, p.z - .54);
+      crag.scale.set(p.sx * 1.27, p.sy * 1.92, p.sz * 1.36);
+      crag.rotation.set(p.rx, p.rot, p.rz * .54);
+      wall.add(crag);
+    }
+    batchModels(wall);
+    root.add(wall);
+  } else root.add(makeInstanced(ledge, basalt, shelves, { receiveShadow: true }));
   const creepers = new THREE.Mesh(hangingSprays(plants), leafMaterial({ color: '#64953e', wind: time }));
   creepers.receiveShadow = true;
   root.add(creepers);
   const curtain = new THREE.Mesh(hangingSprays(vines), leafMaterial({ color: '#719c3e', wind: time }));
   curtain.castShadow = curtain.receiveShadow = true;
   root.add(curtain);
+  const garden = createRng(287);
+  const clusters = [];
+  for (const p of shelves) {
+    if (garden() < .35) continue;
+    clusters.push([p.x,p.y+.64*p.sy,p.z+.81*p.sz,garden.range(.59,1.67)]);
+  }
+  for (const [x,z] of [[-15,-43],[-16,-38],[-13,-48],[11.5,-43.6],[11.6,-38],[10,-49],
+    [-14,-29],[8,-34],[-13,-24],[4,-50],[-10,-52]]) {
+    for (let i=0;i<5;i++) {
+      const u=x+garden.range(-1.4,1.4), v=z+garden.range(-.88,.88);
+      if (Math.abs(v+41)<1.6 || nearPath(u,v,.6)) continue;
+      clusters.push([u,height(u,v)-.12,v,garden.range(.76,2.08)]);
+    }
+  }
+  root.add(epiphytes(clusters,time));
   addMist(root, rng, updatables);
+  fallingSpray(root, time);
+  // Approximate the broad, cool bounce from the turbulent plunge pool.
+  const reflected = new THREE.PointLight('#91e9ff', 93, 25, 2);
+  reflected.position.set(FALL.x,waterLevel(-50)+7,-48);
+  root.add(reflected);
+}
+
+// A sheet breaks up into ballistic droplets over the 31.6 m drop. Normalized
+// flight time matches the parabolic trajectory used to build the waterfall.
+function fallingSpray(root,time) {
+  const random = createRng(91), seeds = [];
+  for (let i=0;i<2700;i++) seeds.push(random.range(-6.2,6.2),random(),random.range(-1,1));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(seeds,3));
+  const droplets = new THREE.Points(g,new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false, uniforms:{ time },
+    vertexShader: `
+      uniform float time;
+      varying float opacity;
+      void main(){
+        float f = fract(time*.39 + position.y);
+        float x = position.x + position.z*f*f*1.85;
+        float z = 5.94*f + f*position.z + f*f*1.72;
+        vec3 p = vec3(x, -31.6*f*f, z);
+        vec4 view = modelViewMatrix*vec4(p,1.);
+        gl_Position = projectionMatrix*view;
+        gl_PointSize = clamp((32.+position.z*17.)/-view.z,1.,5.);
+        opacity = smoothstep(.03,.36,f)*(.31+.19*position.z)*(1.-smoothstep(34.,68.,-view.z));
+      }`,
+    fragmentShader: `
+      varying float opacity;
+      void main(){
+        vec2 d = (gl_PointCoord-.5)*vec2(3.7,2.);
+        float a = max(0.,1.-dot(d,d));
+        gl_FragColor = vec4(.81,1.14,1.19,opacity*a);
+      }`,
+  }));
+  droplets.name='falling-spray';
+  droplets.position.set(FALL.x,FALL.lip,FALL.z-1.35);
+  g.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,-16,4),20);
+  droplets.renderOrder=3;
+  root.add(droplets);
 }
