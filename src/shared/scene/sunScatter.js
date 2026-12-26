@@ -60,10 +60,11 @@ export class SunScatterPass extends Pass {
             q += dq;
             h += delta.y;
           }
-          float a = 1. - exp(-optical * length(delta) * density);
+          // The first few metres stay clear even with sunlight behind a dark subject.
+          float a = (1. - exp(-optical * length(delta) * density)) * smoothstep(3., 32., dist);
           float mu = dot(dir, lightDirection);
           // Single scattering, g = .54. Limit the forward lobe around the solar disk.
-          float phase = .7084 * pow(max(.265, 1.2916 - 1.08 * mu), -1.5);
+          float phase = .7084 * pow(max(.43, 1.2916 - 1.08 * mu), -1.5);
           gl_FragColor = vec4(a, a * lit / max(.001,optical) * phase, 0., min(-view.z / view.w, 120.));
         }
       `,

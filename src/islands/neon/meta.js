@@ -1,142 +1,212 @@
-/* ================================================================== */
-/*  霓虹环礁 NEON ATOLL —— 岛屿注册元数据（区域 / 项目 / 极限运动 / 价位）  */
-/* ================================================================== */
+// 2126 年城市图。项目、星图、街区模型和路标共享入口坐标。
+function visit(key, name, icon, landmark, x, z, controls, reward, desc, extra = {}) {
+  return { key, name, icon, type: 'experience', landmark, x, z, controls, reward, desc, radius: 2.6, ...extra };
+}
+export const DISTRICTS = [
+  visit(
+    'neon_garden',
+    '蜂翼授粉',
+    '🌺',
+    '东北光合温室',
+    21,
+    -21,
+    'bloom',
+    30,
+    '操控机械蜂上下左右飞行，在四朵花的花心悬停授粉',
+    { color: '#66ffc5', code: '01   /   BIOSPHERE' },
+  ),
+  visit(
+    'neon_arena',
+    '光盾球场',
+    '🏓',
+    '东南引力球场',
+    21,
+    21,
+    'horizontalAct',
+    35,
+    '互动发球，左右移动光盾，五球接住至少三球',
+    { color: '#ff70ba', code: '02   /   PULSE COURT' },
+  ),
+  visit(
+    'neon_print',
+    '分子厨房',
+    '🍔',
+    '西南机器人夜市',
+    -21,
+    21,
+    'horizontalAct',
+    25,
+    '左右换料，和机器人厨师一起按订单逐层打印汉堡',
+    { color: '#ffaf57', code: '03   /   NIGHT MARKET' },
+  ),
+  visit(
+    'neon_taxi',
+    '空中快线',
+    '📷',
+    '西北浮空码头',
+    -21,
+    -21,
+    'act',
+    30,
+    '搭乘飞行巴士，取景框转绿时按互动，完成至少两次航拍',
+    { color: '#a093ff', code: '04   /   SKY BUS' },
+  ),
+];
+export const MERIDIAN = visit(
+  'neon_orbit',
+  '卫星接驳',
+  '🛰',
+  '湖心子午桥',
+  0,
+  0,
+  'horizontalAct',
+  35,
+  '控制卫星转向，对准金环后松杆减速，按互动接通三个节点',
+  { color: '#6effff', signAt: { x: 0, z: -1.91 } },
+);
+const maglev = { key: 'maglev', name: '磁浮环道', icon: '🏎', cost: 80, kind: 'maglev' };
 
 export const META = {
-  "id": "neon",
-  "name": "霓虹环礁",
-  "en": "NEON ATOLL",
-  "theme": "科幻未来",
-  "voyage": "neon_launch",
-  "tagline": "驾磁浮列车跨海压弯，到星港点燃轨道火箭。",
-  "description": "引潮航路的终点已建成星港。潮汐为跨海磁轨蓄能，西岸升空的火箭把新一代航标送入轨道。",
-  "color": "#18d6e8",
-  "accent": "#ff4fd8",
-  "deep": "#0a2338",
-  "icon": "🏎",
-  "map": {
-    "x": 0.82,
-    "y": 0.71
-  },
-  "highlights": [
-    "磁浮环道",
-    "反重力塔",
-    "云门飞行",
-    "轨道发射"
+  id: 'neon',
+  name: '霓虹环礁',
+  en: 'NEON ATOLL  /  2126',
+  theme: '未来海城',
+  voyage: 'neon_launch',
+  tagline: '2126 年，走过子午桥，坐飞行巴士俯瞰海上城。',
+  description:
+    '潮汐为城市供能，机械蜂照管温室。走过子午桥，逛遍四个街区，点亮五盏航灯，让无人机群化作飞过湖面的巨鳐。',
+  color: '#18d6e8',
+  accent: '#ff4fd8',
+  deep: '#0a2338',
+  icon: '🛰',
+  map: { x: 0.82, y: 0.71 },
+  highlights: ['卫星接驳', '空中快线', '分子厨房', '磁浮环道'],
+  sport: maglev,
+  zones: [
+    {
+      id: 'tide',
+      name: '子午桥与四街区',
+      short: '海洋城',
+      icon: '🌐',
+      hint: '五盏航灯全部点亮，湖上将出现无人机巨鳐',
+      projects: [MERIDIAN, ...DISTRICTS],
+    },
+    {
+      id: 'aerospace',
+      name: '环礁航天港',
+      short: '航天港',
+      icon: '🚀',
+      hint: '东翼试飞场与西岸发射台',
+      projects: [
+        visit(
+          'neon_wing',
+          '云门飞行',
+          '🛩️',
+          '东翼试飞场',
+          36,
+          0,
+          'horizontal',
+          40,
+          '左右压杆穿过六道光环，漏过的光环可在下一圈补飞',
+          { radius: 3 },
+        ),
+        visit(
+          'neon_launch',
+          '轨道发射',
+          '🚀',
+          '西岸发射台',
+          -36,
+          0,
+          'act',
+          35,
+          '指针进入绿色区时按互动，完成三次校准后追踪火箭升空',
+          { radius: 3 },
+        ),
+      ],
+    },
+    {
+      id: 'starport',
+      name: '星港大厅',
+      short: '星港',
+      icon: '🛸',
+      hint: '全息导览与港口机器人',
+      projects: [
+        visit('neon_starport', '全息导览', '🛸', '东岸星港', 20.8, 11.8, 'act', 20, '切换投影，认识桥梁和街区', {
+          radius: 2.8,
+        }),
+        visit(
+          'neon_crane',
+          '货运机械臂',
+          '🏗️',
+          '西北货运泊位',
+          -13.3,
+          -10,
+          'horizontalAct',
+          25,
+          '提前收杆，等吊具摆稳再抓取和卸货',
+        ),
+      ],
+    },
+    {
+      id: 'plaza',
+      name: '全息中继站',
+      short: '中继站',
+      icon: '🌐',
+      hint: '悬浮投影与光影广场',
+      projects: [
+        visit('neon_holo', '光影共振', '🌐', '南岸中继站', 0, 24.7, 'act', 25, '光圈重合时击拍，连续点亮三颗星', {
+          radius: 2.8,
+        }),
+        visit(
+          'neon_probe',
+          '潟湖探测站',
+          '🤿',
+          '西南探测栈桥',
+          -13.3,
+          10,
+          'verticalAct',
+          25,
+          '抵消浮力，在信标旁低速扫描，上浮回收潜航器',
+        ),
+      ],
+    },
+    {
+      id: 'tower',
+      name: '反重力塔',
+      short: '重力塔',
+      icon: '🛰',
+      hint: '零重力实验塔与观景环',
+      projects: [
+        visit(
+          'neon_tower',
+          '零重力舱',
+          '🛰',
+          '北岸塔台',
+          0,
+          -14.1,
+          'vertical',
+          25,
+          '进入反重力舱，漂浮着俯瞰未来城',
+          { radius: 2.8 },
+        ),
+      ],
+    },
+    {
+      id: 'loop',
+      name: '磁浮环道',
+      short: '磁浮环道',
+      icon: '🏎',
+      hint: '环绕未来城的发光高架环线',
+      projects: [
+        {
+          ...maglev,
+          type: 'sport',
+          x: 49,
+          z: 7.8,
+          radius: 3,
+          desc: '每圈 420 m，两圈命中至少三条加速带，制动可散热',
+        },
+      ],
+    },
   ],
-  "sport": {
-    "key": "maglev",
-    "name": "磁浮环道",
-    "icon": "🏎",
-    "cost": 80,
-    "kind": "maglev"
-  },
-  "zones": [
-    {
-      "id": "aerospace", "name": "环礁航天港", "short": "航天港", "icon": "🚀",
-      "hint": "东翼试飞场与西岸发射台",
-      "projects": [
-        {
-          "key": "neon_wing", "name": "云门飞行", "icon": "🛩️", "type": "experience",
-          "reward": 40, "desc": "左右压杆让翼艇穿过六道光环，漏过的光环可在下一圈补飞",
-          "controls": "horizontal", "landmark": "东翼试飞场", "x": 36, "z": 0, "radius": 3
-        },
-        {
-          "key": "neon_launch", "name": "轨道发射", "icon": "🚀", "type": "experience",
-          "reward": 35, "desc": "指针进入绿色区时按互动，完成三次校准后追踪火箭升空",
-          "controls": "act", "landmark": "西岸发射台", "x": -36, "z": 0, "radius": 3
-        }
-      ]
-    },
-    {
-      "id": "starport",
-      "name": "星港大厅",
-      "short": "星港",
-      "icon": "🛸",
-      "hint": "全息阵列与自动导览机器人",
-      "projects": [
-        {
-          "key": "neon_starport",
-          "name": "全息导览",
-          "icon": "🛸",
-          "type": "experience",
-          "reward": 20,
-          "desc": "唤醒星港 AI，查看环礁实时数据"
-        },
-        {
-          "key": "neon_crane",
-          "name": "货运机械臂",
-          "icon": "🏗️",
-          "type": "experience",
-          "reward": 25,
-          "desc": "提前收杆，等吊具摆稳再抓取和卸货",
-          "x": -13.3, "z": -10, "radius": 2.6,
-          "controls": "horizontalAct",
-          "landmark": "西北货运泊位"
-        }
-      ]
-    },
-    {
-      "id": "plaza",
-      "name": "全息中继站",
-      "short": "中继站",
-      "icon": "🌐",
-      "hint": "悬浮投影与光影广场",
-      "projects": [
-        {
-          "key": "neon_holo",
-          "name": "光影共振",
-          "icon": "🌐",
-          "type": "experience",
-          "reward": 25,
-          "desc": "站在中继站中央，让光环随你律动"
-        },
-        {
-          "key": "neon_probe",
-          "name": "潟湖探测站",
-          "icon": "🤿",
-          "type": "experience",
-          "reward": 25,
-          "desc": "抵消浮力，在信标旁低速扫描，上浮回收潜航器",
-          "x": -13.3, "z": 10, "radius": 2.6,
-          "controls": "verticalAct",
-          "landmark": "西南探测栈桥"
-        }
-      ]
-    },
-    {
-      "id": "tower",
-      "name": "反重力塔",
-      "short": "重力塔",
-      "icon": "🛰",
-      "hint": "零重力实验塔与观景环",
-      "projects": [
-        {
-          "key": "neon_tower",
-          "name": "零重力舱",
-          "icon": "🛰",
-          "type": "experience",
-          "reward": 25,
-          "desc": "进入反重力舱，漂浮着俯瞰未来城"
-        }
-      ]
-    },
-    {
-      "id": "loop",
-      "name": "磁浮环道",
-      "short": "磁浮环道",
-      "icon": "🏎",
-      "hint": "环绕未来城的发光高架环线",
-      "projects": [
-        {
-          "key": "maglev",
-          "name": "磁浮环道",
-          "icon": "🏎",
-          "type": "sport",
-          "cost": 80,
-          "desc": "每圈 420 m，两圈命中至少三条加速带，制动可散热"
-        }
-      ]
-    }
-  ]
 };

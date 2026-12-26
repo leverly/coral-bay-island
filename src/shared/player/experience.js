@@ -25,6 +25,7 @@ export function createExperience(islandId, project, factory, cue, hint = () => {
     if (stopped) return false;
     frame.t += dt;
     frame.dt = dt;
+    frame.aspect = camera.aspect;
     frame.up = keys.has('KeyW') || stick.y > 0.25;
     frame.down = keys.has('KeyS') || stick.y < -0.25;
     frame.left = keys.has('KeyA') || stick.x < -0.25;

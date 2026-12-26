@@ -3,6 +3,8 @@
 /*  外环陆地 + 中央泄湖 + 工业平台                                       */
 /* ================================================================== */
 
+export const SPAWN = { x: 20.5, z: 0, yaw: Math.PI/2, pitch: .29 };
+
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);

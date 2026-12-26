@@ -18,7 +18,7 @@ function rim(parent, radius, tube, mat, y) {
 }
 
 // 甲板投影仪：模型和标牌共用同一组真实站点坐标。
-export function starportGuide(deck, disc, P, updatables) {
+export function starportGuide(deck, disc, updatables) {
   const map = new THREE.Group();
   map.position.copy(disc.position);
   deck.add(map);
@@ -31,12 +31,12 @@ export function starportGuide(deck, disc, P, updatables) {
   const radar = mesh(map, new THREE.RingGeometry(0.1, 0.88, 16, 1, 0, 0.55), glass, 0, 0.63);
   radar.rotation.x = -Math.PI / 2;
   const features = [
-    [P.starport, '星港大厅', '东岸  /  星港全息导览', cyan],
-    [P.relay, '全息中继站', '南岸  /  追随光脉共振', pink],
-    [P.tower, '反重力塔', '北岸  /  零重力观景舱', gold],
+    [{x:0,z:0}, '子午桥', '湖心接驳卫星  /  西岸发射', cyan],
+    [{x:21,z:-21}, '温室与球场', '东北授粉  /  东南接球', pink],
+    [{x:-21,z:21}, '夜市与快线', '西南打印汉堡  /  西北航拍', gold],
   ].map(([point, title, sub, color], i) => {
     const mat = light(color), pin = new THREE.Group();
-    pin.position.set(point.x / 28, 0.64, point.z / 28);
+    pin.position.set(point.x / 41, 0.64, point.z / 41);
     map.add(pin);
     mesh(pin, new THREE.CylinderGeometry(0.036, 0.074, 0.37, 6), mat, 0, 0.185);
     mesh(pin, new THREE.OctahedronGeometry(0.085), mat, 0, 0.46);

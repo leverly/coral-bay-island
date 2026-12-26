@@ -278,11 +278,14 @@ export function createStarMap({ getState, getCurrentIsland, getLocalGuide, onTra
     detailEl.style.flexGrow = goBtn.hidden ? '1' : '';
     if (isCur) {
       if (guide?.points.length) {
+        const lights = guide.points.filter(p => PROJECT_BY_KEY[p.key]?.zoneId === 'tide');
+        const progress = lights.length
+          ? '　◈ 航灯 ' + lights.filter(p => projectCompleted(p.key, G)).length + '/' + lights.length : '';
         const places = guide.points.map(p => {
           const done = projectCompleted(p.key, G);
-          return `<span class="starmap__place${done ? ' is-done' : ''}"><b>${done ? '✓ ' : p.key === picked.voyage ? '✦ ' : ''}${p.name}</b><small>${projectBearing(guide.player, p)}</small></span>`;
+          return `<span class="starmap__place${done ? ' is-done' : ''}"><b>${done ? '✓ ' : p.key === picked.voyage ? '✦ ' : lights.includes(p) ? '◈ ' : ''}${p.name}</b><small>${projectBearing(guide.player, p)}</small></span>`;
         });
-        detailEl.innerHTML = `<b>${picked.name} · ${prog.done}/${prog.total}</b>　面向当前视角 · 直线距离${voyage}<div>${picked.description}</div><div class="starmap__guide">${places.join('')}</div>`;
+        detailEl.innerHTML = `<b>${picked.name} · ${prog.done}/${prog.total}</b>　面向当前视角 · 直线距离${voyage}${progress}<div>${picked.description}</div><div class="starmap__guide">${places.join('')}</div>`;
       } else detailEl.innerHTML = `<b>${picked.name}</b> · ${picked.theme}${voyage}<br>${picked.description}`;
       goBtn.disabled = true;
       goBtn.textContent = '已在当前海岛';

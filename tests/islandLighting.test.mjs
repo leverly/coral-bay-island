@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as T from 'three';
 import { COAST_LAYER, reflectCoast, bindWaterShadow, shadowUniforms } from '../src/shared/core/coastalLight.js';
+import { createAtmosphere } from '../src/shared/scene/atmosphere.js';
 import { SunScatterPass } from '../src/shared/scene/sunScatter.js';
 import { rosetteGeometry } from '../src/shared/island-kit/epiphytes.js';
 import { transmitLeaf } from '../src/shared/island-kit/foliage.js';
@@ -73,5 +74,46 @@ test('叶片透光在方向光阴影之后计算，几何和法线不随重新�
     for(let i=0;i<normal.count;i++) {
       assert.ok(new T.Vector3().fromBufferAttribute(normal,i).length()>.99);
     }
+  }
+});
+
+test('五岛能见度规范同时约束距离雾和体积光，切岛后水面与场景使用相同浓度', () => {
+  const scene = new T.Scene();
+  const uniforms = new Proxy({ uFogDensity: { value: 0 } }, {
+    get: (obj, name) => obj[name] ??= { value: new T.Vector3() },
+  });
+  const atmosphere = createAtmosphere(scene, { uniforms }, { uniforms });
+  const island = new T.Group();
+  island.position.set(90, 0, 30);
+  const water = new T.Mesh();
+  water.name = 'theme-water';
+  water.material.uniforms = T.UniformsUtils.clone({
+    uSunDir:{value:new T.Vector3()},uFogDensity:{value:0},uDeep:{value:new T.Color()},
+    uShallow:{value:new T.Color()},uLagoon:{value:new T.Color()},
+  });
+  island.add(water);
+  scene.add(island);
+  const air = atmosphere.params;
+  for (const time of atmosphere.times) {
+    atmosphere.setTime(time,true);
+    atmosphere.setEnvironmentOverride(null);
+    atmosphere.setNight(false,true);
+    atmosphere.update(0,0);
+    const density=air.fogDensity;
+    assert.ok(density > 0 && density <= .0028);
+    assert.ok(air.aerosol > 0 && air.aerosol <= .0032);
+    atmosphere.setEnvironmentOverride({center:island.position.toArray(), fogDensity:.009, aerosol:.029});
+    atmosphere.setNight(true,true);
+    atmosphere.update(0,0);
+    assert.equal(scene.fog.density,.0028);
+    assert.equal(uniforms.uFogDensity.value,scene.fog.density);
+    assert.equal(water.material.uniforms.uFogDensity.value,scene.fog.density);
+    assert.equal(air.aerosol,.0032);
+    assert.ok(Math.exp(-((60*air.fogDensity)**2)-60*air.aerosol) > .8);
+    atmosphere.setEnvironmentOverride(null);
+    atmosphere.setNight(false,true);
+    atmosphere.update(0,0);
+    assert.equal(scene.fog.density,density);
+    assert.equal(air.aerosol,.0012);
   }
 });

@@ -22,7 +22,7 @@ test('引潮航路按各站首通记录计数，兼容旧存档和任意顺序',
 for (const aspect of [16 / 9, 390 / 844]) test(`五岛地标入镜且跳过后回到步行眼位 · ${aspect.toFixed(2)}`, () => {
   const landmarks = {
     coral: [-15, 12, 18], emerald: [-3, 33, -53], cloudveil: [8, 2, 26],
-    dream: [0, 23, 0], neon: [39, 13, 55],
+    dream: [0, 23, 0], neon: [0, 10.4, 0],
   };
   const camera = new THREE.PerspectiveCamera(62, aspect, .12, 900);
   const intro = createIslandIntro();

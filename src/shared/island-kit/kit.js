@@ -742,6 +742,8 @@ export function bakeStatic(root, { except = [] } = {}) {
       g.applyMatrix4(m4);
       if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
       for (const name of Object.keys(g.attributes)) {
+        // 游客衣物等模型把颜料烘在顶点上，启用顶点色的材质必须保留对应属性。
+        if (name === 'color' && material.vertexColors) continue;
         if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
       }
       if (!g.attributes.normal) g.computeVertexNormals();

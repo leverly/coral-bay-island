@@ -178,11 +178,11 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
   assert.equal(gear.rig.visible, false);
 
   const projects = Object.values(PROJECT_BY_KEY).filter(p => p.islandId === id && p.type === 'experience');
-  assert.equal(projects.length, { emerald: 8, cloudveil: 13, dream: 12, neon: 7 }[id]);
+  assert.equal(projects.length, { emerald: 8, cloudveil: 13, dream: 12, neon: 12 }[id]);
   assert.deepEqual(points.map(p => p.key).sort(), [...projects.map(p => p.key), sport.kind].sort());
-  assert.equal(projects.filter(p => fieldTrips[p.key]).length, { emerald: 5, cloudveil: 11, dream: 10, neon: 4 }[id]);
+  assert.equal(projects.filter(p => fieldTrips[p.key]).length, { emerald: 5, cloudveil: 11, dream: 10, neon: 9 }[id]);
   for (const project of projects) {
-    const range = id === 'cloudveil' ? 72 : id === 'dream' ? 106 : { neon_launch: 86, emerald_rappel: 79, emerald_paraglide: 119, emerald_rafting: 56 }[project.key] || 50;
+    const range = id === 'cloudveil' ? 72 : id === 'dream' ? 106 : { neon_taxi: 95, neon_launch: 86, emerald_rappel: 79, emerald_paraglide: 119, emerald_rafting: 56 }[project.key] || 50;
     const startExperience = () => createExperience(id, project, experiences[project.key], () => {});
     const stick = { x: 0, y: 0 };
     // 触发后立即中断，下一局未输入时不能继承进度或自动领奖。
@@ -199,7 +199,7 @@ for (const [id, build, create] of cases) test(`${id}: 起点、赛道目标、�
     replay.stop();
     // 只按一次出发可以到站，但没有满足技巧要求，不能当作通关。
     if (['emerald_rafting', 'emerald_rappel', 'emerald_paraglide', 'cloudveil_tea',
-      'cloudveil_skiff', 'dream_balloon', 'dream_whale'].includes(project.key)) {
+      'cloudveil_skiff', 'dream_balloon', 'dream_whale', 'neon_arena', 'neon_taxi'].includes(project.key)) {
       const idle = startExperience();
       idle.act();
       let arrived = false;

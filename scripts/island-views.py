@@ -1,10 +1,13 @@
-"""Capture Three.js views. Use URL DEST --models [island ...] for close-ups and per-frame counters."""
+"""Capture Three.js views. Use --models for close-ups or --switch to check both quality settings."""
 import base64
 from pathlib import Path
 import sys
 from playwright.sync_api import sync_playwright
 
 url, folder, *ids = sys.argv[1:]
+switch = '--switch' in ids
+if switch:
+    ids.remove('--switch')
 lighting = '--lighting' in ids
 if lighting:
     ids.remove('--lighting')
@@ -176,6 +179,32 @@ with sync_playwright() as pw:
                 print(name, view, page.evaluate('() => __park.renderer.info.render'), flush=True)
             (out / f'{name}-{view}.jpg').write_bytes(base64.b64decode(data))
         print(name, errors, flush=True)
+        if switch:
+            for q in ('low', 'high'):
+                page.evaluate('() => __park.settingsUI.open()')
+                page.click(f'[data-quality] [data-q="{q}"]')
+                stats = page.evaluate('''() => {
+                    const {settingsUI,post,scene,renderer,camera,openingShot,atmosphere,adaptive}=__park;
+                    settingsUI.close();
+                    adaptive.enabled=false;
+                    openingShot.seekSeconds(0,camera);
+                    scene.traverseVisible(o => o.userData.updateDetail?.(camera));
+                    window.drawView(0,0,atmosphere);
+                    const canvas = renderer.domElement;
+                    const ctx = document.createElement('canvas').getContext('2d');
+                    ctx.drawImage(canvas,0,0,24,14);
+                    const lum=ctx.getImageData(0,0,24,14).data.filter((_,i)=>i%4===1);
+                    return {fog:scene.fog.density, aerosol:atmosphere.params.aerosol,
+                            air:post.grade.uniforms.uAir.value,bloom:post.bloom.enabled,
+                            span:Math.max(...lum)-Math.min(...lum),error:renderer.getContext().getError(),
+                            jpeg:canvas.toDataURL('image/jpeg',0.92).split(',')[1]};
+                }''')
+                (out / f'{name}-{q}.jpg').write_bytes(base64.b64decode(stats.pop('jpeg')))
+                print(name, q, stats, flush=True)
+                if (stats['error'] or stats['span'] < 18 or not 0 < stats['fog'] <= .0028
+                        or not 0 <= stats['aerosol'] <= .0032
+                        or stats['air'] != (q == 'high') or stats['bloom'] != (q == 'high')):
+                    report(f'{name} 画质切换失败 {stats}')
         page.close()
     browser.close()
 if errors:

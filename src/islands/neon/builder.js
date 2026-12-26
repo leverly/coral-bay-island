@@ -10,20 +10,19 @@ import { islandHeightAt } from '../../shared/world/fields.js';
 import {
   createThemeTerrain, createThemeWater, createThemeSky, makeLabelTexture,
 } from '../../shared/island-kit/index.js';
-import { createRng } from '../../shared/core/rng.js';
+import { SPAWN } from './terrain.js';
+import { buildCity } from './city.js';
 import {
   M, uniqueMat, canvasTex, neonPanelTexture, bakeStatic, cylBetween,
 } from '../../shared/island-kit/kit.js';
-import { createSkyline } from './skyline.js';
 import { applySurface } from '../../shared/core/realMaterials.js';
-import { buildRibbon } from '../../shared/core/pathBuilder.js';
 import { starportGuide, relayPulse, gravityPod } from './experiences.js';
 import { META } from './meta.js';
 import { buildHarbor } from './harbor.js';
 
 /* ================================================================== */
 /*  霓虹环礁 NEON ATOLL —— 科幻未来城市主题                              */
-/*  星港大厅 / 全息中继站 / 反重力塔 / 磁浮环道                          */
+/*  子午桥 / 四街区 / 环湖旧港 / 外海磁轨                          */
 /*  环形陆地（r 15..58）环绕中央泄湖，外环高架磁浮环道与未来城天际线      */
 /* ================================================================== */
 
@@ -36,7 +35,6 @@ export function buildNeon() {
   const experiences = {};
   const harborProjects = META.zones.flatMap(zone => zone.projects)
     .filter(p => p.key === 'neon_crane' || p.key === 'neon_probe');
-  const rng = createRng(4404);
 
   const CYAN = '#18d6e8';
   const MAGENTA = '#ff4fd8';
@@ -49,13 +47,13 @@ export function buildNeon() {
   root.add(createThemeTerrain('neon', { size: 154, seg: 304, texSize: 1024 }));
   const water = createThemeWater('neon', {
     deep: '#041630', shallow: '#103968', lagoon: '#12658f', foam: '#8dc6de', size: 560,
-    sunColor: '#a8ecff', skyTop: '#0a1436', skyMid: '#23376a', horizon: '#bb739c',
+    sunColor: '#a8ecff', skyTop: '#081836', skyMid: '#23376a', horizon: '#e88b7e',
   });
   root.add(water.mesh);
   updatables.push((t) => water.update(t));
   const sky = createThemeSky({
-    top: '#0a1436', mid: '#254580', horizon: '#bb739c', sun: '#9fe8ff', sunDir: [0.4, 0.3, 0.5],
-    clouds: 0.42, cloudColor: '#b8d8ff', stars: 0.85, aurora: 0.19, auroraColor: '#3fe0ff',
+    top: '#081836', mid: '#28538c', horizon: '#e88b7e', sun: '#9fe8ff', sunDir: [0.4, 0.3, 0.5],
+    clouds: 0.22, cloudColor: '#b8d8ff', stars: 0.85, aurora: 0.105, auroraColor: '#3fe0ff',
   });
   reflectCoast(sky.mesh);
   reflectCoast(root.getObjectByName('neon-terrain'));
@@ -71,147 +69,12 @@ export function buildNeon() {
 
   // ---------------- 关键点 ----------------
   const P = {
-    spawn: { x: 19.5, z: 4.5, yaw: 1.305 },
-    starport: { x: 23.0, z: 5.4 },
+    starport: { x: 24, z: 9.1 },
     relay: { x: 0, z: 19.0 },
     tower: { x: 0, z: -19.0 },
-    maglev: { x: 49, z: 7.8 },
-
   };
 
-  // ---------------- 发光步道（磁浮环道内外双环 + 四条射线） ----------------
-  {
-    const panelTexBase = neonPanelTexture('path', { base: '#10202f', line: '#1f4560', glow: '#2ce8ff', glow2: '#ff5ad8', grid: 6 });
-    const mkMat = () => {
-      const t = panelTexBase.clone();
-      t.needsUpdate = true;
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.repeat.set(1, 1);
-      return new THREE.MeshStandardMaterial({ map: t, roughness: 0.5, metalness: 0.27 });
-    };
-    const edgeCyan = new THREE.MeshStandardMaterial({ color: '#123246', roughness: 0.45, metalness: 0.4, emissive: CYAN, emissiveIntensity: 0.34 });
-    const edgePink = new THREE.MeshStandardMaterial({ color: '#3a1436', roughness: 0.45, metalness: 0.4, emissive: MAGENTA, emissiveIntensity: 0.33 });
-    const yAt = (x, z) => Math.max(h(x, z), 0.2);
-    const pg = new THREE.Group();
-    pg.name = 'neon-paths';
-    const ringPts = (radius, n = 48) => {
-      const out = [];
-      for (let i = 0; i <= n; i++) {
-        const a = (i / n) * Math.PI * 2;
-        out.push([Math.cos(a) * radius, Math.sin(a) * radius]);
-      }
-      return out;
-    };
-    const spokes = [
-      [[15.6, 0.2 * 15.6], [36, 7.2]], // 东：星港 → 泄湖
-      [[0, 15.4], [0, 36]],                    // 南：泄湖 → 中继站
-      [[-15.6, 0], [-36, 0]],                  // 西
-      [[0, -15.4], [0, -36]],                  // 北：泄湖 → 反重力塔
-    ];
-    for (const [pts, edge] of [[ringPts(18.9), edgeCyan], [ringPts(24.6), edgePink], [ringPts(36, 96), edgeCyan], ...spokes.map((s) => [s, edgeCyan])]) {
-      const mat = mkMat();
-      // 沿弧长设置贴图重复
-      const rib = buildRibbon(pts.map((p) => [p[0], p[1]]), { halfWidth: 1.05, lift: 0.07, yAt, material: mat, edgeMaterial: edge, edgeWidth: 0.16, edgeHeight: 0.14, uScale: 0.2 });
-      pg.add(rib);
-    }
-    // East station access runs around the apron rather than through the launch pad.
-    pg.add(buildRibbon([[35,8],[39,8],[46,8],[52,8]],{halfWidth:1.25,lift:.08,yAt,material:mkMat(),edgeMaterial:edgePink,edgeWidth:.13,edgeHeight:.12,uScale:.2}));
-    root.add(pg);
-  }
-
-  // ---------------- 中央泄湖全息奇观 + 浮标 ----------------
-  const lagoonBits = {};
-  {
-    const g = new THREE.Group();
-    g.position.set(0, 0, 0);
-    // 巨型悬浮全息核心：线框二十面体 + 三道倾斜光环 + 中央光柱
-    const coreGeo = new THREE.IcosahedronGeometry(4.6, 1);
-    const coreMat = new THREE.MeshBasicMaterial({ color: '#5ff0ff', wireframe: true, transparent: true, opacity: 0.55 });
-    const core = model('Reactor') ?? new THREE.Mesh(coreGeo, coreMat);
-    if (core.userData.prefab) {
-      core.scale.setScalar(1.59);
-      core.rotation.z = .38;
-    }
-    core.position.y = 5.2;
-    g.add(core);
-    const solidCore = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 0), uniqueMat('#bfeaff', { emissive: '#5fe6ff', emissiveIntensity: 1.8, roughness: 0.2, transparent: true, opacity: 0.85 }));
-    solidCore.position.y = 5.2;
-    g.add(solidCore);
-    const rings = [];
-    for (let i = 0; i < 3; i++) {
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(6.2 + i * 1.2, 0.034, 6, 64),
-        new THREE.MeshBasicMaterial({ color: [MAGENTA, CYAN, AMBER][i], transparent: true, opacity: 0.7 })
-      );
-      ring.position.y = 4.4 + i * 0.7;
-      ring.rotation.x = Math.PI / 2 + (i - 1) * 0.4;
-      ring.rotation.y = i * 0.7;
-      g.add(ring);
-      rings.push(ring);
-    }
-    // 光柱（两层透明圆柱）
-    const beamMat = new THREE.MeshBasicMaterial({ color: '#7fefff', transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.8, 16, 12, 1, true), beamMat);
-    beam.position.y = 8.4;
-    g.add(beam);
-    // 湖面浮标（一圈发光球 + 环）
-    const buoys = [];
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      const rr = 9.2 + (i % 2) * 1.2;
-      const buoy = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), new THREE.MeshBasicMaterial({ color: i % 2 ? '#ff6ad8' : '#5ff0ff' }));
-      buoy.position.set(Math.cos(a) * rr, 0.35, Math.sin(a) * rr);
-      buoy.userData.ph = i * 0.8;
-      g.add(buoy);
-      buoys.push(buoy);
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 20), new THREE.MeshBasicMaterial({ color: i % 2 ? '#ff6ad8' : '#5ff0ff', transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(Math.cos(a) * rr, 0.06, Math.sin(a) * rr);
-      g.add(ring);
-    }
-    // 湖面光点（星屑）
-    const pts = [];
-    for (let i = 0; i < 80; i++) {
-      const a = rng() * Math.PI * 2, rr = 2 + rng() * 12;
-      pts.push(Math.cos(a) * rr, 0.3 + rng() * 5, Math.sin(a) * rr);
-    }
-    const ptGeo = new THREE.BufferGeometry();
-    ptGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    const spark = canvasTex('lagoon-spark', 64, 64, ctx => {
-      const glow = ctx.createRadialGradient(32,32,0,32,32,32);
-      glow.addColorStop(0, '#ffffff');
-      glow.addColorStop(.24, '#e6ffffbd');
-      glow.addColorStop(1, '#80ffff00');
-      ctx.fillStyle = glow;
-      ctx.fillRect(0,0,64,64);
-    });
-    const particles = new THREE.Points(ptGeo, new THREE.PointsMaterial({
-      map: spark, color: '#8ff4ff', size: .41, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-    }));
-    g.add(particles);
-    const coreLight = new THREE.PointLight('#31eaff', 30, 12, 2);
-    coreLight.position.copy(core.position);
-    g.add(coreLight);
-    reflectCoast(g);
-    root.add(g);
-    lagoonBits.core = core; lagoonBits.solid = solidCore; lagoonBits.rings = rings; lagoonBits.beam = beam; lagoonBits.buoys = buoys; lagoonBits.particles = particles; lagoonBits.coreMat = coreMat;
-    updatables.push((t) => {
-      core.rotation.y = Math.PI / 2 + .48 * Math.sin(t * .32);
-      core.rotation.z = t * .141;
-      core.rotation.x = Math.sin(t * 0.2) * 0.15;
-      solidCore.rotation.y = -t * 0.4;
-      solidCore.position.y = 5.2 + Math.sin(t * 0.8) * 0.35;
-      coreLight.position.copy(solidCore.position);
-      coreMat.opacity = 0.45 + 0.12 * Math.sin(t * 1.7);
-      rings.forEach((r, i) => { r.rotation.z = t * (0.16 + i * 0.07) * (i % 2 ? -1 : 1); });
-      beamMat.opacity = 0.035 + 0.022 * Math.sin(t * 1.2);
-      for (const b of buoys) {
-        b.position.y = 0.32 + Math.sin(t * 1.4 + b.userData.ph) * 0.12;
-      }
-      particles.rotation.y = t * 0.05;
-    });
-    void lagoonBits;
-  }
+  const city = buildCity(root, experiences, updatables, darkMetal, lightMetal);
 
   // ---------------- 磁浮环道（环形高架，420m 闭合，与模拟对齐） ----------------
   const maglev = { supports: [] };
@@ -403,80 +266,6 @@ export function buildNeon() {
     }
   }
 
-  // ---------------- 城市天际线（外环 + 内环塔楼群 + 霓虹招牌） ----------------
-  const shopFronts = [];
-  {
-    const trimMats = [CYAN, MAGENTA, AMBER].map(color => uniqueMat(color, { emissive: color, emissiveIntensity: 0.42, roughness: 0.37 }));
-    const beaconMats = ['#ff4a7a', CYAN, MAGENTA].map(color => uniqueMat(color, { emissive: color, emissiveIntensity: 1.1 }));
-    trackMats.beacons = beaconMats;
-    const city = new THREE.Group();
-    city.name = 'neon-skyline';
-    const skyline = createSkyline(city, h, rng, trimMats, beaconMats);
-    const colliders = [];
-    const spokeAngles = [0.2, Math.PI / 2, Math.PI, -Math.PI / 2];
-    const angDist = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
-
-    const addTower = (x, z, w, d, hgt, opts) => {
-      skyline.tower(x, z, w, d, hgt, opts);
-      if (w > 1.5) shopFronts.push({ x, z, w, d, yaw: opts.yaw, angle: Math.atan2(z, x) });
-      colliders.push({ t: 'c', x, z, r: Math.max(w, d) * 0.62 + 0.35 });
-    };
-
-    // 外环塔楼：以角向步进均匀分布，避开四条射线走廊与地标
-    const outerAngles = [];
-    for (let a = 0; a < Math.PI * 2; a += 0.115) {
-      const ang = a + rng() * 0.04;
-      let off = false;
-      for (const s of spokeAngles) if (angDist(ang, s) < 0.17) off = true;
-      for (const av of [P.starport, P.relay, P.tower]) {
-        const ax = Math.cos(ang), az = Math.sin(ang);
-        const r = 26.9;
-        if (Math.hypot(ax * r - av.x, az * r - av.z) < (av === P.starport ? 8.4 : 6.2)) off = true;
-      }
-      // 避开 spawn 近处
-      if (Math.hypot(Math.cos(ang) * 26.9 - P.spawn.x, Math.sin(ang) * 26.9 - P.spawn.z) < 5.6) off = true;
-      if (!off) outerAngles.push(ang);
-    }
-    const billboards = [
-      ['霓虹环礁', '#0a1a2e', '#7ff4ff', '◈', CYAN], ['星港', '#2a0a28', '#ffb0e8', '✦', MAGENTA],
-      ['全息港', '#0a2230', '#8ff4ff', '❖', CYAN], ['2060', '#2a1a0a', '#ffe08a', '▣', AMBER],
-      ['磁浮', '#2a0a28', '#ff9ae8', '➤', MAGENTA], ['未来城', '#0a1a2e', '#8ad8ff', '◈', CYAN],
-    ];
-    let bi = 0;
-    outerAngles.forEach((ang) => {
-      // 沿径向可放 1 栋（外环带较窄），偶尔前后错落
-      const r = 26.6 + rng() * 0.9;
-      const x = Math.cos(ang) * r, z = Math.sin(ang) * r;
-      const hgt = 4.6 + rng() * 9.5;
-      const w = 1.9 + rng() * 1.1, d = 1.7 + rng() * 0.9;
-      const useBB = rng() > 0.55 && bi < billboards.length;
-      const bb = useBB ? billboards[bi++] : null;
-      addTower(x, z, w, d, hgt, {
-        yaw: -ang + Math.PI / 2 + (rng() - 0.5) * 0.2,
-        billboard: bb ? bb[0] : null, bbBg: bb ? bb[1] : null, bbFg: bb ? bb[2] : null, bbIcon: bb ? bb[3] : null, bbBorder: bb ? bb[4] : null,
-      });
-    });
-    // 内环小型塔楼/信息亭：在 r 16.3..17.4 的狭长带上，少量点缀
-    for (let a = 0.14; a < Math.PI * 2; a += 0.42) {
-      const ang = a + rng() * 0.08;
-      let off = false;
-      for (const s of spokeAngles) if (angDist(ang, s) < 0.24) off = true;
-      for (const av of [P.starport, P.relay, P.tower]) {
-        const ax = Math.cos(ang) * 16.7, az = Math.sin(ang) * 16.7;
-        if (Math.hypot(ax - av.x, az - av.z) < 6.6) off = true;
-      }
-      if (Math.hypot(Math.cos(ang) * 16.7 - P.spawn.x, Math.sin(ang) * 16.7 - P.spawn.z) < 4.5) off = true;
-      if (off) continue;
-      const x = Math.cos(ang) * 16.7, z = Math.sin(ang) * 16.7;
-      addTower(x, z, 1.35, 1.25, 2.2 + rng() * 2.6, { yaw: -ang + Math.PI / 2, trim: rng() > 0.5 ? 1 : 0 });
-    }
-    skyline.finish();
-    reflectCoast(city);
-    root.add(city);
-    // 保存塔楼碰撞体（并入返回 colliders）
-    maglev.towerColliders = colliders;
-  }
-
   let starportDeck;
   // ---------------- 星港大厅与全息导览 ----------------
   {
@@ -639,7 +428,7 @@ export function buildNeon() {
     disc.position.set(-4.38, 0.41, 0.15);
     g.add(disc);
     bakeStatic(g, { except: [disc] });
-    experiences.neon_starport = starportGuide(g, disc, P, updatables);
+    experiences.neon_starport = starportGuide(g, disc, updatables);
     root.add(g);
     // 导览机器人（在环廊上缓慢巡游）
     const bots = [];
@@ -949,189 +738,7 @@ export function buildNeon() {
     });
   }
 
-  // ---------------- 磁浮站台（南侧环道旁）与街头设施 ----------------
   {
-    // 两座磁浮乘车站台（环形轨外侧，南与西各一）
-    for (const [ang, label] of [[Math.PI * 0.5, '南环站'], [Math.PI, '西环站']]) {
-      const rr = 23.6;
-      const cx = Math.cos(ang) * rr, cz = Math.sin(ang) * rr;
-      const cy = h(cx, cz);
-      const g = new THREE.Group();
-      g.position.set(cx, cy, cz);
-      g.rotation.y = -ang + Math.PI / 2;
-      const floorTex = neonPanelTexture(`plat${label}`, { base: '#122436', line: '#234a68', glow: '#5ff0ff', glow2: '#ff6ad8', grid: 6 });
-      const platMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.42, metalness: 0.45 });
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.2, 6.4), platMat);
-      deck.position.y = 0.42;
-      deck.castShadow = true; deck.receiveShadow = true;
-      g.add(deck);
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 5.8), new THREE.MeshStandardMaterial({ color: '#c9dbe8', roughness: 0.3, metalness: 0.6 }));
-      canopy.position.set(0, 3.0, 0);
-      canopy.castShadow = true;
-      g.add(canopy);
-      for (const sz of [-2.5, 0, 2.5]) {
-        for (const sx of [-0.85, 0.85]) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.6, 8), M('#1b2a3e', { roughness: 0.42, metalness: 0.65 }));
-          post.position.set(sx, 1.7, sz);
-          g.add(post);
-        }
-        const lightBar = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.06, 0.12), uniqueMat('#ffffff', { emissive: CYAN, emissiveIntensity: 1.6, roughness: 0.3 }));
-        lightBar.position.set(0, 2.9, sz);
-        g.add(lightBar);
-      }
-      // 屏蔽门
-      const gateMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.7, 5.9), glass);
-      gateMesh.position.set(0.98, 1.45, 0);
-      g.add(gateMesh);
-      for (let j = 0; j <= 6; j++) {
-        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.81, 0.051), lightMetal);
-        mullion.position.set(0.98, 1.41, (j - 3) * 0.98);
-        g.add(mullion);
-      }
-      for (const y of [0.56, 2.31]) {
-        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 5.97), darkMetal);
-        beam.position.set(0.98, y, 0);
-        g.add(beam);
-      }
-      const labelTex = makeLabelTexture(label, { bg: '#0a1a2e', fg: '#7ff4ff', w: 384, h: 110, icon: '🚉', border: MAGENTA });
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.5), new THREE.MeshStandardMaterial({ map: labelTex, emissiveMap: labelTex, roughness: 0.4, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.4 }));
-      sign.position.set(1.06, 2.4, 0);
-      sign.rotation.y = Math.PI / 2;
-      g.add(sign);
-      bakeStatic(g);
-      root.add(g);
-    }
-
-    // 路边霓虹灯柱（沿内外环步道分布）+ 花坛 + 数据屏
-    const lampPoleMat = darkMetal;
-    const lampCyan = uniqueMat('#e0fbff', { emissive: CYAN, emissiveIntensity: 1.7, roughness: 0.3 });
-    const lampPink = uniqueMat('#ffe6ff', { emissive: MAGENTA, emissiveIntensity: 1.6, roughness: 0.3 });
-    const lampGeo = new THREE.CylinderGeometry(0.07, 0.1, 3.4, 7);
-    const headGeo = new THREE.SphereGeometry(0.16, 8, 6);
-    const dummy = new THREE.Object3D();
-    const heads = [[], []];
-    const poles = [];
-    const spokeAngles = [0.2, Math.PI / 2, Math.PI, -Math.PI / 2];
-    const angDist = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
-    const addLamp = (x, z, colIdx) => {
-      if (maglev.towerColliders.some(p => Math.hypot(p.x - x, p.z - z) < p.r - 0.13)) return;
-      const gy = h(x, z);
-      const pole = new THREE.Mesh(lampGeo, lampPoleMat);
-      pole.position.set(x, gy + 1.7, z);
-      pole.castShadow = true;
-      poles.push(pole);
-      heads[colIdx].push({ x, y: gy + 3.5, z });
-    };
-    // 内环步道（r=18.9）两侧交错
-    for (let i = 0; i < 36; i++) {
-      const a = (i / 36) * Math.PI * 2;
-      let near = false;
-      for (const s of spokeAngles) if (angDist(a, s) < 0.1) near = true;
-      for (const av of [P.starport, P.relay, P.tower]) {
-        if (Math.hypot(Math.cos(a) * 18.9 - av.x, Math.sin(a) * 18.9 - av.z) < 5.4) near = true;
-      }
-      if (near) continue;
-      const r = i % 2 ? 17.62 : 20.12;
-      addLamp(Math.cos(a) * r, Math.sin(a) * r, i % 2);
-    }
-    // 外环步道（r=24.6）外侧
-    for (let i = 0; i < 40; i++) {
-      const a = (i / 40) * Math.PI * 2 + 0.02;
-      let near = false;
-      for (const s of spokeAngles) if (angDist(a, s) < 0.09) near = true;
-      for (const av of [P.starport, P.relay, P.tower]) {
-        if (Math.hypot(Math.cos(a) * 25.7 - av.x, Math.sin(a) * 25.7 - av.z) < 6.0) near = true;
-      }
-      if (Math.hypot(Math.cos(a) * 25.7 - P.spawn.x, Math.sin(a) * 25.7 - P.spawn.z) < 4.5) near = true;
-      if (near) continue;
-      addLamp(Math.cos(a) * 25.72, Math.sin(a) * 25.72, i % 2);
-    }
-    const poleIM = new THREE.InstancedMesh(lampGeo, lampPoleMat, poles.length);
-    poles.forEach((p, i) => {
-      dummy.position.copy(p.position);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      poleIM.setMatrixAt(i, dummy.matrix);
-    });
-    poleIM.castShadow = true;
-    poleIM.frustumCulled = false;
-    root.add(poleIM);
-    heads.forEach((list, idx) => {
-      if (!list.length) return;
-      const im = new THREE.InstancedMesh(headGeo, idx ? lampPink : lampCyan, list.length);
-      list.forEach((p, i) => {
-        dummy.position.set(p.x, p.y, p.z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.setScalar(1);
-        dummy.updateMatrix();
-        im.setMatrixAt(i, dummy.matrix);
-      });
-      im.frustumCulled = false;
-      root.add(im);
-    });
-
-    // 内环金属花池；植株本身不发光。
-    const planters = new THREE.Group();
-    const foliage = ['#57877a', '#759da2', '#526980', '#889977'].map(color => M(color, { roughness: 0.74 }));
-    const leafGeo = new THREE.SphereGeometry(1, 5, 4);
-    const plantSpots = [];
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2 + 0.16;
-      let ok = true;
-      for (const s of spokeAngles) if (angDist(a, s) < 0.16) ok = false;
-      for (const av of [P.starport, P.relay, P.tower]) {
-        const x = Math.cos(a) * 16.6, z = Math.sin(a) * 16.6;
-        if (Math.hypot(x - av.x, z - av.z) < 6.4) ok = false;
-      }
-      if (!ok) continue;
-      const x = Math.cos(a) * 16.55, z = Math.sin(a) * 16.55;
-      if (harborProjects.some(p => Math.hypot(p.x - x, p.z - z) < 2.2)) continue;
-      if (!maglev.towerColliders.some(p => Math.hypot(p.x - x, p.z - z) < p.r + 0.48)) plantSpots.push({ x, z });
-    }
-    for (const { x, z } of plantSpots) {
-      const gy = h(x, z);
-      const box = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.54, 0.56, 16), darkMetal);
-      box.position.set(x, gy + 0.14, z);
-      planters.add(box);
-      const lip = new THREE.Mesh(new THREE.TorusGeometry(0.61, 0.039, 5, 16), lightMetal);
-      lip.rotation.x = Math.PI / 2; lip.position.set(x, gy + 0.42, z);
-      planters.add(lip);
-      for (let k = 0; k < 12; k++) {
-        const a = k * 2.4 + x;
-        const leaf = new THREE.Mesh(leafGeo, foliage[k % foliage.length]);
-        leaf.scale.set(0.09, 0.36 + (k % 4) * 0.075, 0.044);
-        leaf.position.set(x + Math.cos(a) * 0.23, gy + 0.65, z + Math.sin(a) * 0.23);
-        leaf.rotation.set(0, -a, -0.27 - (k % 3) * 0.21, 'YXZ');
-        planters.add(leaf);
-      }
-    }
-    bakeStatic(planters);
-    root.add(planters);
-
-    // 街牌安装在最近的临街立面上，不与底层店面、路灯争用地面。
-    const boardDefs = [
-      [0.62, '欢迎莅临霓虹环礁', 'WELCOME TO NEON ATOLL', CYAN, '#071626'],
-      [2.1, '全息导览已上线', 'GUIDE BOT · ONLINE', MAGENTA, '#1c0718'],
-      [3.6, '磁浮环道 420m', 'MAGLEV LOOP CHALLENGE', AMBER, '#071626'],
-      [5.0, '反重力体验', 'ZERO-G OBSERVATORY', CYAN, '#071626'],
-    ];
-    for (const [ang, txt, sub, col, bg] of boardDefs) {
-      const { x, z, yaw, w, d } = shopFronts.reduce((a, b) => angDist(a.angle, ang) < angDist(b.angle, ang) ? a : b);
-      const g = new THREE.Group();
-      g.position.set(x, h(x, z) + 1.76, z);
-      g.rotation.y = yaw + Math.PI;
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.7, 0.12), darkMetal);
-      frame.position.z = d / 2 + 0.07;
-      frame.castShadow = true;
-      g.add(frame);
-      const tex = makeLabelTexture(txt, { bg, fg: col, sub, w: 768, h: 192, border: col });
-      const face = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.94 - 0.1, 0.6), uniqueMat('#ffffff', { map: tex, roughness: 0.4, emissive: '#ffffff', emissiveIntensity: 0.5, emissiveMap: tex }));
-      face.position.z = d / 2 + 0.135;
-      g.add(face);
-      root.add(g);
-    }
-
     // 悬浮飞行器（沿环道上方巡航的小型飞行车）
     const craft = [];
     const craftBody = new THREE.MeshStandardMaterial({ color: '#d6e6f4', roughness: 0.3, metalness: 0.6 });
@@ -1174,70 +781,27 @@ export function buildNeon() {
     });
   }
 
-  // ---------------- 光束 / 城市烟火 ------------
-  {
-    // 一道横跨泄湖的空中光桥（从星港到中继站的高空激光线）
-    const c = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(P.starport.x, 9.4, P.starport.z),
-      new THREE.Vector3(10.5, 14.5, 11.5),
-      new THREE.Vector3(0, 15.0, 19.0),
-    ]);
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(c, 30, 0.06, 5, false), new THREE.MeshBasicMaterial({ color: '#7ff4ff', transparent: true, opacity: 0.5 }));
-    root.add(tube);
-    const tube2 = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(P.tower.x, 16.2, P.tower.z),
-      new THREE.Vector3(-11.5, 16.8, -10.5),
-      new THREE.Vector3(-21.5, 10.2, 0.6),
-    ]);
-    root.add(new THREE.Mesh(new THREE.TubeGeometry(tube2, 30, 0.06, 5, false), new THREE.MeshBasicMaterial({ color: '#ff6ad8', transparent: true, opacity: 0.45 })));
-  }
-
   // 动画：轨道灯带/加速带/信号灯呼吸
   updatables.push((t) => {
     if (trackMats.glowL) trackMats.glowL.emissiveIntensity = 1.5 + 0.4 * Math.sin(t * 2.0);
     if (trackMats.glowR) trackMats.glowR.emissiveIntensity = 1.4 + 0.4 * Math.sin(t * 1.7 + 1);
     if (trackMats.pad) trackMats.pad.emissiveIntensity = 1.4 + 0.5 * Math.sin(t * 3.0);
-    if (trackMats.beacons) {
-      trackMats.beacons.forEach((m, i) => { m.emissiveIntensity = 1.03 + 0.5 * Math.sin(t * 2.2 + i * 1.1); });
-    }
   });
 
   const harbor = buildHarbor(root, harborProjects, experiences, updatables, darkMetal, lightMetal);
-  const space = META.zones.find(zone => zone.id === 'aerospace');
   const outer = buildSpaceport(root, experiences, updatables, darkMetal, lightMetal);
-  const projects = [
-    ...space.projects.map(p => ({ ...p, bg: '#102c4a', fg: '#ffffff', ring: CYAN, signAt: { x: p.x, z: 1.6 } })),
-    {
-      key: 'neon_starport', name: '全息导览', icon: '🛸', type: 'experience', reward: 20,
-      desc: '唤醒星港 AI，查看环礁实时数据',
-      x: 19.8, z: 8.3, radius: 2.8, bg: '#0a5a78', fg: '#dffaff', ring: '#7ff4ff',
-    },
-    {
-      key: 'neon_holo', name: '光影共振', icon: '🌐', type: 'experience', reward: 25,
-      desc: '站在中继站中央，让光环随你律动',
-      x: 0, z: 24.7, radius: 2.8, bg: '#7a2a8a', fg: '#ffe6fb', ring: '#ff8ae8',
-    },
-    {
-      key: 'neon_tower', name: '零重力舱', icon: '🛰', type: 'experience', reward: 25,
-      desc: '进入反重力舱，漂浮着俯瞰未来城',
-      x: 0, z: -14.1, radius: 2.8, bg: '#1a4a8a', fg: '#e0f4ff', ring: '#7ff4ff',
-    },
-    {
-      key: 'maglev', name: '磁浮环道', icon: '🏎', type: 'sport', cost: 80,
-      desc: '420 m 磁浮竞速：A/D 走线，W/Shift 推进，S 制动散热',
-      ...P.maglev, radius: 3.0, bg: '#b020a0', fg: '#fff0fb', ring: '#ff8ae8',
-    },
-    ...harborProjects.map(p => ({
-      ...p, signAt: harbor.signAt[p.key], bg: '#123b53', fg: '#ebfbff', ring: p.key === 'neon_crane' ? AMBER : CYAN,
-    })),
-  ];
+  const projects = META.zones.flatMap(zone => zone.projects.map(p => {
+    const district = city.entrances.find(entry => entry.key === p.key);
+    const signAt = district?.signAt ?? p.signAt ?? harbor.signAt[p.key] ??
+      (zone.id === 'aerospace' ? {x:p.x,z:1.6} : undefined);
+    return {...p, signAt, bg:'#102c4a', fg:'#ffffff', ring:p.color ??
+      (p.key === 'maglev' || p.key === 'neon_holo' ? MAGENTA : p.key === 'neon_crane' ? AMBER : CYAN)};
+  }));
 
   return {
-    id: 'neon',
-    root,
-    updatables,
-    spawn: { x: P.spawn.x, z: P.spawn.z, yaw: P.spawn.yaw, pitch: 0.02 },
-    projects, experiences, walkDecks: [starportDeck, ...harbor.walkDecks],
+    id: 'neon', root, updatables, spawn: SPAWN,
+    projects, experiences, markerHeight: city.markerHeight, syncProgress: city.syncProgress, firstClear: city.firstClear,
+    walkDecks: [city.deck, city.promenade, starportDeck, ...harbor.walkDecks],
     obstacles: [
       [P.relay.x, P.relay.z, 5.2], [P.tower.x, P.tower.z, 4.6],
     ],
@@ -1252,17 +816,13 @@ export function buildNeon() {
       // 反重力塔基座
       { t: 'c', x: P.tower.x, z: P.tower.z, r: 4.25 },
       ...maglev.supports,
-      // 乘车站台
-      { t: 'r', x: Math.cos(Math.PI * 0.5) * 23.6, z: Math.sin(Math.PI * 0.5) * 23.6, hx: 1.0, hz: 3.3, rot: 0 },
-      { t: 'r', x: Math.cos(Math.PI) * 23.6, z: Math.sin(Math.PI) * 23.6, hx: 1.0, hz: 3.3, rot: Math.PI / 2 },
-      // 城市塔楼
-      ...(maglev.towerColliders || []),
+      ...city.colliders,
       ...harbor.colliders, ...outer,
     ],
     env: {
-      sunColor: '#a8e8ff', sunIntensity: 2.65, sunDir: [0.62, 0.28, -0.15], bloom: .23, aerosol: .0048,
-      hemiSky: '#8ad8f0', hemiGround: '#1a2a48', hemiIntensity: .36,
-      fogColor: '#575995', fogDensity: .0049, exposure: .82,
+      sunColor: '#ffd1ac', sunIntensity: 3.2, sunDir: [0.52, 0.55, -0.35], bloom: .16, aerosol: .00115,
+      hemiSky: '#b8ddff', hemiGround: '#6273a8', hemiIntensity: .74,
+      fogColor: '#575995', fogDensity: .00195, exposure: .94,
     },
     sport: { kind: 'maglev', maglev },
     snapshots: () => ({}),

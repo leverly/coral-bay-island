@@ -1,10 +1,16 @@
-"""Run against a local Vite preview: python3 scripts/island-check.py URL /tmp/island-shots [--logic] [island ...]."""
+"""Run against a local Vite preview: python3 scripts/island-check.py URL /tmp/island-shots [--logic [--views]] [island ...]."""
 from pathlib import Path
+import base64
 import json
 import sys
 from playwright.sync_api import sync_playwright
 
 url, dest, *islands = sys.argv[1:]
+views = '--views' in islands
+if views:
+    islands.remove('--views')
+    if '--logic' not in islands:
+        islands.append('--logic')
 logic = '--logic' in islands
 if logic:
     islands.remove('--logic')
@@ -79,7 +85,7 @@ setup = """trips => {
       if(p.getMode()!=='walk' || G.points!==prev || G.world.projects[name]) throw Error('cancel failed '+name);
       press('KeyE'); advance(28);
       if (['emerald_rafting','emerald_rappel','emerald_paraglide','cloudveil_tea','cloudveil_skiff',
-           'dream_whale','dream_balloon'].includes(name)) {
+           'dream_whale','dream_balloon','neon_arena','neon_taxi'].includes(name)) {
         press('KeyE');
         for (let i = 0; i < 40 && p.getMode() === 'experience'; i++) advance(30);
         if (p.getMode() !== 'walk' || G.points !== prev || G.world.projects[name])
@@ -194,6 +200,17 @@ def check_direct_trip(page, source):
     print('Direct trip', source, neighbor, source, flush=True)
 
 
+# 在同一个模拟帧拍下操作场景。软件 WebGL 不必绘制每个中间帧。
+def capture(page, name):
+    data = page.evaluate("""() => {
+        const p=__park;
+        p.renderer.shadowMap.needsUpdate=true;
+        window.drawCheck(0,0,p.atmosphere);
+        if(p.renderer.getContext().getError()) throw Error('WebGL error');
+        return p.renderer.domElement.toDataURL('image/jpeg',.93).split(',')[1];
+    }""")
+    (out / (name+'.jpg')).write_bytes(base64.b64decode(data))
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(args=['--enable-webgl', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
     for island in islands or ['emerald', 'cloudveil', 'dream', 'neon', 'coral']:
@@ -204,7 +221,7 @@ with sync_playwright() as pw:
             page.goto(url)
             page.wait_for_function('window.__PARK_READY__', timeout=60000)
             if logic:
-                page.evaluate('() => { __park.post.render = () => {}; __park.adaptive.enabled = false; }')
+                page.evaluate('() => { window.drawCheck=__park.post.render; __park.post.render = () => {}; __park.adaptive.enabled = false; }')
             page.click(f'[data-isle={island}]')
             page.wait_for_function("__park.getMode()==='opening'", timeout=60000)
             page.keyboard.press('Enter')
@@ -243,6 +260,11 @@ with sync_playwright() as pw:
             for name in info['keys']:
                 try:
                     if logic:
+                        if views and name in ['neon_orbit','neon_garden','neon_print','neon_arena','neon_taxi']:
+                            page.evaluate('name=>check.enter(name)', name)
+                            capture(page,name)
+                            print(name,page.evaluate(finish,name),flush=True)
+                            continue
                         # No unscripted animation ticks between timed inputs.
                         replay = 'name => [check.enter(name), (' + finish + ')(name)]'
                         print(name, *page.evaluate(replay, name), flush=True)
@@ -255,6 +277,30 @@ with sync_playwright() as pw:
                     errors.append(str(e))
                     print(name, str(e)[:500], flush=True)
                     page.keyboard.press('r')
+            if island == 'neon' and logic:
+                assert page.evaluate("__park.scene.getObjectByName('neon-manta').visible"), 'missing night show'
+                if views:
+                    page.evaluate('''() => {
+                      const {p,origin}=check;
+                      const ray=p.scene.getObjectByName('neon-manta');
+                      const view=p.worldManager.getIsland('neon').data.firstClear('neon_orbit').finale();
+                      const eye=new p.THREE.Vector3(),target=eye.clone();
+                      view.update({eye,target,t:2,aspect:p.camera.aspect});
+                      p.camera.position.copy(eye.add(origin));
+                      p.camera.lookAt(target.add(origin));
+                    }''')
+                    capture(page,'neon-manta')
+                    for camera, eye, look in [
+                        ('promenade',[6.88,8.48,49.89],[0,8.1,55]),
+                        ('street',[-12,3.05,12],[-21,3.67,21]),
+                        ('platform',[0,8.66,53.4],[15,8.65,64]),
+                    ]:
+                        page.evaluate('''([eye,look]) => {
+                          const {p,origin}=check;
+                          p.camera.position.copy(origin).add(new p.THREE.Vector3(...eye));
+                          p.camera.lookAt(origin.clone().add(new p.THREE.Vector3(...look)));
+                        }''', [eye,look])
+                        capture(page,'neon-'+camera)
             page.keyboard.press('m')
             page.wait_for_selector('.starmap.is-open')
             assert '引潮航路 1/5' in page.locator('.starmap__voyage').inner_text(), 'voyage mark '+island

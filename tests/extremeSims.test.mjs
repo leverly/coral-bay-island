@@ -39,7 +39,7 @@ import { RAIN_FOREST_SPECIES } from '../src/islands/emerald/rainforestLife.js';
   }
   const totalProjects = ISLANDS.reduce((sum, isl) => sum + islandProgress(isl.id, G0).total, 0);
   assert.equal(totalProjects, Object.keys(PROJECT_BY_KEY).length + 6);
-  assert.equal(islandProgress('neon', G0).total, 8);
+  assert.equal(islandProgress('neon', G0).total, 13);
   assert.equal(islandProgress('coral', G0).total, 6);
 }
 

@@ -17,7 +17,7 @@ const TIME_DEFS = {
     skyTop: '#1673d9', skyMid: '#4fb4f2', horizon: '#c4ebff', horizonWarm: '#ffe3bd',
     sunGlow: '#fff0c2',
     deep: '#043050', shallow: '#047c8c', lagoon: '#30bcab', skyTint: '#bfe9ff',
-    fog: '#83b8d5', fogDensity: .0027,
+    fog: '#83b8d5', fogDensity: .00185,
     exposure: 0.89,
     grade: { wb: [1.03, 1.0, 0.95], sat: 0.94, contrast: 0.10, lift: 0.006, vig: 0.08, bloom: 0.11, bloomThreshold: 0.98, veil: 0.05, streak: 0.015, halation: 0.04, mist: [0.30, 0.34, 0.38], mistK: 0.0 },
   },
@@ -28,7 +28,7 @@ const TIME_DEFS = {
     skyTop: '#416fa0', skyMid: '#acd0df', horizon: '#f5ce9e', horizonWarm: '#ffe0ae',
     sunGlow: '#ffd08a',
     deep: '#0b4a80', shallow: '#1a9db0', lagoon: '#63bda8', skyTint: '#ffc9a2',
-    fog: '#eeb48c', fogDensity: 0.0034,
+    fog: '#eeb48c', fogDensity: .00215,
     exposure: 0.94,
     grade: { wb: [1.04, 1.0, 0.95], sat: 0.96, contrast: 0.14, lift: 0.010, vig: 0.095, bloom: 0.12, bloomThreshold: 0.97, veil: 0.11, streak: 0.025, halation: 0.10, mist: [0.62, 0.42, 0.28], mistK: 0.12 },
   },
@@ -39,7 +39,7 @@ const TIME_DEFS = {
     skyTop: '#1d255a', skyMid: '#7c4c86', horizon: '#ff8a5c', horizonWarm: '#ffc07a',
     sunGlow: '#ffb078',
     deep: '#16386a', shallow: '#2f6f9a', lagoon: '#5fa8bf', skyTint: '#e0a3a2',
-    fog: '#d98774', fogDensity: 0.0040,
+    fog: '#d98774', fogDensity: .0024,
     exposure: 0.90,
     grade: { wb: [1.04, 0.98, 0.98], sat: 0.94, contrast: 0.16, lift: 0.014, vig: 0.14, bloom: 0.21, bloomThreshold: 0.92, veil: 0.08, streak: 0.026, halation: 0.12, mist: [0.44, 0.34, 0.46], mistK: 0.18 },
   },
@@ -336,13 +336,12 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     if (themeSky) themeSky.uSunDir.value.copy(cur.sunDir);
     if (themeWater) {
       themeWater.uSunDir.value.copy(cur.sunDir);
-      themeWater.uFogDensity.value = cur.fogDensity;
       cur.shallow.copy(themeWater.uShallow.value);
       cur.lagoon.copy(themeWater.uLagoon.value);
     }
     cur.grade.mist.set(cur.fog.r, cur.fog.g, cur.fog.b);
     cur.grade.bloom = e.bloom ?? .18;
-    cur.grade.bloomThreshold = .78;
+    cur.grade.bloomThreshold = .94;
     cur.grade.vig = .145;
     cur.grade.contrast = .18;
     cur.grade.wb.set(1.015, 1, 1.01);
@@ -361,7 +360,7 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     cur.night = Math.max(0, Math.min(1, Math.max(k - 1, nightBlend)));
 
     // 先合成唯一的有效参数，再让灯光、反射与后处理读取同一份结果。
-    cur.aerosol = envOverride?.aerosol ?? .0036;
+    cur.aerosol = envOverride?.aerosol ?? .0012;
     cur.scaleHeight = envOverride?.scaleHeight ?? 14;
     if (envOverride) applyTheme(envOverride);
     if (nightBlend > 0.0001) {
@@ -414,14 +413,18 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     wu.uSunDir.value.copy(cur.sunDir);
     wu.uSunColor.value.copy(cur.sunGlow);
     wu.uFogColor.value.copy(cur.fog);
-    if (wu.uFogDensity) wu.uFogDensity.value = cur.fogDensity;
     wu.uSkyTint.value.copy(cur.skyTint);
     if (wu.uSkyTop) wu.uSkyTop.value.copy(cur.skyTop);
     if (wu.uSkyMid) wu.uSkyMid.value.copy(cur.skyMid);
     if (wu.uHorizon) wu.uHorizon.value.copy(cur.horizon);
     if (wu.uSunIntensity) wu.uSunIntensity.value = cur.sunIntensity;
 
-    // 场景雾
+    // 先合成时段与岛屿参数，再统一限制空气消光。海面、场景和体积光读同一帧的值。
+    // 60 m 内两层叠加的最大消光 < 20%，逆光散射另在 SunScatterPass 限制。
+    cur.fogDensity = THREE.MathUtils.clamp(cur.fogDensity, 0, .0028);
+    cur.aerosol = THREE.MathUtils.clamp(cur.aerosol, 0, .0032);
+    if (wu.uFogDensity) wu.uFogDensity.value = cur.fogDensity;
+    if (themeWater) themeWater.uFogDensity.value = cur.fogDensity;
     scene.fog.color.copy(cur.fog);
     scene.fog.density = cur.fogDensity;
 

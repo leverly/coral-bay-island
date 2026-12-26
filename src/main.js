@@ -48,6 +48,7 @@ import { SPAWN as dreamSpawn } from './islands/dream/terrain.js';
 import { SPAWN as cloudveilSpawn } from './islands/cloudveil/terrain.js';
 import { buildCloudveil } from './islands/cloudveil/builder.js';
 import { buildDream } from './islands/dream/builder.js';
+import { SPAWN as neonSpawn } from './islands/neon/terrain.js';
 import { buildNeon } from './islands/neon/builder.js';
 
 /* ================================================================== */
@@ -516,7 +517,7 @@ const ISLAND_SPAWNS = {
   emerald: emeraldSpawn,
   cloudveil: cloudveilSpawn,
   dream: dreamSpawn,
-  neon: { x: 18.4, z: 6.0, yaw: 1.256 },
+  neon: neonSpawn,
 };
 let cameraBlend = null;
 let experience = null;
@@ -943,7 +944,8 @@ function endExperience(completed) {
   experience.stop();
   experience = null;
   settingsUI.showToast('', 0);
-  const reward = passed ? awardExperience(G, project) : 0;
+  // 首通演出不重复结算。奖励在演出之前落盘，跳过演出不影响进度。
+  const reward = passed && project ? awardExperience(G, project) : 0;
   if (reward) {
     gameState.save();
     pointsHud.set(G.points, G.ticket);
@@ -951,6 +953,17 @@ function endExperience(completed) {
     sfx.reward();
     starMap.refresh();
     refreshExperienceSigns(currentIsland);
+    const event = worldManager.getIsland(currentIsland)?.data?.firstClear?.(project.key);
+    if (event) {
+      const summary = result ? result.message + ' · ' : '';
+      settingsUI.showToast(summary + event.label + ' · 首通 +' + reward + ' 点', 4800);
+      if (event.finale && !reducedMotion.matches) {
+        experience = createExperience(currentIsland, null, event.finale, sfx.experience);
+        beginBlend(.65);
+        return;
+      }
+      return returnToIsland();
+    }
   }
   returnToIsland();
   if (completed && result) {
@@ -960,6 +973,7 @@ function endExperience(completed) {
 }
 
 function refreshExperienceSigns(id) {
+  worldManager.getIsland(id)?.data?.syncProgress?.(G.world.projects);
   for (const marker of worldManager.getIsland(id)?.markers || []) {
     const p = marker.project;
     if (p?.type === 'sport') {
@@ -1842,7 +1856,7 @@ function frame(dt) {
     applyShake(dt, 0.04, 0);
     ambient.update(dt, elapsed, { mode, speed: 0.2 });
   } else {
-    ambient.update(dt, elapsed, { mode, rushing, gliding: experience?.project.key === 'emerald_paraglide' });
+    ambient.update(dt, elapsed, { mode, rushing, gliding: experience?.project?.key === 'emerald_paraglide' });
   }
 
   post.render(dt, elapsed, atmosphere, reducedMotion.matches ? 0 : speedBlur);

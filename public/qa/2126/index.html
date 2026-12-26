@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海岛世界 · 五岛清晰度对照</title>
+<style>
+:root{color-scheme:dark;--paper:#f4f3ed;--muted:#9db0b4;--ink:#091419;--sea:#8de3ce;--line:#2c4046}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--paper);font:15px/1.65 system-ui,"PingFang SC",sans-serif}
+main{width:min(1160px,94%);margin:auto;padding:24px 0}
+header,footer,.row,.toolbar,.controls,nav{display:flex;align-items:center;gap:8px}
+header,footer,.row,.toolbar{justify-content:space-between;flex-wrap:wrap}
+small,footer,p{color:var(--muted);font-size:14px;margin:0}
+h1{font-size:clamp(22px,3vw,30px);margin:0;letter-spacing:.04em;line-height:1.4}
+header strong, a, .index{color:var(--sea)}
+header strong {font-size:12px;letter-spacing:.19em;font-weight:600}
+a{ text-decoration-thickness:1px;text-underline-offset:4px}
+nav{margin:18px 0 12px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+button{font:inherit;cursor:pointer;border:1px solid transparent;border-radius:6px;background:none;color:var(--muted);padding:6px 12px;white-space:nowrap}
+button:focus-visible,a:focus-visible,#stage:has(input:focus-visible){outline:3px solid #fbc475;outline-offset:3px}
+button:hover{color:white;background:#192e35}
+button[aria-pressed=true]{background:#203a3e;color:var(--sea)}
+nav button{position:relative;height:clamp(64px,8vw,91px);overflow:hidden;isolation:isolate;display:flex;align-items:end;gap:8px;padding:9px 12px;color:#ecf2ef;line-height:1.25;border:1px solid var(--line);font-weight:600}
+nav button img,nav button:before{position:absolute;inset:0;height:100%;width:100%;object-fit:cover;z-index:-2}
+nav button:before{content:"";z-index:-1;background:linear-gradient(0deg,#031117f7,transparent 96%)}
+nav button[aria-pressed=true]{border-color:var(--sea);box-shadow:inset 0 0 0 1px var(--sea)}
+.index{font:12px/1.5 ui-monospace,monospace}
+.toolbar{margin:0 0 11px}
+.controls{gap:2px;flex-wrap:wrap}
+#mode{border:1px solid var(--line);border-radius:8px;padding:2px;font-size:13px}
+#mode button[aria-pressed=true]{background:#c6e9df;color:#0c2a2d}
+#stage{width:100%;position:relative;isolation:isolate;margin:auto;max-width:min(100%,max(900px,111vh));aspect-ratio:16/9;overflow:hidden;border-radius:9px;background:#101f26;--cut:50%}
+#stage.phone{max-width:min(390px,33vh);aspect-ratio:390/844}
+#stage img,#stage input{position:absolute;inset:0;width:100%;height:100%;display:block;margin:0}
+#stage img{pointer-events:none;user-select:none}
+#stage input{opacity:0;cursor:ew-resize;touch-action:pan-y}
+#stage [hidden], [hidden]{display:none!important}
+#base{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#pin{position:absolute;top:0;height:100%;width:2px;background:#fff;box-shadow:0 0 5px #061218aa;left:var(--cut);transform:translateX(-50%);pointer-events:none}
+#pin:before{content:"‹  ›";white-space:pre;display:grid;place-items:center;position:absolute;left:1px;top:50%;width:40px;height:40px;background:white;color:#10272d;border-radius:100%;transform:translate(-50%,-50%);font:bold 24px/1 system-ui;box-shadow:0 3px 16px #00101655}
+.tag{position:absolute;top:14px;left:14px;padding:3px 11px;background:#091419df;font-size:13px;border-radius:4px}
+#right{left:auto;right:14px}
+.row{padding:15px 0;align-items:baseline}
+h2{margin:0 0 2px;font-size:18px;letter-spacing:.02em}
+#inspect{display:flex;gap:14px;font-size:14px;flex-wrap:wrap}
+details{border-block:1px solid var(--line);padding:13px 0}
+summary{cursor:pointer;color:#cff2e8}
+details p{margin-top:10px}
+footer{padding:14px 0;gap:14px}
+footer div{display:flex;gap:18px;flex-wrap:wrap}
+@media(max-width:760px){
+main{padding:12px 0;width:95%}header small{font-size:12px}
+nav{gap:4px;margin-top:10px}nav button{padding:6px 1px;font-size:12px;justify-content:center}
+.index{display:none}.controls{gap:0}button{padding:7px 9px;font-size:13px}
+.toolbar{gap:6px}#mode{margin:auto}
+#stage.phone{max-width:min(100%,36vh)}
+.tag{top:6px;left:6px;font-size:11px}#right{right:6px}
+#pin:before{width:30px;height:30px;font-size:19px}
+h2{font-size:16px}.row{padding:12px 0}#note,footer{font-size:13px}
+}
+
+#tour{padding-block:30px 12px}
+#tour h2{font-size:clamp(22px,3vw,30px);letter-spacing:.04em}
+#tour p{margin:4px 0 18px}
+#gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px}
+#gallery a{display:block;color:inherit;text-decoration:none}
+#gallery img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;background:#101f26;border-radius:6px}
+#gallery a:hover img{outline:2px solid var(--sea)}
+#gallery b{display:block;color:var(--sea);margin:8px 0 0}
+#gallery small{display:block}
+#inspect{flex-wrap:wrap}
+@media(max-width:520px){#gallery{gap:18px}nav button{font-size:clamp(10px,2.8vw,13px)}}
+</style>
+<main>
+<header>
+<div><strong>海岛世界 &nbsp; / &nbsp; WebGL 实景 &nbsp; / &nbsp; 2126</strong><h1>五岛清晰度对照</h1></div>
+<a href="#tour">逛逛 2126 年的海上城 ↓</a><small id="tip">拖动画面中的分界线，或聚焦后使用左右键</small>
+</header>
+<nav aria-label="选择岛屿"></nav>
+<div class="toolbar">
+<div id="views" class="controls" role="group" aria-label="相机位置"></div>
+<div id="mode" class="controls" role="group" aria-label="查看方式"></div>
+</div>
+<div id="stage">
+<img id="current" alt=""><img id="base" alt="">
+<span class="tag" id="left">上一版</span><span class="tag" id="right">新版</span><span id="pin"></span>
+<input type="range" min="0" max="1000" value="500" aria-label="左侧上一版的画面占比">
+</div>
+<div class="row">
+<div aria-live="polite"><h2 id="focus"></h2><p id="note"></p></div>
+<div id="inspect"><a id="previous" target="_blank" rel="noopener">上一版原图 ↗</a><a id="sky" target="_blank" rel="noopener">新版俯视 ↗</a><a id="photo" target="_blank" rel="noopener">新版原图 ↗</a></div>
+</div>
+<details>
+<summary>取景条件与对照方法</summary>
+<p>左侧为第六版光影记录，右侧为此次更新。前四岛沿用原机位，可以拖动分界线检查树冠、桥栏和天际线。霓虹环礁的城区和登岛镜头均已重做，建议切换整张画面比较游览路线。</p>
+<p>两版均从 Chromium 软件 WebGL 的游戏画布取景，开启 GTAO 和 2048 像素阴影贴图，关闭自适应分辨率。横屏 960 × 540，竖屏 390 × 844。街景与体验特写为 960 × 600。水波、行人和交通工具会随时间移动。竖屏用于检查构图，手机性能须另测。</p>
+</details>
+<section id="tour">
+<h2>霓虹环礁 · 2126 年的海上城</h2>
+<p>从东岸步行上桥，过桥后先去西北码头。沿岸逛夜市和观海廊，再绕回球场和温室。星图里带 ◈ 的五个项目各能点亮一盏航灯。点图可查看原尺寸画面。</p>
+<div id="gallery"></div>
+</section>
+<footer><div><a href="../../">进入游戏</a><a href="https://github.com/leverly/coral-bay-island/blob/main/开发规范.md">开发规范</a><a href="#stage">回到对照图 ↑</a></div><span>5 座岛屿 · 15 组对照 · 12 张环礁实景</span></footer>
+</main>
+<script>
+const islands={
+  coral:['珊瑚湾','看起跑门的文字、摩天轮的细支架和海湾后的山脊。'],
+  emerald:['翡翠峡谷雨林','看逆光中的吊桥绳索、瀑口的石拱与树影。瀑布下方仍有水雾。'],
+  cloudveil:['云阙古洲','沿灯河看向山口，留意背光的屋檐、桥栏和远处两座望楼。'],
+  dream:['星梦浮岛','比较玫瑰窗的边缘、浮鲸的轮廓和远处的云海。'],
+  neon:['霓虹环礁','登岛镜头和城区都已重建。切到步行视角，看子午桥如何把东岸连到湖心。']
+};
+const views={first:'开场',spawn:'步行',phone:'竖屏'};
+const modes={old:'上一版',split:'对照',new:'新版'};
+const get=s=>document.querySelector(s), range=get('input'), stage=get('#stage');
+const state=location.hash.slice(1).split('/');
+let id=Object.hasOwn(islands,state[0])?state[0]:'emerald',
+    view=Object.hasOwn(views,state[1])?state[1]:'first',
+    mode=Object.hasOwn(modes,state[2])?state[2]:'split';
+function controls(selector,labels,choose) {
+  for (const [key,name] of Object.entries(labels)) {
+    const b=document.createElement('button');
+    if(selector==='nav'){
+      const img=new Image();img.src=key+'-first.jpg';img.alt='';b.append(img);
+      const n=document.createElement('span');n.className='index';n.textContent='0'+(get(selector).children.length+1);b.append(n);
+    }
+    b.dataset.key=key;
+    b.append(key==='emerald'?'翡翠峡谷':name);
+    b.onclick=()=>{choose(key);render()};
+    get(selector).append(b);
+  }
+}
+controls('nav',Object.fromEntries(Object.entries(islands).map(([k,a])=>[k,a[0]])),k=>id=k);
+controls('#views',views,k=>view=k);
+controls('#mode',modes,k=>mode=k);
+function slide(){
+  const cut = range.value/10;
+  stage.style.setProperty('--cut',cut+'%');
+  range.setAttribute('aria-valuetext',cut.toFixed(1)+'%');
+  get('#left').hidden = range.hidden || cut<17;
+  get('#right').hidden = !range.hidden && cut>83;
+}
+range.oninput=slide;
+function render(){
+  for(const [sel,key] of [['nav',id],['#views',view],['#mode',mode]])
+    for(const b of get(sel).children) b.setAttribute('aria-pressed',String(b.dataset.key===key));
+  const [label,description]=islands[id];
+  const img=id+'-'+view+'.jpg', before='../light/r06/'+img, current=img;
+  get('#base').src=before;
+  get('#current').src=mode==='old'?before:current;
+  get('#current').alt=label+' · '+views[view];
+  get('#base').alt=label+' · 上一版';
+  stage.classList.toggle('phone',view==='phone');
+  for(const el of [range,get('#base'),get('#pin')])el.hidden=mode!=='split';
+  get('#right').textContent=mode==='old'?'上一版':'新版';
+  get('#tip').textContent=mode==='split'?'拖动分界线，或聚焦画面后使用左右键':'切换机位或查看两版对照';
+  get('#focus').textContent=label+'  /  '+views[view];
+  get('#note').textContent=description;
+  get('#sky').href=id+'-aerial.jpg';
+  get('#photo').href=current;
+  get('#previous').href=before;
+  range.value=500;slide();
+  history.replaceState(null,'','#'+[id,view,mode].join('/'));
+}
+render();
+const photos=[
+  ['-first','海上城','暮色从海上升起，金色的卫星环绕过地球仪。'],
+  ['-aerial','全岛俯瞰','沿湖心向外看，四条彩色街道连接着四个街区。'],
+  ['-spawn','东岸桥头','从这里出发，穿过地球仪下方就能到达西岸。'],
+  ['_orbit','◈ 子午桥 · 卫星接驳','转动卫星，靠近金环时松手减速。停稳后接通三个节点。'],
+  ['_taxi','◈ 浮空码头 · 空中快线','坐飞行巴士升空，在取景框变绿时拍下两处地标。'],
+  ['-street','机器人夜市','沿橙色路标走，穿过灯串就能找到机器人厨师。'],
+  ['_print','◈ 夜市摊位 · 分子厨房','对照订单选择原料，逐层打印一份汉堡。'],
+  ['-promenade','南岸观海廊','从两座塔之间走上弧形步道，循着水母的光到达海边。'],
+  ['-platform','磁浮环线','站在观海廊顶端，可以近看列车从海面上方驶过。'],
+  ['_arena','◈ 引力球场 · 光盾球场','左右移动光盾，五次来球中至少接住三次。'],
+  ['_garden','◈ 光合温室 · 蜂翼授粉','操纵机械蜂，依次在四朵花的花心悬停。'],
+  ['-manta','五盏航灯 · 巨鳐巡游','集齐航灯，552 架无人机在湖面上组成一只巨鳐。']
+];
+for(const [key,title,caption] of photos){
+  const a=document.createElement('a'), img=new Image(), b=document.createElement('b'), note=document.createElement('small');
+  img.src=a.href='neon'+key+'.jpg'; img.alt=title; a.target='_blank'; a.rel='noopener';
+  b.textContent=title; note.textContent=caption;
+  a.append(img,b,note); get('#gallery').append(a);
+}
+if(state[0]==='tour') get('#tour').scrollIntoView();
+</script>
+</html>

@@ -1326,8 +1326,8 @@ export function buildCloudveil() {
     colliders: [...colliders,...crafts.flatMap(({footprint,post})=>[footprint,post]),...dockPosts],
     env: {
       sunColor: '#ffbf89', sunIntensity: 3.35, sunDir: [1, .135, .02],
-      hemiSky: '#becbe7', hemiGround: '#76444b', hemiIntensity: .68, bloom: .20, aerosol: .0042,
-      fogColor: '#e59a86', fogDensity: .0049, exposure: .85,
+      hemiSky: '#becbe7', hemiGround: '#76444b', hemiIntensity: .68, bloom: .145, aerosol: .0017,
+      fogColor: '#e59a86', fogDensity: .0024, exposure: .85,
     },
     sport: { kind: 'highline', highline },
     snapshots: () => ({}),

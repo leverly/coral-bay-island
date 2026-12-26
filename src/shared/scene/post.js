@@ -155,8 +155,8 @@ const GradeShader = {
       // 屏幕空间面纱眩光（太阳在画面中或附近时）
       if (uSunVis > 0.001) {
         float visibility = uSunVis * sunVisibility();
-        float veil = (exp(-sunDist * 2.4) * 0.5 + exp(-sunDist * 7.0) * 0.5) * uVeil * visibility;
-        col += uSunColor.rgb * veil * 0.28;
+        float veil = (exp(-sunDist * 6.) * .35 + exp(-sunDist * 15.) * .65) * uVeil * visibility;
+        col += uSunColor.rgb * veil * .18;
         // 横向镜头拉丝（anamorphic streak）
         float streakMask = exp(-abs(toSun.y) * 42.0) * exp(-abs(toSun.x) * 1.4);
         col += uSunColor.rgb * streakMask * uStreak * 1.1 * visibility;
@@ -289,7 +289,7 @@ export function createPost(renderer, scene, camera) {
       u.uVeil.value = g.veil;
       u.uStreak.value = g.streak;
       u.uMistColor.value.set(p.fog.r,p.fog.g,p.fog.b).multiplyScalar(.125);
-      u.uIrradiance.value = .046 * p.sunIntensity;
+      u.uIrradiance.value = .030 * p.sunIntensity;
       u.uSunColor.value.copy(p.sunGlow);
       // golden→dusk 的过渡程度（来自 atmosphere 的插值结果）
       const nightK = atmos.getNight ? atmos.getNight() : 0;

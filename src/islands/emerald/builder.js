@@ -1199,8 +1199,8 @@ export function buildEmerald() {
     env: {
       sunColor: '#ffe5ad', sunIntensity: 5.95, sunDir: [-0.57, 0.76, -0.52],
       hemiSky: '#a9e0ff', hemiGround: '#3e835c', hemiIntensity: .48,
-      fogColor: '#71bdbc', fogDensity: .0064, exposure: .91,
-      aerosol: .0128, scaleHeight: 26, bloom: .22,
+      fogColor: '#71bdbc', fogDensity: .00265, exposure: .91,
+      aerosol: .0029, scaleHeight: 21, bloom: .14,
     },
     sport: {
       kind: 'zipline', zipline,
