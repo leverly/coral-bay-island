@@ -257,7 +257,9 @@ function lights({ m, block, paperLantern, colliders, circle }, town) {
       block(town, m.stone, x, y + 0.25, z, 0.27, 0.59, 0.27);
       block(town, m.tile, x, y + 3.52, z, 0.38, 0.107, 0.39);
       colliders.push(circle(x, z, 0.12));
-      if (prev && top.x - prev.x < 9 && x !== 3 && x !== 41 && x !== -35) {
+      // 放灯案上方留出升空的缺口。
+      const launch = z > 26 && x === -7;
+      if (prev && !launch && top.x - prev.x < 9 && x !== 3 && x !== 41 && x !== -35) {
         const { mesh, curve } = ropeBetween(prev, top, 0.48, 0.019, m.dark, 16, 4);
         town.add(mesh);
         for (let j = 1; j <= 4; j++) {

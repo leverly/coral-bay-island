@@ -8,7 +8,7 @@ export const META = {
   "en": "CLOUDVEIL HERITAGE",
   "theme": "人文古迹",
   "voyage": "cloudveil_skiff",
-  "tagline": "摇橹穿过暮色里的三座桥，拾莲灯，登阁听钟。",
+  "tagline": "摇橹穿过暮色里的三座桥，入夜在灯河边放飞孔明灯。",
   "description": "灯河东口的两座望楼曾为船队报潮。每逢暮钟响起，两市人家就把写着归期的莲灯放进水里。",
   "color": "#d9824b",
   "accent": "#e9c46a",
@@ -20,7 +20,7 @@ export const META = {
   },
   "highlights": [
     "灯河摇橹",
-    "南滩放纸鸢",
+    "放飞孔明灯",
     "校场射艺",
     "云峡走钢丝"
   ],
@@ -39,6 +39,19 @@ export const META = {
       "icon": "🏮",
       "hint": "青瓦飞檐与千盏灯笼",
       "projects": [
+        {
+          "key": "cloudveil_skylantern",
+          "name": "放飞孔明灯",
+          "icon": "🏮",
+          "type": "experience",
+          "reward": 25,
+          "desc": "点亮纸灯，松手放飞，看满城灯火升入星空",
+          "x": -8.8,
+          "z": 33.6,
+          "radius": 2.6,
+          "controls": "act",
+          "landmark": "灯河南岸 · 中桥西侧"
+        },
         {
           "key": "cloudveil_lantern",
           "name": "点亮河灯",

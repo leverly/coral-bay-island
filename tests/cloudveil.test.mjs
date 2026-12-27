@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Box3, Vector3 } from 'three';
+import { Box3, Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { buildCloudveil } from '../src/islands/cloudveil/builder.js';
 import { BRIDGES, CANAL, bridgeHeight, height } from '../src/islands/cloudveil/terrain.js';
 import { createVisitor } from '../src/shared/player/visitor.js';
@@ -56,7 +56,7 @@ test('从南市出发，可走区域超过 2.3 万平方米，全部项目和服
     }
   }
   assert.ok(queue.length / 4 > 23000);
-  assert.equal(data.projects.length, 14);
+  assert.equal(data.projects.length, 15);
   for (const p of [...data.projects, ...services]) {
     let reachable = false;
     for (let i = -9; i <= 9; i++)
@@ -104,6 +104,58 @@ function controls() {
     hint() {},
   };
 }
+
+test('孔明灯点亮后等玩家松手，分批升空，退出时还原灯案和晚霞', () => {
+  const night = data.root.getObjectByName('theme-sky').material.uniforms.uNight;
+  const lantern = data.root.getObjectByName('cloudveil-wish');
+  const fleet = data.root.getObjectByName('cloudveil-sky-lanterns');
+  const start = lantern.position.clone();
+  const ride = data.experiences.cloudveil_skylantern();
+  const frame = controls();
+  const tick = (t, action = false) => ride.update(Object.assign(frame, { t, action }));
+  assert.equal(night.value, 0);
+  assert.equal(tick(1, true), false);
+  assert.equal(tick(20), false);
+  assert.equal(night.value, 1);
+  assert.equal(fleet.visible, false);
+  assert.ok(lantern.position.equals(start));
+  tick(21, true);
+  tick(23);
+  const first = fleet.count;
+  assert.ok(first > 0 && lantern.position.y > start.y);
+  assert.equal(tick(28), false);
+  assert.ok(fleet.visible && fleet.count > first && fleet.count > 300);
+  assert.ok(frame.target.y > frame.eye.y && lantern.position.z < start.z);
+  // 只统计镜头内的灯，确保横竖屏的四个方向都有灯群。
+  const matrix = new Matrix4(), point = new Vector3();
+  for (const aspect of [16 / 9, 390 / 844]) {
+    frame.aspect = aspect;
+    tick(28);
+    const camera = new PerspectiveCamera(64, aspect, .045, 360);
+    camera.position.copy(frame.eye);
+    camera.lookAt(frame.target);
+    camera.updateMatrixWorld();
+    const quadrants = [0, 0, 0, 0];
+    for (let i = 0; i < fleet.count; i++) {
+      fleet.getMatrixAt(i, matrix);
+      const { x, y, z } = point.setFromMatrixPosition(matrix).project(camera);
+      if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < 1) quadrants[Number(x > 0) + 2 * Number(y > 0)]++;
+    }
+    assert.ok(quadrants.every(n => n >= 5), '灯群分布 ' + quadrants);
+  }
+  const before = fleet.instanceMatrix.array.slice();
+  tick(29);
+  for (let i = 0; i < fleet.count; i++) {
+    fleet.getMatrixAt(i, matrix);
+    assert.ok(matrix.elements.every(Number.isFinite));
+    assert.ok(matrix.elements[13] > before[16 * i + 13]);
+  }
+  ride.stop();
+  assert.equal(night.value, 0);
+  assert.equal(fleet.visible, false);
+  assert.ok(lantern.position.equals(start));
+});
+
 test('乌篷船贴边行驶能穿过三座拱桥，船身和长橹不碰泊船', () => {
   const hull = data.root.getObjectByName('cloudveil-skiff');
   const moored = data.root.getObjectsByProperty('name', 'cloudveil-moored').map((o) => new Box3().setFromObject(o));

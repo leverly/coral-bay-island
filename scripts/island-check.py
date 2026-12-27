@@ -260,7 +260,7 @@ with sync_playwright() as pw:
             for name in info['keys']:
                 try:
                     if logic:
-                        if views and name in ['neon_orbit','neon_garden','neon_print','neon_arena','neon_taxi']:
+                        if views and name in ['cloudveil_skylantern','neon_orbit','neon_garden','neon_print','neon_arena','neon_taxi']:
                             page.evaluate('name=>check.enter(name)', name)
                             capture(page,name)
                             print(name,page.evaluate(finish,name),flush=True)

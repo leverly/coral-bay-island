@@ -6,6 +6,7 @@ import { createHighlineWorld } from './extreme.js';
 import { SITES as P, height as h } from './terrain.js';
 import { routes, nearStreet } from './routes.js';
 import { buildCanal } from './canal.js';
+import { buildSkyLanterns } from './skyLanterns.js';
 import { buildCourts } from './courts.js';
 import { buildOutings } from './outings.js';
 import { dressTown } from './town.js';
@@ -1124,6 +1125,7 @@ export function buildCloudveil() {
   const ctx = { root, m:materials, experiences, walkDecks, colliders, updatables,
     block, part, paperLantern, lattice, projects, circle, rect };
   buildCanal(ctx);
+  buildSkyLanterns(ctx, sky.uniforms.uNight);
   buildCourts(ctx);
   buildOutings(ctx);
   dressTown(ctx);

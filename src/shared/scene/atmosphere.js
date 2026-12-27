@@ -357,14 +357,16 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     lerpParams(a, b, w);
     nightBlend += (nightTarget - nightBlend) * Math.min(1, Math.max(0, dt) * 1.8);
     if (Math.abs(nightTarget - nightBlend) < 0.0005) nightBlend = nightTarget;
-    cur.night = Math.max(0, Math.min(1, Math.max(k - 1, nightBlend)));
+    // 体验夜景只跟随当前主题岛，离岛后不会改变其他岛的时段。
+    const night = Math.max(nightBlend, themeSky?.uNight?.value ?? 0);
+    cur.night = Math.max(0, Math.min(1, Math.max(k - 1, night)));
 
     // 先合成唯一的有效参数，再让灯光、反射与后处理读取同一份结果。
     cur.aerosol = envOverride?.aerosol ?? .0012;
     cur.scaleHeight = envOverride?.scaleHeight ?? 14;
     if (envOverride) applyTheme(envOverride);
-    if (nightBlend > 0.0001) {
-      const n = nightBlend;
+    if (night > 0.0001) {
+      const n = night;
       cur.skyTop.lerp(NIGHT_TINT.skyTop, n);
       cur.skyMid.lerp(NIGHT_TINT.skyMid, n);
       cur.horizon.lerp(NIGHT_TINT.horizon, n);

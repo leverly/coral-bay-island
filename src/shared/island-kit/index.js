@@ -299,6 +299,7 @@ export function createThemeSky({
     uTime: { value: 0 },
     uClouds: { value: clouds },
     uStars: { value: stars },
+    uNight: { value: 0 },
     uSunset: { value: sunset },
     uAurora: { value: aurora },
     uAuroraColor: { value: new THREE.Color(auroraColor) },
@@ -315,7 +316,7 @@ export function createThemeSky({
     vertexShader: `varying vec3 vDir; void main(){ vDir=position; gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0); }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uTop,uMid,uHorizon,uSun,uSunDir,uCloudColor,uAuroraColor;
-      uniform float uTime,uClouds,uStars,uAurora,uBands,uRing,uSunset;
+      uniform float uTime,uClouds,uStars,uAurora,uBands,uRing,uSunset,uNight;
       uniform sampler2D uNoise;
       ${cloudGLSL}
       varying vec3 vDir;
@@ -370,6 +371,23 @@ export function createThemeSky({
           col=mix(col,cc,c*mix(0.82,0.14,uCloudMix));
         }
         col=mix(uHorizon*0.92,col,smoothstep(-0.03,0.015,h));
+        if(uNight>0.0){
+          vec3 night=mix(vec3(.156,.108,.215),vec3(.021,.06,.19),smoothstep(.04,.52,h));
+          night=mix(night,vec3(.004,.016,.071),smoothstep(.4,.95,h));
+          vec2 uv=d.xz/(1.+max(h,0.));
+          vec2 cell=uv*114.;
+          float seed=texture2D(uNoise,(floor(cell)+.5)/512.).a;
+          float star=step(.965,seed)*(1.-smoothstep(.015,.16,length(fract(cell)-.5)));
+          night+=star*(.52+.24*sin(uTime*1.6+seed*435.))*smoothstep(.15,.5,h);
+          float moon=distance(d,normalize(vec3(.34,.78,-.63)));
+          vec3 light=vec3(1.,.94,.77);
+          float maria=texture2D(uNoise,uv*15.).g;
+          night+=light*(.33*exp(-moon*14.)+(1.08+1.67*maria)*(1.-smoothstep(.047,.049,moon)));
+          vec2 wind=uv*vec2(1.4,3.8)+vec2(uTime*.003,0.);
+          float veil=texture2D(uNoise,wind).r+.32*texture2D(uNoise,wind*1.6).g;
+          night=mix(night,vec3(.28,.3,.5),.24*smoothstep(.68,1.13,veil));
+          col=mix(col,night,uNight);
+        }
         gl_FragColor=vec4(col,1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
