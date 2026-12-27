@@ -1635,7 +1635,7 @@ function frame(dt) {
   if (mode === 'opening') {
     // 登岛开场：全景俯视环绕一周 → 缓慢切入出生点（用未截断的真实帧间隔保证低帧率下也按真实时长完成）
     const finished = openingShot.update(Math.max(dt, lastRawDt), camera);
-    atmosphere.update(dt, elapsed);
+    atmosphere.update(dt, elapsed, openingShot.aerialBlend);
     shadowTick++;
     if (shadowTick % 2 === 0) renderer.shadowMap.needsUpdate = true;
     ambient.update(dt, elapsed, { mode: 'opening' });

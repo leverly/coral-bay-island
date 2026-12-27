@@ -46,8 +46,19 @@ with sync_playwright() as pw:
         }''', quality)
         page.click(f'[data-isle={name}]')
         page.wait_for_function("__park.getMode()==='opening'", timeout=60000)
+        if lighting:
+            # Exercise the real opening frame path as well as fixed-camera captures below.
+            orbit_fog = page.evaluate('''() => {
+              const p=__park;
+              for (let i=0; i<50 && p.openingShot.progress < .45; i++) p.stepFrames(1, .1);
+              return p.scene.fog.density;
+            }''')
         page.keyboard.press('Enter')
         page.wait_for_function("__park.getMode()==='walk'")
+        if lighting:
+            ground_fog = page.evaluate('__park.scene.fog.density')
+            if not 0 < orbit_fog <= ground_fog * .3:
+                report(f'{name} 环绕和落地雾浓度异常 {orbit_fog} / {ground_fog}')
         page.wait_for_function('''() => {
             const p = __park, name = p.getCurrentIsland() === 'coral' ? 'terrain' : p.getCurrentIsland() + '-terrain';
             return p.scene.getObjectByName(name)?.material.normalMap?.name === 'sand-nr'
@@ -74,7 +85,8 @@ with sync_playwright() as pw:
             if missing:
                 report(f'{name} 未发现模型 {sorted(missing)}')
         shots = [('first', 0), ('phone', 0)] if opening_only else [
-            ('spawn', None), ('first', 0), ('aerial', 4.7), ('phone', 0)]
+            ('spawn', None), ('first', 0), ('aerial', 4.7), ('descent', 8.7),
+            ('approach', 9.1), ('phone', 0), ('phone-aerial', 4.7)]
         if models:
             shots = [('spawn', None), ('first', 0), ('model', name), ('phone', 0)]
         if lighting and opening_only:
@@ -135,7 +147,10 @@ with sync_playwright() as pw:
                 c.lookAt(local(aim));
                 c.fov=fov;
                 c.updateProjectionMatrix();
-              } else if(t!==null) p.openingShot.seekSeconds(t,c);
+              } else if(t!==null) {
+                p.openingShot.seekSeconds(t,c);
+                p.atmosphere.update(0,t,p.openingShot.aerialBlend);
+              }
               // A manual camera cut skips the normal walk update. Refresh geometry detail at the new eye.
               p.scene.traverseVisible(o => o.userData.updateDetail?.(c));
               if (models) {
@@ -188,6 +203,7 @@ with sync_playwright() as pw:
                     settingsUI.close();
                     adaptive.enabled=false;
                     openingShot.seekSeconds(0,camera);
+                    atmosphere.update(0,0,openingShot.aerialBlend);
                     scene.traverseVisible(o => o.userData.updateDetail?.(camera));
                     window.drawView(0,0,atmosphere);
                     const canvas = renderer.domElement;

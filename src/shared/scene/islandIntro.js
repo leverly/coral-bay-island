@@ -46,6 +46,7 @@ export function createIslandIntro() {
   let done = false;
   let skipped = false;
   let islandId = null;
+  let aerialBlend = 0;
 
   const _pos = new THREE.Vector3();
   const _look = new THREE.Vector3();
@@ -168,6 +169,7 @@ export function createIslandIntro() {
       duration: ESTABLISH + ORBIT_DURATION + DIVE_DURATION,
     };
     time = 0;
+    aerialBlend = 0;
     active = false;
     done = false;
     skipped = false;
@@ -216,6 +218,8 @@ export function createIslandIntro() {
       }
       fov = 50 + (62 - 50) * k;
     }
+    // 地标特写沿用步行光照。环绕后按相对落点的高度恢复雾，兼顾高山出生点和跳过开场。
+    aerialBlend = tt < 0 ? 0 : THREE.MathUtils.smoothstep(_pos.y - cfg.eye.y, 2, 44);
     camera.position.copy(_pos);
     camera.lookAt(_look);
     camera.fov = fov;
@@ -266,6 +270,7 @@ export function createIslandIntro() {
     get active() { return active; },
     get done() { return done; },
     get islandId() { return islandId; },
+    get aerialBlend() { return aerialBlend; },
     get duration() { return cfg ? cfg.duration : ESTABLISH + ORBIT_DURATION + DIVE_DURATION; },
     get progress() { return cfg ? time / cfg.duration : 0; },
     /** 调试：直接跳到某一进度（0..1） */

@@ -110,6 +110,16 @@ test('五岛能见度规范同时约束距离雾和体积光，切岛后水面�
     assert.equal(water.material.uniforms.uFogDensity.value,scene.fog.density);
     assert.equal(air.aerosol,.0032);
     assert.ok(Math.exp(-((60*air.fogDensity)**2)-60*air.aerosol) > .8);
+    const exposure = air.exposure;
+    for (const blend of [1, 1, .5, 0]) {
+      atmosphere.update(0,0,blend);
+      assert.equal(scene.fog.density,.0028 * (1 - .75 * blend));
+      assert.equal(air.aerosol,.0032 * (1 - .75 * blend));
+      assert.equal(uniforms.uFogDensity.value,scene.fog.density);
+      assert.equal(water.material.uniforms.uFogDensity.value,scene.fog.density);
+      assert.equal(air.exposure,exposure);
+      if (blend === 1) assert.ok(1 - Math.exp(-((300*air.fogDensity)**2)) < .05);
+    }
     atmosphere.setEnvironmentOverride(null);
     atmosphere.setNight(false,true);
     atmosphere.update(0,0);

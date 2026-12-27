@@ -347,7 +347,7 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
     cur.grade.wb.set(1.015, 1, 1.01);
   }
 
-  function update(dt, t) {
+  function update(dt, t, aerialBlend = 0) {
     const d = targetK - currentK;
     currentK = Math.abs(d) > 0.0005 ? currentK + d * Math.min(1, dt * 1.6) : targetK;
     const k = Math.max(0, Math.min(2, currentK));
@@ -423,8 +423,10 @@ export function createAtmosphere(scene, sky, water, renderer = null) {
 
     // 先合成时段与岛屿参数，再统一限制空气消光。海面、场景和体积光读同一帧的值。
     // 60 m 内两层叠加的最大消光 < 20%，逆光散射另在 SunScatterPass 限制。
-    cur.fogDensity = THREE.MathUtils.clamp(cur.fogDensity, 0, .0028);
-    cur.aerosol = THREE.MathUtils.clamp(cur.aerosol, 0, .0032);
+    // 环绕时岛心距镜头可超过 200 m。把高空雾密度降至四分之一，300 m 处距离雾占比仍低于 5%。
+    const airScale = 1 - .75 * aerialBlend;
+    cur.fogDensity = THREE.MathUtils.clamp(cur.fogDensity, 0, .0028) * airScale;
+    cur.aerosol = THREE.MathUtils.clamp(cur.aerosol, 0, .0032) * airScale;
     if (wu.uFogDensity) wu.uFogDensity.value = cur.fogDensity;
     if (themeWater) themeWater.uFogDensity.value = cur.fogDensity;
     scene.fog.color.copy(cur.fog);

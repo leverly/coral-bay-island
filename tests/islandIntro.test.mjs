@@ -2,8 +2,37 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { createIslandIntro } from '../src/shared/scene/islandIntro.js';
+import { getVisitorSpawn } from '../src/islands/coral/markers.js';
 import { ISLAND_ORIGIN } from '../src/shared/world/origins.js';
 import { ISLANDS, PROJECT_BY_KEY, voyageProgress } from '../src/shared/world/registry.js';
+
+test('五岛环绕全程减雾，下降平滑恢复，跳过时立即恢复步行能见度', async () => {
+  const intro = createIslandIntro();
+  const camera = new THREE.PerspectiveCamera();
+  for (const { id } of ISLANDS) {
+    const terrain = await import(`../src/islands/${id}/terrain.js`);
+    intro.prepare({ islandId: id, origin: ISLAND_ORIGIN[id],
+      heightAt: terrain.height ?? terrain.heightAt, spawn: terrain.SPAWN ?? getVisitorSpawn() });
+    intro.seekSeconds(2.39, camera);
+    assert.equal(intro.aerialBlend, 0, id);
+    for (const t of [2.4, 3.6, 4.7, 5.8, 7, 8.3]) {
+      intro.seekSeconds(t, camera);
+      assert.equal(intro.aerialBlend, 1, id);
+    }
+    for (let i = 1; i <= 126; i++) {
+      const prev = intro.aerialBlend;
+      intro.seekSeconds(8.3 + i / 60, camera);
+      assert.ok(intro.aerialBlend <= prev && prev - intro.aerialBlend < .06, id);
+    }
+    assert.equal(intro.aerialBlend, 0, id);
+    intro.begin();
+    intro.update(4.7, camera);
+    assert.equal(intro.aerialBlend, 1, id);
+    intro.skip();
+    assert.equal(intro.update(1 / 60, camera), true);
+    assert.equal(intro.aerialBlend, 0, id);
+  }
+});
 
 test('引潮航路按各站首通记录计数，兼容旧存档和任意顺序', () => {
   const game = { records: { jetski: { rides: 1 } }, world: { projects: {} } };
