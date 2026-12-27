@@ -22,18 +22,18 @@ const CSS = `
 .points-chip.is-gain{transform:scale(1.08) rotate(-1.4deg)}
 @keyframes points-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(5px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
 @media(max-width:820px){.points-chip{top:10px;right:10px;padding:7px 12px 7px 10px}.points-chip b{font-size:16px}}
-.points-chip__map{display:none}
-body.mode-walk:not(.starmap-open) .points-chip.is-show .points-chip__map{
+.points-chip button{display:none}
+body.mode-walk:not(.starmap-open) .points-chip.is-show button{
   display:grid;place-items:center;pointer-events:auto;cursor:pointer;
-  width:36px;height:30px;margin:-6px -10px -6px 0;border:0;border-left:1px solid #ffda844d;
+  width:36px;height:30px;margin:-6px -7px -6px 0;border:0;border-left:1px solid #ffda844d;
   color:inherit;background:none;touch-action:manipulation}
-body.mode-walk .points-chip.is-show .points-chip__map:hover{color:#fff}
+body.mode-walk .points-chip.is-show button:hover{color:#fff}
 @media(pointer:coarse){
-  body.mode-walk:not(.starmap-open) .points-chip.is-show .points-chip__map{width:44px;height:44px}
+  body.mode-walk:not(.starmap-open) .points-chip.is-show button{width:44px;height:44px}
 }
 `;
 
-export function createPointsHud(onMap) {
+export function createPointsHud(onMap, onSettings) {
   if (!document.getElementById('points-ui-css')) {
     const st = document.createElement('style');
     st.id = 'points-ui-css';
@@ -47,6 +47,12 @@ export function createPointsHud(onMap) {
     <b data-points>0</b>
     <span>点</span>
     <span class="points-chip__ticket" title="已购票">🎫</span>
+    <button type="button" class="points-chip__settings" aria-label="音乐与设置" title="音乐与设置（P）">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M8 5.5 21 3v14h-2V7.5l-9 1.8V19H8Z"/>
+        <ellipse cx="6.5" cy="19" rx="3.5" ry="2.8"/><ellipse cx="17.5" cy="17" rx="3.5" ry="2.8"/>
+      </svg>
+    </button>
     <button type="button" class="points-chip__map" aria-label="打开星图和本岛导览" title="星图与切换海岛（M）">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
         <circle cx="12" cy="12" r="10"/><path d="M16.6 7.4 14 14l-6.6 2.6L10 10Z"/><path d="m10 10 4 4"/>
@@ -54,6 +60,7 @@ export function createPointsHud(onMap) {
     </button>
   `;
   if (onMap) el.querySelector('.points-chip__map').addEventListener('click', onMap);
+  if (onSettings) el.querySelector('.points-chip__settings').addEventListener('click', onSettings);
   document.body.appendChild(el);
   const num = el.querySelector('[data-points]');
   let failTimer = 0;

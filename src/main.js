@@ -214,7 +214,7 @@ const settingsUI = createSettingsUI({
   onVolume: (v) => { sfx.setVolume?.(v); ambient.setVolume?.(v); },
   onSensitivity: (v) => { sensitivity = v; visitor.setLookSensitivity(v); },
   onQuality: (q) => { qualityLevel = q; applyQuality(); },
-  onMusic: (on) => ambient.setMusic?.(on),
+  onMusic: (on, volume) => ambient.setMusic(on, volume),
 });
 let currentIsland = 'coral';
 const gameState = createGameState();
@@ -297,6 +297,10 @@ const collectibles = {
 };
 const pointsHud = createPointsHud(() => {
   if (mode === 'walk' && !zoneNav.loading && !settingsUI.isOpen()) starMap.open();
+}, () => {
+  if (mode !== 'walk' || zoneNav.loading || starMap.isOpen()) return;
+  onOverlayVisibilityChange(true);
+  settingsUI.open();
 });
 const energyHud = createEnergyHud();
 const festival = { lit: false, glow: 0 };
@@ -1096,6 +1100,7 @@ async function enterIsland(id, { arrived = false } = {}) {
   cameraBlend = null;
   canvas.style.opacity = '';
   currentIsland = id;
+  ambient.setIsland(id);
   visitor.setDynamicColliders?.([]);
   showOnlyIsland(id);
   ensureIslandVisible(id);
@@ -1850,13 +1855,13 @@ function frame(dt) {
     applyShake(dt, sp * 0.14 + Math.abs(visitor.getJumpY?.() || 0) * 0.05, 0);
     const player = visitor.visitor;
     const surface = currentIsland === 'coral' ? surfaceAt(player.pos.x, player.pos.z) : player.surface;
-    ambient.update(dt, elapsed, { mode, island: currentIsland, speed: sp, running: player.running,
+    ambient.update(dt, elapsed, { mode, speed: sp,
       rushing, surface, footfall: player.footfall, landed: player.landed });
   } else if (mode === 'wheel' || mode === 'carousel') {
     applyShake(dt, 0.04, 0);
     ambient.update(dt, elapsed, { mode, speed: 0.2 });
   } else {
-    ambient.update(dt, elapsed, { mode, rushing, gliding: experience?.project?.key === 'emerald_paraglide' });
+    ambient.update(dt, elapsed, { mode, rushing, project: experience?.project?.key });
   }
 
   post.render(dt, elapsed, atmosphere, reducedMotion.matches ? 0 : speedBlur);

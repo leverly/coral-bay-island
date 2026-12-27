@@ -8,7 +8,7 @@ const CSS = `
 .ticket-ui{position:fixed;inset:0;z-index:40;display:grid;place-items:center;pointer-events:none;opacity:0;transition:opacity .22s}
 .ticket-ui.is-open{opacity:1;pointer-events:auto}
 .ticket-ui__dim{position:absolute;inset:0;background:radial-gradient(circle at 50% 40%,rgba(20,40,64,.34),rgba(6,18,34,.62))}
-.ticket-ui__card{position:relative;width:min(430px,calc(100vw - 36px));padding:26px 26px 22px;
+.ticket-ui__card{position:relative;box-sizing:border-box;width:min(430px,calc(100vw - 36px));padding:26px 26px 22px;
   background:linear-gradient(180deg,#fff6df 0%,#ffeccd 100%);color:#3a2618;
   border-radius:6px;box-shadow:0 24px 60px rgba(4,14,28,.5),inset 0 0 0 2px rgba(180,120,70,.35);
   font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
@@ -28,6 +28,10 @@ const CSS = `
 .ticket-ui__seg button.is-on{background:linear-gradient(135deg,#ff8a5b,#f05a3d);color:#fff8e7;border-color:transparent;box-shadow:0 4px 12px rgba(240,90,61,.4)}
 .ticket-ui__range{display:flex;align-items:center;gap:10px;min-width:190px}
 .ticket-ui__range input{flex:1;accent-color:#f05a3d}
+.ticket-ui__range input:disabled{opacity:.45}
+@media(max-height:450px){.ticket-ui__card{max-height:94dvh;overflow-y:auto;padding:12px 20px}
+  .ticket-ui__row{padding:4px 0}.ticket-ui__head{margin-bottom:4px}.ticket-ui__foot{margin-top:4px}}
+@media(max-width:380px){.ticket-ui__card{padding:18px 14px}.ticket-ui__range{min-width:0;flex:1}.ticket-ui__range input{min-width:0}}
 .ticket-ui__range output{min-width:38px;text-align:right;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 .ticket-ui__foot{display:flex;justify-content:space-between;align-items:center;margin-top:16px;border-top:2px dashed rgba(140,90,50,.45);padding-top:14px}
 .ticket-ui__keys{font-size:10.5px;letter-spacing:.06em;opacity:.62;line-height:1.6}
@@ -81,9 +85,16 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
         </div>
       </div>
       <div class="ticket-ui__row">
-        <label>音量</label>
+        <label>音乐音量</label>
         <div class="ticket-ui__range">
-          <input type="range" min="0" max="100" value="80" data-volume aria-label="音量">
+          <input type="range" min="0" max="100" value="85" data-music-volume aria-label="音乐音量">
+          <output data-music-volume-out>85</output>
+        </div>
+      </div>
+      <div class="ticket-ui__row">
+        <label>总音量</label>
+        <div class="ticket-ui__range">
+          <input type="range" min="0" max="100" value="80" data-volume aria-label="总音量">
           <output data-volume-out>80</output>
         </div>
       </div>
@@ -123,6 +134,8 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
   }
 
   const musicBtns = [...root.querySelectorAll('[data-music] button')];
+  const musicVolume = root.querySelector('[data-music-volume]');
+  const musicOut = root.querySelector('[data-music-volume-out]');
   const qualBtns = [...root.querySelectorAll('[data-quality] button')];
   const vol = root.querySelector('[data-volume]');
   const volOut = root.querySelector('[data-volume-out]');
@@ -138,12 +151,21 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
   function toggle() { if (root.classList.contains('is-open')) close(); else open(); }
   function isOpen() { return root.classList.contains('is-open'); }
 
+  function syncMusic(on) {
+    musicBtns.forEach(b => b.classList.toggle('is-on', (b.dataset.m === 'on') === on));
+    musicVolume.disabled = !on;
+    musicOut.textContent = musicVolume.value;
+    onMusic?.(on, Number(musicVolume.value) / 100);
+  }
   musicBtns.forEach((b) => b.addEventListener('click', () => {
-    musicBtns.forEach((x) => x.classList.toggle('is-on', x === b));
     const on = b.dataset.m === 'on';
-    onMusic?.(on);
+    syncMusic(on);
     try { localStorage.setItem('coral-bay-music', on ? '1' : '0'); } catch { /* ignore */ }
   }));
+  musicVolume.addEventListener('input', () => {
+    syncMusic(!musicVolume.disabled);
+    try { localStorage.setItem('coral-bay-music-volume', musicVolume.value); } catch { /* ignore */ }
+  });
   qualBtns.forEach((b) => b.addEventListener('click', () => {
     qualBtns.forEach((x) => x.classList.toggle('is-on', x === b));
     onQuality?.(b.dataset.q);
@@ -164,18 +186,20 @@ export function createSettingsUI({ atmosphere, onVolume, onSensitivity, onQualit
   root.querySelector('[data-close]').addEventListener('click', close);
   root.querySelector('.ticket-ui__dim').addEventListener('click', close);
 
-  // 恢复上次音量/灵敏度
+  // 恢复上次设置。首次进入也让实际音量与面板读数一致。
+  let musicEnabled = true;
   try {
     const v = parseFloat(localStorage.getItem('coral-bay-volume'));
-    if (!Number.isNaN(v)) { vol.value = String(Math.round(v * 100)); volOut.textContent = vol.value; onVolume?.(v); }
-    const m = localStorage.getItem('coral-bay-music');
-    if (m === '0') {
-      musicBtns.forEach((x) => x.classList.toggle('is-on', x.dataset.m === 'off'));
-      onMusic?.(false);
-    }
+    if (!Number.isNaN(v)) vol.value = String(Math.round(v * 100));
+    musicEnabled = localStorage.getItem('coral-bay-music') !== '0';
+    const saved = localStorage.getItem('coral-bay-music-volume');
+    if (saved !== null && Number.isFinite(Number(saved))) musicVolume.value = saved;
     const s = parseFloat(localStorage.getItem('coral-bay-sens'));
     if (!Number.isNaN(s)) { sens.value = String(Math.round(s * 100)); sensOut.textContent = `${s.toFixed(1)}×`; onSensitivity?.(s); }
   } catch { /* ignore */ }
+  volOut.textContent = vol.value;
+  onVolume?.(Number(vol.value) / 100);
+  syncMusic(musicEnabled);
 
   // 角落小提示（教一次按键，几秒后淡出）
   const hint = document.createElement('div');
